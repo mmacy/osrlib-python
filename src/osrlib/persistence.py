@@ -103,8 +103,9 @@ from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl._start import _instances
-from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
+from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references, validate_adventure
 from osrlib.crawl.battle import BattleState
+from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
 from osrlib.crawl.dungeon import DroppedItem
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
@@ -114,12 +115,16 @@ from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
 from osrlib.crawl.session import GameSession, _adventure_digest, _check_party
 from osrlib.crawl.states import AdventureState, Expedition, PartyState, SettingState, TownState, _Opening
 from osrlib.crawl.tactical import TacticalBattle
+from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
 
 __all__ = [
+    "MAX_CAMPAIGN_ADVENTURES",
+    "MAX_CAMPAIGN_RUNS",
     "MAX_PARTY_STATE_ITEMS",
     "MIGRATIONS",
+    "load_campaign",
     "load_game",
     "load_party_state",
     "migrate_1_to_2",
@@ -129,6 +134,7 @@ __all__ = [
     "migrate_5_to_6",
     "replay_game",
     "replay_session",
+    "save_campaign",
     "save_game",
     "save_party_state",
     "session_state",
@@ -1087,6 +1093,39 @@ def _joined_character_problems(
     return problems
 
 
+def _check_saved_references(session: GameSession, encounter: EncounterState | None, clock: int) -> None:
+    """Check IDs and references for a live save or for one adventure at its last hand-off."""
+    party, state, adventure = session.party_state, session.adventure_state, session.adventure
+    _check_issued_ids(
+        party.allocator,
+        {
+            "monster": state.monsters,
+            "npc": state.npcs,
+            "group": () if encounter is None else (group.id for group in encounter.groups),
+        },
+    )
+    problems = _dungeon_state_reference_problems(session)
+    if problems:
+        raise ContentValidationError("save dungeon_state failed validation:\n" + "\n".join(problems))
+    catalog = {template.id: template for template in session.effective_monsters.monsters}
+    problems = sorted(
+        {
+            f"{instance.id}: {problem}"
+            for instance in state.monsters.values()
+            if (problem := _disguise_problem(instance.template, catalog)) is not None
+        }
+    )
+    if problems:
+        raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
+    problems = _flag_round_problems(state.flag_rounds, state.flags, clock)
+    if problems:
+        raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
+    member_ids = {member.id for member in party.party.members if member.id is not None}
+    problems = _joined_character_problems(state.joined_characters, adventure, member_ids, party.allocator)
+    if problems:
+        raise ContentValidationError("save joined_characters failed validation:\n" + "\n".join(problems))
+
+
 def _restore_morale_checks_held(session: GameSession) -> None:
     """Copy the checks each group held from a save's open battle into the group, for a save from 2.18.0 or before.
 
@@ -1334,34 +1373,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.mode = run.mode
         # Normalize Python containers on input without dropping unknown fields or replacing non-finite floats.
         session.opening = to_jsonable_python(payload["run"].get("opening"), inf_nan_mode="constants")
-        _check_issued_ids(
-            party.allocator,
-            {
-                "monster": state.monsters,
-                "npc": state.npcs,
-                "group": () if run.encounter is None else (group.id for group in run.encounter.groups),
-            },
-        )
-        problems = _dungeon_state_reference_problems(session)
-        if problems:
-            raise ContentValidationError("save dungeon_state failed validation:\n" + "\n".join(problems))
-        catalog = {template.id: template for template in session.effective_monsters.monsters}
-        problems = sorted(
-            {
-                f"{instance.id}: {problem}"
-                for instance in state.monsters.values()
-                if (problem := _disguise_problem(instance.template, catalog)) is not None
-            }
-        )
-        if problems:
-            raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
-        problems = _flag_round_problems(state.flag_rounds, state.flags, party.clock.rounds)
-        if problems:
-            raise ContentValidationError("save flag_rounds failed validation:\n" + "\n".join(problems))
-        member_ids = {member.id for member in party.party.members if member.id is not None}
-        problems = _joined_character_problems(state.joined_characters, adventure, member_ids, party.allocator)
-        if problems:
-            raise ContentValidationError("save joined_characters failed validation:\n" + "\n".join(problems))
+        _check_saved_references(session, run.encounter, party.clock.rounds)
         if run.held_commands and run.mode not in _companions._HOLDING_MODES:
             raise ContentValidationError(
                 f"save held_commands holds {len(run.held_commands)} command(s) in the mode"
@@ -1788,3 +1800,117 @@ def replay_game(
     )
     _execute_log(session, commands)
     return session
+
+
+MAX_CAMPAIGN_ADVENTURES = 100
+"""Maximum number of whole adventures in an external campaign document."""
+
+MAX_CAMPAIGN_RUNS = 10_000
+"""Maximum number of runs in an external campaign document, including abandoned runs."""
+
+
+def save_campaign(campaign: Campaign) -> dict:
+    """Save the campaign. Save the open game separately with [`save_game`][osrlib.persistence.save_game]."""
+    payload = campaign.model_dump(mode="json")
+    for entry, saved in zip(campaign.adventures, payload["adventures"], strict=True):
+        if entry.state is not None:
+            # As in a game save, listener data may contain non-finite numbers. The envelope copies it.
+            saved["state"]["listener_state"] = entry.state.listener_state
+    return stamp_document("campaign", payload)
+
+
+def _check_campaign_size(payload: Mapping) -> None:
+    """Bound the work of copying and parsing input, including lists of malformed entries."""
+    for name, limit in (("adventures", MAX_CAMPAIGN_ADVENTURES), ("runs", MAX_CAMPAIGN_RUNS)):
+        entries = payload.get(name)
+        if isinstance(entries, list | tuple) and len(entries) > limit:
+            raise ContentValidationError(f"a campaign document can have at most {limit:,} {name}")
+
+    remaining = 1_000_000
+    characters = 32_000_000
+
+    def count(value: object) -> None:
+        nonlocal remaining, characters
+        remaining -= 1
+        if remaining < 0:
+            raise ContentValidationError("campaign document exceeds 1,000,000 values")
+        if isinstance(value, Mapping):
+            for key, entry in value.items():
+                if isinstance(key, str):
+                    characters -= len(key)
+                count(entry)
+        elif isinstance(value, list | tuple):
+            for entry in value:
+                count(entry)
+        elif isinstance(value, str):
+            characters -= len(value)
+        if characters < 0:
+            raise ContentValidationError("campaign document exceeds 32,000,000 characters of keys and strings")
+
+    count(payload)
+
+
+def _check_campaign_states(campaign: Campaign) -> None:
+    """Check each state at rest against its adventure and the common ID counters."""
+    party, setting = campaign.party_state, campaign.setting_state
+    items = _check_party_state(party)
+    items = _check_numbers(items=items, setting_state=setting, ruleset=campaign.ruleset)
+    _check_setting_state(setting)
+    members = {member.id for member in party.party.members}
+    if any(effect.target_ref not in members for effect in party.ledger.effects):
+        raise ContentValidationError("campaign party ledger has effects on nonmembers")
+    # Attaching states links doors and refreshes item names. Keep those changes out of the document.
+    # Copy the party just once, regardless of how many adventures it has played.
+    people = party.model_copy(deep=True)
+    for entry in campaign.adventures:
+        validate_adventure(entry.adventure, load_monsters(), load_equipment())
+        state = entry.state
+        if state is None:
+            continue
+        items = _check_numbers(items=items, adventure_state=state)
+        _check_adventure_state(state)
+        assert state.left_round is not None  # Checked against the history.
+        _check_ending(state, entry.adventure, state.left_round)
+        _check_issued_ids(
+            party.allocator,
+            {
+                "effect": (effect.effect_id for effect in state.parked_effects),
+                "player-effect": state.parked_player_effect_ids.values(),
+            },
+        )
+        town = setting.towns[entry.key].model_copy(deep=True)
+        game = GameSession(
+            party=people.party,
+            adventure=entry.adventure,
+            ruleset=campaign.ruleset,
+            master_seed=0,
+            streams=RngStreams(master_seed=0),
+            _saved_states=(people, SettingState(towns={entry.key: town}), state.model_copy(deep=True)),
+        )
+        _check_saved_references(game, None, state.left_round)
+        if problems := _open_state_problems(game):
+            raise ContentValidationError("campaign adventure failed validation:\n" + "\n".join(problems))
+
+
+def load_campaign(document: Mapping[str, object]) -> Campaign:
+    """Validate a [`Campaign`][osrlib.crawl.campaign.Campaign] document and restore its history.
+
+    Input is limited to 100 adventures, 10,000 runs, one million values and 32 million characters in keys
+    and strings. The save's limits on numbers, templates and stack quantities also apply.
+
+    Raises:
+        ContentValidationError: The document is malformed or exceeds a limit.
+        osrlib.errors.SaveVersionError: The document uses a newer schema.
+    """
+    try:
+        if isinstance(document, Mapping) and isinstance(raw := document.get("payload"), Mapping):
+            _check_campaign_size(raw)
+        payload = check_document(document, "campaign")
+        if problem := _costly_keys_problem(payload):
+            raise ContentValidationError(f"campaign document failed validation: {problem}")
+        campaign = Campaign.model_validate(payload)
+        campaign._check_history()
+        _check_campaign_states(campaign)
+    except _BAD_SAVE as error:
+        raise ContentValidationError(f"campaign document failed validation: {_parse_problems(error)}") from error
+    return campaign
