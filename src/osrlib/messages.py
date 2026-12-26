@@ -283,7 +283,7 @@ _REST_ENDINGS = {
 
 
 def _march_time(rounds: int) -> str:
-    """How long a march took, in hours and minutes, like `"5 hours 20 minutes"`. A shorter time counts as a minute."""
+    """Show whole hours and minutes, with a minimum of one minute."""
     hours, minutes = divmod(max(rounds // 6, 1), 60)
     parts = [f"{count} {unit}{'' if count == 1 else 's'}" for count, unit in ((hours, "hour"), (minutes, "minute"))]
     return " ".join(part for part, count in zip(parts, (hours, minutes), strict=True) if count)
@@ -1075,15 +1075,13 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "travel.march.arrived": lambda event: f"The party marches {event.direction} for {_march_time(event.rounds)}.",
     "travel.march.spent": lambda event: (
-        f"The party marches {event.direction} for {_march_time(event.rounds)}, and can go no farther today."
+        f"After marching {event.direction} for {_march_time(event.rounds)}, the party stops short of the next hex."
     ),
     "travel.march.stopped": lambda event: (
         f"The party's march {event.direction} stops after {_march_time(event.rounds)}."
     ),
-    "travel.rest.owed": lambda event: (
-        "The party needs a full day's rest from marching: -1 to attack and damage until they take it."
-    ),
-    "travel.rest.taken": lambda event: "The party is rested from its marching.",
+    "travel.rest.owed": lambda event: "The party takes -1 on attack and damage rolls until it rests for a full day.",
+    "travel.rest.taken": lambda event: "The party has rested for a full day. The marching penalty ends.",
     "exploration.fatigue.gained": lambda event: "The party is fatigued: -1 to attack and damage until they rest.",
     "exploration.fatigue.recovered": lambda event: "The party recovers from fatigue.",
     "exploration.provisions.consumed": lambda event: (

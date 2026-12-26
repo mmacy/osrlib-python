@@ -106,10 +106,10 @@ applicant a name nobody in the party or among the applicants has, so two people 
 
 
 def _named_candidates(session) -> dict[str, RetainerCandidate]:
-    """Return the people the town names for hire, by the id that the town remembers each by.
+    """Index named candidates by the ID in the town's hiring records.
 
-    Several adventures on a map can share a town, so what an adventure adds to its home town has the adventure's key in
-    its id. Then a Hild who left with one adventure isn't the Hild of another.
+    Prefix candidates from the adventure with its key so hiring Hild in one adventure doesn't rule out
+    a different Hild in another adventure based in the same town.
     """
     retainers = session._town.retainers
     candidates = () if retainers is None else retainers.candidates

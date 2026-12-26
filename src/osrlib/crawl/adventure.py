@@ -628,8 +628,10 @@ class TownSpec(_Model):
     kind and for one with a `cell`, a `trap`, or treasure. Give things to the party with a trigger's consequences
     instead. Ids are unique within the town, and a feature in a dungeon can have the same one."""
     travel_turns: Annotated[Mapping[str, Annotated[int, Field(ge=0, le=_ADVANCE_TURNS_LIMIT)]], FrozenMap] = FrozenMap()
-    """How long the trip from town to each dungeon's entrance takes, in exploration turns, keyed by
-    dungeon id. [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
+    """Travel time without a map, in exploration turns per dungeon ID. On a map the party
+    [marches hex by hex][osrlib.crawl.commands.Travel] and these times don't apply.
+
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] each advance the clock by this many turns,
     so on the way to a distant dungeon and back, light sources burn down and the session uses up the
     party's rations at each day boundary. A trip to a dungeon with no entry here, or with 0, takes no
@@ -1117,10 +1119,10 @@ class Setting(_Model):
     refer to an undisguised built-in or setting monster."""
     dawn_hour: StrictInt = Field(default=6, ge=0, le=23)
     """First hour of daylight, an integer from 0 to 23 (default 6), earlier than `dusk_hour`. Placement validation
-    uses this hour in place of [`Adventure.dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour]."""
+    and play use this hour in place of [`Adventure.dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour]."""
     dusk_hour: StrictInt = Field(default=18, ge=1, le=24)
-    """End of daylight, an integer from 1 to 24 (default 18), later than `dawn_hour`. Placement validation uses
-    this hour in place of [`Adventure.dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. With dawn at 0 and
+    """End of daylight, an integer from 1 to 24 (default 18), later than `dawn_hour`. Placement validation and
+    play use it in place of [`Adventure.dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. With dawn at 0 and
     dusk at 24, daylight never ends and triggers or quests that wait for either change fail validation."""
 
     @model_validator(mode="before")
@@ -1519,11 +1521,11 @@ class Adventure(_Model):
     dawn_hour: StrictInt = Field(default=6, ge=0, le=23)
     """First hour of daylight, an integer from 0 to 23 (default 6), earlier than `dusk_hour`. Daylight lasts from
     this hour up to `dusk_hour`. See [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime] for the current
-    light. Placement validation uses [`Setting.dawn_hour`][osrlib.crawl.adventure.Setting.dawn_hour] instead."""
+    light. On a map, validation and play use [`Setting.dawn_hour`][osrlib.crawl.adventure.Setting.dawn_hour] instead."""
     dusk_hour: StrictInt = Field(default=18, ge=1, le=24)
     """First hour of night, an integer from 1 to 24 (default 18), later than `dawn_hour`. Use 24 for daylight
     until midnight. With dawn at 0 and dusk at 24, a [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]
-    can never match and fails validation. Placement validation uses
+    can never match and fails validation. On a map, validation and play use
     [`Setting.dusk_hour`][osrlib.crawl.adventure.Setting.dusk_hour] instead."""
     setting: Setting | None = None
     """Optional [`Setting`][osrlib.crawl.adventure.Setting] to distribute with this adventure. Supply
@@ -1531,7 +1533,7 @@ class Adventure(_Model):
     from serialized adventures when unset.
 
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] plays the adventure on this map unless it's given another
-    one. A version of osrlib before 3.2 plays it in its own `town`."""
+    one. Versions before 3.2 ignore the map and require at least one dungeon."""
     placement: AdventurePlacement | None = None
     """The [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] for the bundled
     [`setting`][osrlib.crawl.adventure.Adventure.setting]. Supply both fields or omit both. To place an unchanged

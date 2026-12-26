@@ -51,7 +51,7 @@ Each one's summary starts with "Referee:". The session logs and replays them lik
 No referee command is legal in `returning`. Most are legal in every other mode.
 These commands have additional restrictions.
 
-- [`PlaceParty`][osrlib.crawl.commands.PlaceParty] is legal only in `town`, `exploring`, and
+- [`PlaceParty`][osrlib.crawl.commands.PlaceParty] is legal only in `town`, `traveling`, `exploring`, and
   `game_over`. It can't move the party out of an open encounter, and in `victory` or `left` it would
   restart play.
 - [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] is legal only in `exploring`,
@@ -68,7 +68,7 @@ These commands have additional restrictions.
 - [`AddMember`][osrlib.crawl.commands.AddMember],
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
   [`JoinParty`][osrlib.crawl.commands.JoinParty], and
-  [`LeaveParty`][osrlib.crawl.commands.LeaveParty] are legal only in `town` and `exploring`.
+  [`LeaveParty`][osrlib.crawl.commands.LeaveParty] are legal only in `town`, `traveling`, and `exploring`.
 - [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] is legal only in `encounter`,
   `battle`, and `tactical`, because it holds a command until the open encounter closes.
 - [`CheckLoyalty`][osrlib.crawl.commands.CheckLoyalty] requires a game still in progress.
@@ -111,9 +111,10 @@ The commands, grouped by what the party is doing:
   [`MoveParty`][osrlib.crawl.commands.MoveParty],
   [`TurnParty`][osrlib.crawl.commands.TurnParty],
   [`UseStairs`][osrlib.crawl.commands.UseStairs], and
-  [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from the entrance cell.
+  [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from the entrance cell in a game without a map.
 - Moving on a setting's map: [`SetOut`][osrlib.crawl.commands.SetOut] (`town`),
-  [`Travel`][osrlib.crawl.commands.Travel] and [`EnterTown`][osrlib.crawl.commands.EnterTown] (`traveling`), and
+  [`Travel`][osrlib.crawl.commands.Travel] and [`EnterTown`][osrlib.crawl.commands.EnterTown] (`traveling`),
+  [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] (`traveling`), and
   [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon] (`exploring`) from the entrance cell.
 - Doors (`exploring`): [`OpenDoor`][osrlib.crawl.commands.OpenDoor],
   [`CloseDoor`][osrlib.crawl.commands.CloseDoor],
@@ -128,7 +129,7 @@ The commands, grouped by what the party is doing:
   [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], and
   [`UseFeature`][osrlib.crawl.commands.UseFeature], which also works in `town` and in an `encounter` with calm
   monsters.
-- Party, gear, and light (`town` and `exploring`):
+- Party, gear, and light (`town`, `traveling`, and `exploring`):
   [`ReorderParty`][osrlib.crawl.commands.ReorderParty],
   [`PromoteRetainer`][osrlib.crawl.commands.PromoteRetainer],
   [`GiveItems`][osrlib.crawl.commands.GiveItems],
@@ -139,26 +140,26 @@ The commands, grouped by what the party is doing:
   [`ChooseClass`][osrlib.crawl.commands.ChooseClass] for a normal human who has gained experience.
 - Items in a dungeon or an encounter (`exploring` and `encounter`):
   [`DropItems`][osrlib.crawl.commands.DropItems] and
-  [`UseItem`][osrlib.crawl.commands.UseItem].
-- Rest and spells (`town` and `exploring`): [`Rest`][osrlib.crawl.commands.Rest],
+  [`UseItem`][osrlib.crawl.commands.UseItem]. `UseItem` also works in `traveling`.
+- Rest and spells (`town`, `traveling`, and `exploring`): [`Rest`][osrlib.crawl.commands.Rest],
   [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells],
   [`LearnSpell`][osrlib.crawl.commands.LearnSpell], and
   [`CastSpell`][osrlib.crawl.commands.CastSpell].
-- Town (`town`): [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
+- Town (`town`): `EnterDungeon` without a map,
   [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment],
   [`SellTreasure`][osrlib.crawl.commands.SellTreasure],
   [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing],
   [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins],
   [`SeekRetainers`][osrlib.crawl.commands.SeekRetainers],
   [`OfferRetainer`][osrlib.crawl.commands.OfferRetainer],
-  [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers],
   [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer],
   [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind],
   [`Rejoin`][osrlib.crawl.commands.Rejoin],
   [`RollRecruit`][osrlib.crawl.commands.RollRecruit],
-  [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit],
-  [`EndExpedition`][osrlib.crawl.commands.EndExpedition], to finish an open trip in town, and
-  [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure], to end a visit in town.
+  [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], and
+  [`EndExpedition`][osrlib.crawl.commands.EndExpedition] to finish an open trip in town.
+- In town or on the road (`town` and `traveling`): [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]
+  and [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure].
 - After the whole party has fallen and play has ended (`game_over`, `victory`, and `left`):
   [`CarryOn`][osrlib.crawl.commands.CarryOn], to go on with the characters who stayed in town.
 - Meeting monsters again (`exploring`): [`Approach`][osrlib.crawl.commands.Approach], for a group the
@@ -520,18 +521,18 @@ class SessionMode(_StrEnum):
     """
 
     RETURNING = "returning"
-    """The party is back in town, but the game hasn't yet resolved what happened while it was away.
+    """The party has returned to an adventure. The game still has to resolve the time away.
     [`GameSession.new`][osrlib.crawl.session.GameSession.new] starts in this mode when you pass `adventure_state`.
-    Register listeners, then send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to enter `town`.
+    Register listeners, then send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to resume play.
     The game refuses every other command, including referee commands."""
     TOWN = "town"
-    """The party is in the base town, between trips into a dungeon. Here it buys gear, sells
-    treasure, pays a temple for healing, rests, and prepares spells. A fresh adventure starts in
-    this mode, and [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] leaves it."""
+    """The party can buy gear, sell treasure, and seek healing in town. To leave, use
+    [`SetOut`][osrlib.crawl.commands.SetOut] on a map or [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]
+    without one."""
     TRAVELING = "traveling"
     """The party is outdoors on a setting's map, between its towns and its dungeons. It marches with
     [`Travel`][osrlib.crawl.commands.Travel], makes camp with [`Rest`][osrlib.crawl.commands.Rest], and enters the town
-    or a dungeon of its hex with [`EnterTown`][osrlib.crawl.commands.EnterTown] or
+    or a dungeon on its hex with [`EnterTown`][osrlib.crawl.commands.EnterTown] or
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]. A game without a map never has this mode."""
     EXPLORING = "exploring"
     """The party is standing on a cell of a dungeon level. Moving, doors, listening, searching,
@@ -559,9 +560,10 @@ class SessionMode(_StrEnum):
     Place the party in town to buy *raise dead* with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]
     or recruit a magic-user with [`AddMember`][osrlib.crawl.commands.AddMember] to cast *stone to flesh*.
     Until one of the members in [`PartyState.fallen`][osrlib.crawl.states.PartyState.fallen] stands again,
-    the party can't win. In town, [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
+    the party can't win. In town, [`SetOut`][osrlib.crawl.commands.SetOut] on a map,
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] without one,
     [`EndExpedition`][osrlib.crawl.commands.EndExpedition], [`Rejoin`][osrlib.crawl.commands.Rejoin], and
-    dungeon placements return `party.fallen`.
+    dungeon or hex placements return `party.fallen`.
     [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives up on the rescue and returns to this mode."""
     VICTORY = "victory"
     """The party won the adventure. Show the final screen. The engine refuses play commands, except a
@@ -569,7 +571,7 @@ class SessionMode(_StrEnum):
     [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] determines whether the party must return to town or
     can win where it completes the quest."""
     LEFT = "left"
-    """The party used [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] to end a visit in town.
+    """The party used [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] to end a visit in town or on the road.
     The engine refuses the commands that it refuses in `victory`."""
 
     TACTICAL = "tactical"
@@ -952,9 +954,9 @@ class CommandPermission(_Model):
 class MoveParty(Command):
     """Move the party one cell, turning to face the way it goes.
 
-    The party must already be in a dungeon. A new session starts in town, and
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] places the party at the entrance
-    and switches the session to `exploring`. A step onto a cell the party hasn't explored
+    The party must already be in a dungeon. Use
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] to start at the entrance
+    and switch to `exploring`. A step onto a cell the party hasn't explored
     uses 10 feet of the party's movement, and a step onto an explored cell uses a third of
     that. Each time the movement adds up to the party's exploration rate, one turn passes on
     the game clock.
@@ -1080,7 +1082,7 @@ class ReorderParty(Command):
     Marching order is the order the members walk in, front first. It determines who a door trap
     springs on, who reaches into a treasure cache, and who stands in the front rank when a
     fight starts. Pass the new order in `order`, a tuple of every member's id, front first.
-    Send this command in town or while exploring. The session refuses it once an encounter or
+    Send this in town, on the road, or while exploring. The session refuses it once an encounter or
     a battle has begun.
 
     During a battle, the order changes only when a member withdraws or retreats alone. That
@@ -1136,7 +1138,7 @@ class SetPartyColumns(Command):
     monsters' front rank and an area's footprint keep the space's width, so the monsters that can reach a narrow
     line are as many as before, and each member in front faces more of them.
 
-    Send it in town or while exploring, as you do [`ReorderParty`][osrlib.crawl.commands.ReorderParty]. The
+    Send it in town, on the road, or while exploring, as for [`ReorderParty`][osrlib.crawl.commands.ReorderParty]. The
     session refuses it once an encounter has begun, because the battle's opening ranks come from the setting
     when the battle starts, and a member changes places in a battle only by the moves a round declares. Read
     [`PlayerView.party_columns_rejections`][osrlib.crawl.views.PlayerView.party_columns_rejections] to offer only
@@ -2212,8 +2214,7 @@ class GiveItems(Command):
     arrives burning, with the time it has left, and `ItemsGivenEvent.lit_item_ids` lists it. Both
     members must be alive and able to act.
 
-    It's legal in town, while exploring, and during an encounter. In town and while
-    exploring, it takes no game time. During an encounter, it uses up the encounter round,
+    Giving items takes no time in town, on the road, or while exploring. During an encounter, it uses the round,
     and the monsters then act on their reaction to the party, as for a
     [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a
     round of the pursuit. The party stands together outside a battle, so any member can
@@ -2304,8 +2305,8 @@ class TakeItems(Command):
     *remove curse* lifts the curse. A cursed item whose curse hasn't been revealed is taken like any
     other item, still cursed and unrevealed.
 
-    It's legal in town, while exploring, and during an encounter, with the same timing as
-    `GiveItems`. In town and while exploring, it takes no game time. During an encounter, it uses
+    It's legal in town, on the road, while exploring, and during an encounter, with the same timing as
+    `GiveItems`. Outside an encounter it takes no time. During an encounter, it uses
     up the encounter round, and the monsters then act on their reaction to the party, as for a
     [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a round
     of the pursuit. The session refuses it in a battle, which has no declaration that takes goods.
@@ -2392,8 +2393,8 @@ class WakeMember(Command):
     [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], so the refusal reveals nothing that the view
     doesn't already show.
 
-    It's legal in town, while exploring, and during an encounter, with the timing of
-    [`TakeItems`][osrlib.crawl.commands.TakeItems]. In town and while exploring, it takes no game time. During an
+    It's legal in town, on the road, while exploring, and during an encounter, with the timing of
+    [`TakeItems`][osrlib.crawl.commands.TakeItems]. Outside an encounter it takes no time. During an
     encounter, it uses up the encounter round, and the monsters then act on their reaction to the party, as for a
     [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a round of the pursuit. In
     a battle, declare a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="wake"`
@@ -2456,7 +2457,7 @@ class WakeMember(Command):
 class LightSource(Command):
     """Light a torch or a lantern, or set fire to a dropped flask of oil (one round).
 
-    It's legal in town and while exploring. When no living member already has a flame
+    Use it in town, on the road, or while exploring. When no living member already has a flame
     burning, the member needs a tinder box, and each strike lights on a 2 in 6. Each
     attempt takes a round, whether or not it lights, as the OSE SRD's tinder box entry says.
     Lighting `oil_flask` sets fire to a flask already dropped on the party's cell, which
@@ -2562,7 +2563,7 @@ class LightSource(Command):
 class ExtinguishSource(Command):
     """Put out every torch and lantern one member has burning (takes no game time).
 
-    It's legal in town and while exploring. The remaining burn time is lost. A doused torch
+    Use it in town, on the road, or while exploring. The remaining burn time is lost. A doused torch
     is gone, and a doused lantern's oil is gone too, so lighting it again with
     [`LightSource`][osrlib.crawl.commands.LightSource] burns a new flask. A light from a
     spell or a magic sword isn't affected.
@@ -2602,7 +2603,7 @@ class ExtinguishSource(Command):
 class EquipItem(Command):
     """Equip an item from a member's pack: wear armour or a ring, or wield a weapon (takes no game time).
 
-    It's legal in town and while exploring. A weapon has to be equipped before a member can
+    Use it in town, on the road, or while exploring. A weapon has to be equipped before a member can
     attack with it in battle. Once monsters are met, a member readies a weapon or a shield from
     the pack instead, with [`ReadyItem`][osrlib.crawl.commands.ReadyItem] in an encounter or a
     `ready_item` declaration or action in a battle, which takes the member's action for the
@@ -2672,7 +2673,7 @@ class EquipItem(Command):
 class UnequipItem(Command):
     """Take off or put away an equipped item, returning it to the member's pack (takes no game time).
 
-    It's legal in town and while exploring. A cursed item whose curse has been revealed
+    Use it in town, on the road, or while exploring. A cursed item whose curse has been revealed
     can't be taken off until a *remove curse* lifts the curse, from a caster or from the
     temple's [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing].
 
@@ -2713,9 +2714,9 @@ class UnequipItem(Command):
 
 
 class Rest(Command):
-    """Rest the party for one turn, a night (48 turns), a full day (144 turns), or several days in one command.
+    """Rest the party for one turn, a night, a full day (144 turns), or several days in one command.
 
-    Send it in town or while exploring. Set `kind` to `"turn"`, `"night"`, or `"day"` to choose
+    Send it in town, on the road, or while exploring. Set `kind` to `"turn"`, `"night"`, or `"day"` to choose
     the length. A turn is ten minutes of game time. A rest clears the party's fatigue, the −1
     penalty a party in a dungeon gets when it goes six turns without a turn of rest
     ([`FATIGUE_KIND`][osrlib.crawl.exploration.FATIGUE_KIND]). Three turns of rest also clear
@@ -2735,17 +2736,16 @@ class Rest(Command):
     counts toward the three turns of rest that clear exhaustion. A rest interrupted during
     its first turn clears nothing.
 
-    On the road a night lasts until dawn, and at least 8 hours. A death in the party ends the rest. In a game on a
-    setting's map, a full day's rest anywhere also clears the penalty for marching too long without one, and a night's
-    or a day's rest lets the party begin a new day's march after the next dawn.
+    On the road, camp lasts until dawn or for eight hours, whichever takes longer. A death cuts the rest short.
+    A new marching day requires both a dawn and a completed night's or day's rest since the first march of
+    the current day. A full day's rest anywhere clears the [marching penalty][osrlib.crawl.commands.Travel].
 
     To rest for several days, set `days` with the `"day"` kind. The session rests one day after another, exactly as
     if you had sent a one-day rest for each: the same dice, the same events, and the same reactions from
-    [listeners][osrlib.crawl.session.Listener] between the days. The rest stops early, at the end of a day, when a
-    wandering encounter interrupts it, when the party's food won't feed everyone at the next feeding, when nobody in a
-    dungeon carries a waterskin, when a member dies or leaves the party, or when something else changes where the party
-    stands, such as an adventure's trigger that starts an encounter. The first day always runs, whatever the party
-    carries. A [`RestEndedEvent`][osrlib.crawl.events.RestEndedEvent] says why the rest ended and how many days passed,
+    [listeners][osrlib.crawl.session.Listener] between the days. A day can end early. Between days, the rest
+    stops if a member dies or leaves, the party changes location or mode, or the party is outside town and lacks
+    food or water for the next feeding. The first day starts even if the party has no supplies.
+    A [`RestEndedEvent`][osrlib.crawl.events.RestEndedEvent] says why the rest ended and how many days passed,
     unless the session itself ended during the rest, in a loss or a victory. Then the result has no `RestEndedEvent`.
     To show the players what a rest will do before they choose it, read
     [`PlayerView.rests`][osrlib.crawl.views.PlayerView.rests].
@@ -2767,10 +2767,10 @@ class Rest(Command):
         [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
         [`TimeElapsedEvent`][osrlib.crawl.events.TimeElapsedEvent] for each mark of the adventure's
         [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern]s, provisions, retainers' wages, and
-        wandering-monster checks. Then comes a [`RestedEvent`][osrlib.crawl.events.RestedEvent]
-        with code `exploration.rest.rested`. An interrupted rest ends with the encounter's
-        opening events and a `RestedEvent` with code `exploration.rest.interrupted`
-        instead. A rest that clears fatigue or exhaustion, interrupted or not, adds a
+        dungeon wandering-monster checks. A [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] reports
+        when the marching penalty starts or ends. A [`RestedEvent`][osrlib.crawl.events.RestedEvent] reports
+        `exploration.rest.rested` on completion or `exploration.rest.interrupted` if monsters in a dungeon
+        or a death on the road cut the rest short. A rest that clears fatigue or exhaustion, interrupted or not, adds a
         [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] or an
         [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent], and a full day's natural
         healing adds a [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent]
@@ -2815,7 +2815,8 @@ class Rest(Command):
     command_type: Literal["rest"] = "rest"
     kind: Literal["turn", "night", "day"]
     """How long to rest. `turn` is a single turn, the rest a party in a dungeon needs once every
-    six turns to avoid fatigue. `night` is 48 turns and counts as sleep. `day` is 144 turns,
+    six turns to avoid fatigue. `night` counts as sleep and takes 48 turns, or longer on the road
+    if dawn is more than eight hours away. `day` is 144 turns,
     counts as sleep, and applies natural healing to every living member. Sleep is what
     [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells] needs, so a caster's day starts with
     a `night` or a `day` rest. Exhaustion from a pursuit clears after three turns of rest in
@@ -2860,7 +2861,7 @@ class Rest(Command):
 class PrepareSpells(Command):
     """Choose the spells a caster memorizes, replacing what they had memorized (six turns).
 
-    It's legal in town and while exploring. The caster must have slept since their last
+    Use it in town, on the road, or while exploring. The caster must have slept since their last
     preparation: a `night` or `day` [`Rest`][osrlib.crawl.commands.Rest] that a
     wandering encounter didn't interrupt. In a new session the party hasn't slept yet, so a
     caster's first preparation comes after a rest. The selections replace the memorized list rather
@@ -2934,7 +2935,7 @@ class PrepareSpells(Command):
 class LearnSpell(Command):
     """Add a spell to an arcane caster's spell book, when they gain a level or a mentor teaches them.
 
-    It's legal in town and while exploring. At each spell level, no more spells fit in the book
+    Use it in town, on the road, or while exploring. At each spell level, no more spells fit in the book
     than the caster has slots at that level. The book never shrinks, so a caster
     who lost a level can have more spells in it than their slots, and can't learn more at
     that level until they regain the slots. No game time passes. What the learning costs in
@@ -3126,7 +3127,7 @@ class CastSpell(Command):
 class UseItem(Command):
     """Use a magic item: drink a potion, read a scroll, or activate a wand, staff, or rod (one round).
 
-    It's legal while exploring and during an encounter. In battle, use an item with a
+    Use it on the road, while exploring, or during an encounter. In battle, use an item with a
     `use_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] instead. Name the
     member in `character_id` and the item in `item_id`. Using an item that has a use identifies it
     and reveals any curse. A magic sword that can light up when its wielder says so, the sword +1, light or
@@ -3440,14 +3441,15 @@ class UseStairs(Command):
 
 
 class EnterDungeon(Command):
-    """Travel from town to a dungeon's entrance and start exploring.
+    """Enter a dungeon at its entrance cell facing north and start exploring.
 
-    On a setting's map, the party has to be on the road, on the hex of the dungeon's entrance. Entering takes no time
-    and joins the trip that's open. The rest of this description is about a game without a map.
+    On a map, send [`SetOut`][osrlib.crawl.commands.SetOut] in town, then
+    [`Travel`][osrlib.crawl.commands.Travel] until the party reaches the entrance hex. Entering a visible
+    site takes no time and continues the open trip.
 
-    The party must be in town. The trip takes the number of turns in the town's `travel_turns`
-    for that dungeon, or no time when that dungeon has no entry there. On arrival the
-    party stands on the entrance cell facing north in `exploring` mode. Leaving town opens
+    Without a map, send this command in town. The trip takes the number of turns in
+    [`TownSpec.travel_turns`][osrlib.crawl.adventure.TownSpec.travel_turns] for that dungeon, or no time if
+    the dungeon has no entry there. Leaving town opens
     an [`Expedition`][osrlib.crawl.states.Expedition]. It records who took part and the
     starting value of their treasure. With XP on return, the gain over that value helps
     determine the award when the trip ends.
@@ -3479,7 +3481,7 @@ class EnterDungeon(Command):
         shows the first failing check in town before the dungeon lookup.
 
     Events:
-        First, the events of the travel time passing:
+        Without a map, travel time can cause these events before entry:
         [`EffectExpiredEvent`][osrlib.core.events.EffectExpiredEvent] with a
         [`LightEvent`][osrlib.crawl.events.LightEvent] for a light burning out, a
         [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, a
@@ -3515,12 +3517,12 @@ class EnterDungeon(Command):
     """Which dungeon to set out for, by
     [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec] from the adventure's `dungeons`.
     The party arrives at the entrance cell, on the first of that dungeon's levels that has
-    an entrance. The session refuses an id the adventure doesn't have, or a dungeon with no
-    entrance, with `session.command.unknown_location`."""
+    an entrance. On a map, an unknown ID, a hidden site, and a site elsewhere all give `travel.site.none_here`.
+    Without a map, an unknown ID gives `session.command.unknown_location`."""
 
 
 class TravelToTown(Command):
-    """Travel from a dungeon's entrance back to town.
+    """Travel from a dungeon's entrance back to town in a game without a map.
 
     The party must be exploring and standing on the entrance cell it arrived on. The trip
     takes as many turns as the trip out, with no wandering-monster checks. The unwedged
@@ -3567,12 +3569,12 @@ class TravelToTown(Command):
 
 
 class SetOut(Command):
-    """Leave town for the road, on the hex of the town.
+    """Leave town and start a trip on the same hex.
 
-    Send it in a game on a setting's map, where [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] doesn't work from
-    town. It takes no time and opens an [`Expedition`][osrlib.crawl.states.Expedition], which settles when the party
-    enters any town. Then [`Travel`][osrlib.crawl.commands.Travel] marches, and `EnterDungeon` enters a dungeon of the
-    hex.
+    In a game on a map this switches to `traveling` and opens an
+    [`Expedition`][osrlib.crawl.states.Expedition] without advancing the clock. Send
+    [`Travel`][osrlib.crawl.commands.Travel] to march or [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]
+    to enter a site on this hex. [`EnterTown`][osrlib.crawl.commands.EnterTown] settles the trip in any town.
 
     Modes:
         `town`
@@ -3612,14 +3614,16 @@ class SetOut(Command):
 class Travel(Command):
     """March toward a neighbouring hex of the setting's map.
 
-    The march goes on until the party reaches the hex, uses up its day, or has to stop. The terrain of the hex the party
-    leaves and the rate of its slowest member set the time, and a road out of the hex takes the terrain's place.
-    Progress counts toward leaving the hex in any direction, so a party that runs out of day goes on from there on the
-    next.
+    Start with [`SetOut`][osrlib.crawl.commands.SetOut] or [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon].
+    Each order covers at most one hex. The slowest member and the terrain of the hex the party leaves determine the
+    time. Following a road replaces the terrain cost. If the party stops short, progress counts toward leaving in
+    any direction. Check [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] before sending the next order.
 
     A day's march is 8 hours, or 12 with `forced`. The next one begins after a night's or a day's
-    [`Rest`][osrlib.crawl.commands.Rest] and a dawn. After six days of marching, or one forced march, the party owes a
-    full day's rest: until it takes one, every member has −1 to hit and damage rolls, and it can't force another march.
+    [`Rest`][osrlib.crawl.commands.Rest] and a dawn. The party owes a full day's rest when it marches past
+    eight hours or sleeps after its sixth marching day. Until it rests for a day, members take −1 on attack and
+    damage rolls. The party can finish today's forced march and march normally on later days, but it can't force
+    another day's march.
 
     Modes:
         `traveling`
@@ -3663,15 +3667,14 @@ class Travel(Command):
     direction: HexDirection
     """The side of the hex to leave by."""
     forced: bool = False
-    """Whether the party may march for up to 12 hours today instead of 8. Only marching past the eighth hour makes it a
-    forced march."""
+    """Allow up to 12 hours of marching today. Set this on each order that needs time beyond hour eight."""
 
 
 class EnterTown(Command):
-    """Enter the town on the party's hex of the setting's map, and settle the trip.
+    """Enter the town on the current hex and settle the trip.
 
     It takes no time. Any town settles the trip, as [`TravelToTown`][osrlib.crawl.commands.TravelToTown] does in a game
-    without a map. Whether the town can win the adventure depends on
+    without a map. The towns that count for victory depend on
     [`Ruleset.winning_town`][osrlib.core.ruleset.Ruleset.winning_town].
 
     Modes:
@@ -3706,7 +3709,7 @@ class EnterTown(Command):
 
 
 class LeaveDungeon(Command):
-    """Leave a dungeon by its entrance for the road, in a game on a setting's map.
+    """Return to the wilderness from a dungeon entrance on a map.
 
     The party has to stand on an entrance cell. It comes out on the dungeon's hex, or on the hex it came from when the
     adventure's [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] doesn't place the dungeon. It takes no
@@ -3726,7 +3729,8 @@ class LeaveDungeon(Command):
 
     Events:
         [`DoorEvent`][osrlib.crawl.events.DoorEvent]s for the doors swinging shut, and then a
-        [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"wilderness"`.
+        [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"wilderness"`
+        and a [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] for the exit hex.
 
     Examples:
         ```python
@@ -3749,13 +3753,15 @@ class EndExpedition(Command):
 
     Send this party order after [`PlaceParty`][osrlib.crawl.commands.PlaceParty] brings the party to town
     for a temporary stay and the players decide to end the trip. Settle before shopping. Spending coin
-    reduces the treasure gain that determines XP and retainers' shares. Walking home with
-    [`TravelToTown`][osrlib.crawl.commands.TravelToTown] already settles the trip.
+    reduces the treasure gain that determines XP and retainers' shares. Both
+    [`EnterTown`][osrlib.crawl.commands.EnterTown]
+    and [`TravelToTown`][osrlib.crawl.commands.TravelToTown] already settle the trip.
 
     Offer this command in `town` when [`PlayerView.expedition_open`][osrlib.crawl.views.PlayerView.expedition_open]
     is true and [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is false.
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure]
-    can return `town.expedition.open` until the trip ends.
+    Until the trip ends, [`SetOut`][osrlib.crawl.commands.SetOut] on a map,
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] without one, and
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] can return `town.expedition.open`.
 
     Only living party members who took part share the return award. Under either XP timing, each retainer
     in service who took part becomes unsettled. If play continues, use
@@ -3799,13 +3805,16 @@ class EndExpedition(Command):
 
 
 class LeaveAdventure(Command):
-    """End a visit in town or give up on a rescue.
+    """End a visit in town or on the road, or give up on a rescue.
 
     Send this party order when the players want to move on. It takes no time and changes the mode to `left`.
     Use it even if the party won on a previous visit. If this game is already in `victory` or `left`, call
     [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] directly.
     Retainer debts go with the party. If a retainer in service is unsettled, send
-    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] in the next town before setting out.
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] before setting out or marching again.
+
+    Leaving on the road preserves the open trip. Continue on the same map with both `party_state` and
+    `setting_state` from the hand-off. To finish the trip first, enter a town.
 
     If [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is true or nobody stands,
     leaving forfeits the open trip's award and returns the game to `game_over`. The party can't start
@@ -3819,7 +3828,7 @@ class LeaveAdventure(Command):
         - `session.command.wrong_mode` - the party isn't in town or on the road.
         - `town.expedition.open` - the party is in town. Finish the trip with
           [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first. A fallen party can give up even with an open
-          trip. On the road a trip stays open and goes with the party to its next adventure on the same map.
+          trip.
 
         The engine reports the first failed check in this order.
 
@@ -3858,9 +3867,9 @@ class ResumeAdventure(Command):
     2. End each overdue *hold portal*.
     3. Report missed marks in chronological order. Include each one-time mark, the latest mark of each repeating
        count, and the latest dawn and dusk the party missed.
-    4. Enter `town`, or `traveling` if the party is on the road, before listeners run. On a setting's map, a party that
-       comes back to a town that wins the adventure, with its concluding quest complete, wins it now. Check the mode
-       again after listeners act.
+    4. Resume in `town` or `traveling` at the party's current location. A party returning to a town that counts
+       under [`Ruleset.winning_town`][osrlib.core.ruleset.Ruleset.winning_town] on a map can win immediately
+       if the concluding quest is complete and no trip is open. Check the mode after listeners act.
 
     Players see the return. Only the referee sees what happened during the absence, even when a known light or
     door hold expired. Filter the result with [`player_copy`][osrlib.crawl.events.player_copy] to include any
@@ -4605,12 +4614,13 @@ class RetainerBonus(_Model):
 
 
 class SettleRetainers(Command):
-    """Settle with the party's retainers in town: pay what they're owed, pay any bonuses, and roll their loyalty.
+    """Pay retainers and check their loyalty in town or on the road.
 
     When a trip ends, each retainer in service who took part becomes unsettled, even if they earned no
     treasure. Dead, petrified, and deserting retainers are out of service. The engine refuses
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a retainer in service is unsettled,
-    so send this command before the next trip, even if the party has moved to another adventure.
+    [`SetOut`][osrlib.crawl.commands.SetOut], [`Travel`][osrlib.crawl.commands.Travel], and
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a retainer in service is unsettled.
+    Settle before moving on, even if the party has changed adventures.
     Sell gems and jewellery with
     [`SellTreasure`][osrlib.crawl.commands.SellTreasure] first, because the settlement pays in coin. The command
     takes no game time.
@@ -4634,7 +4644,7 @@ class SettleRetainers(Command):
        [`Ruleset.retainer_adventure_checks`][osrlib.core.ruleset.Ruleset.retainer_adventure_checks] set to `False`
        turns the roll off, and the loyalty changes still apply.
 
-    A retainer who fails the check quits. They leave the party in town with their mundane gear, and the coins,
+    A retainer who fails the check quits. They leave the party with their mundane gear, and the coins,
     gems, jewellery, and magic items they carry pass to their employer, as do items any unfinished adventure needs.
     The employer gets a worse reputation when the retainer leaves still owed pay. Every unsettled retainer is
     settled afterwards, whether or not the check ran. When the last member standing quits, because every player
@@ -4654,7 +4664,7 @@ class SettleRetainers(Command):
         `town`, `traveling`
 
     Rejections:
-        - `session.command.wrong_mode` - the party is not in town.
+        - `session.command.wrong_mode` - the party is neither in town nor on the road.
         - `town.retainers.nothing_to_settle` - no retainer is unsettled, no retainer in service is owed anything,
           and `bonuses` is empty.
         - `session.command.unknown_member` - a bonus names an id that matches no party member.
@@ -4798,15 +4808,14 @@ class PromoteRetainer(Command):
     send this command for one. With [`Ruleset.referee`][osrlib.core.ruleset.Ruleset.referee] set to `"absent"`, any
     player can send it.
 
-    The command is legal in town and
-    while exploring, between fights. It draws nothing and takes no time. To learn before you send it whether it
-    would be refused, read [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections].
+    Use it in town, on the road, or while exploring. It draws nothing and takes no time.
+    To check for refusals, read [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections].
 
     Modes:
         `town`, `traveling`, `exploring`
 
     Rejections:
-        - `session.command.wrong_mode` - the party isn't in town or exploring.
+        - `session.command.wrong_mode` - the party must be in town, on the road, or exploring.
         - `session.command.unknown_member` - `member_id` matches no party member.
         - `party.promote.not_retainer` - the member is a player character, or a companion who is dead or turned to
           stone or whose party has a player character standing. The rejection has the member's `kind`.
@@ -5038,10 +5047,11 @@ class CarryOn(Command):
 
     Everyone in the fallen party leaves permanently, including statues and anyone who joined a rescue.
     The party forfeits any open trip's award and loses everything those members carried except items
-    an unfinished adventure needs. In a dungeon these items stay in a pile where the party fell. In town
+    an unfinished adventure needs. In a dungeon these items stay in a pile where the party fell. Outside a dungeon
     they pass to the first standing player character in the order you specify.
 
-    The characters you name form the party in that order, in the town they stayed in. They return as for
+    The new party forms in the order you specify. Characters waiting on the current map must all be in one town.
+    The party starts there, or in the home town if everyone waited off the map. They return as for
     [`Rejoin`][osrlib.crawl.commands.Rejoin], including rest and effects, but
     [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] doesn't apply. Anyone else who
     stayed in town can rejoin later.
@@ -8908,7 +8918,7 @@ class AddMember(Command):
     Use it to bring a new character into a running game: a replacement for a character who
     died, a prisoner the party set free, or an adventurer the party meets in town. Build the
     character with [`create_character`][osrlib.core.character.create_character], the way you
-    build a starting party member, and send it here in `town` or `exploring`.
+    build a starting party member, and send it here in `town`, `traveling`, or `exploring`.
 
     The session gives the new member an id and puts them at the back of the marching order, so
     the front rank doesn't change. To move them, send
@@ -8937,9 +8947,8 @@ class AddMember(Command):
     [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. Adding a member
     makes no draws and takes no time.
 
-    New members can join in town or while exploring. A member who joins in the dungeon takes part in the
-    open [`Expedition`][osrlib.crawl.states.Expedition]. Someone who joins in town must enter the dungeon
-    with the party to share in that trip.
+    New members on the road or in a dungeon join the open [`Expedition`][osrlib.crawl.states.Expedition].
+    A member who joins during a stop in town must go back out with the party to share in that trip.
 
     To help a fallen party, first use [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to bring it to town.
     You can then add a rescuer, such as a magic-user who can cast *stone to flesh*. The party can continue
@@ -9084,8 +9093,8 @@ class RemoveMember(Command):
     record of a retainer or a companion who leaves is deleted with them. A retainer or a companion
     who dies stays a member, with their record, until you remove them.
 
-    Removing a member makes no draws and takes no time. The command is legal only in `town` and
-    `exploring`, like `AddMember`. The session never removes the last member who stands, which
+    Removing a member makes no draws and takes no time. The command is legal only in `town`, `traveling`,
+    and `exploring`, like `AddMember`. The session never removes the last member who stands, which
     means one who is neither dead nor turned to stone, because a party with nobody standing has
     lost the game. To replace a player's last standing character, add the new character with
     `AddMember` first, and then remove the old one.
@@ -9306,7 +9315,7 @@ class SetRetainer(Command):
     retainer flee while a player character stands: in a battle they declare only a retreat, and they leave the party,
     with what they carry, at the end of the first command after which no encounter is open. With no encounter open,
     that's this command. While no player character stands, they stay and take orders as before, still deserting. So
-    send `deserting=True` in town or while exploring only to have the retainer walk out. Clearing it during an
+    set `deserting=True` in town, on the road, or while exploring to make the retainer leave. Clearing it during an
     encounter keeps a retainer who failed a loyalty check. The command leaves the controller as it is, so give a
     kept retainer's orders back to the employer with `GrantControl`.
 
@@ -9907,7 +9916,7 @@ class ChooseClass(Command):
     as a porter hired as a retainer. The OSE SRD's Retainers page says "When a normal human (i.e. a retainer of
     level 0 with no character class) gains XP, they must choose an adventuring character class." A normal human
     keeps the experience they're awarded, and from their first point the session accepts this command for them.
-    Send it in `town` or while exploring, when the player has picked the class.
+    Send it in town, on the road, or while exploring, when the player has picked the class.
 
     Until then the normal human plays on at level 0, with the normal human's saving throws and attack rolls, and
     their experience keeps adding up. The session blocks nothing while the choice waits, because osrlib can't
@@ -10863,7 +10872,9 @@ class PlaceParty(Command):
     [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition] to settle it on arrival.
     A completed concluding quest can then win the adventure.
 
-    A placement on a hex switches to `traveling` and opens a trip if needed.
+    To place the party on a dry hex, pass `location=PartyLocation(kind="wilderness")` and `hex="0303"`.
+    This switches to `traveling` and opens a trip if needed. To send the party to a specific town, pass
+    `location=PartyLocation(kind="town", town_id="bell")`. Omit `town_id` for the home town.
 
     This is the only command that can resume play from `game_over`. Bring the party to town for
     *raise dead* with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], or restore a member
@@ -10875,7 +10886,7 @@ class PlaceParty(Command):
     Rejections:
         - `session.command.wrong_mode` - an encounter or a battle is open, or the session
           is in `victory` or `left`.
-        - `party.fallen` - restore one of the fallen members before placing the party in a dungeon.
+        - `party.fallen` - restore a fallen member before placing the party in a dungeon or on a hex.
         - `session.command.unknown_location` - the location matches no dungeon, or no
           level in it. On a map, the setting has no such town. Without one, the location names a town or a hex.
         - `session.command.out_of_bounds` - the position is off the level's grid, or `hex` is off the map or on water.
@@ -10884,7 +10895,7 @@ class PlaceParty(Command):
         - [`DoorEvent`][osrlib.crawl.events.DoorEvent]s with code `exploration.door.swung_shut` for the doors
           that close behind the party.
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"dungeon"`
-          when the party comes from town or from another dungeon, or `"level"` when it comes from another level
+          when the party comes from town, the road, or another dungeon, or `"level"` when it comes from another level
           of the same dungeon. Either one has `via` set to `"placed"`, so the log shows that the referee moved the
           party rather than that it took the stairs.
         - [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] with the code `exploration.party.placed`, the
@@ -10892,7 +10903,9 @@ class PlaceParty(Command):
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"area"` when
           the destination cell is in an area the party wasn't in.
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"town"` for a
-          placement in town from a dungeon. A party already in town gets no new entry event.
+          placement in a different town from the current location, or `"wilderness"` when leaving town or a dungeon
+          for a hex. A [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] follows a move to a different
+          wilderness hex or a placement outdoors from a dungeon.
         - The events of [`EndExpedition`][osrlib.crawl.commands.EndExpedition] if the placement settles a trip,
           including [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] if the party wins.
           A town placement can also win the adventure after a rescue with no trip open.
@@ -10918,8 +10931,8 @@ class PlaceParty(Command):
     arrives with the trip still open in either case. If a trigger or reward sends this command during
     combat, the engine defers it only when this field is true."""
     hex: HexAddress | None = Field(default=None, exclude_if=not_)
-    """The hex of the setting's map for a `location` of kind `"wilderness"`, such as `"0204"`, and `None`, the default,
-    for any other. A serialized command omits it when it's `None`."""
+    """Four-digit address of a dry hex, such as `"0204"`. Construction raises `ValueError` if you omit it for a
+    `"wilderness"` location or supply it for another kind. Serialized commands omit it when unset."""
 
     @model_validator(mode="after")
     def _ends_only_at_home(self) -> PlaceParty:
@@ -11480,7 +11493,8 @@ class CompleteQuest(Command):
     For a concluding quest, [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] determines when
     the party wins.
 
-    - `"return"` (default) requires the party to be in town with no trip open. Otherwise play continues.
+    - `"return"` (default) requires a town that counts under
+      [`Ruleset.winning_town`][osrlib.core.ruleset.Ruleset.winning_town] and no open trip.
     - `"completion"` ends an open fight as [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with
       `outcome="departed"` would, then settles the trip and wins where the party stands.
 

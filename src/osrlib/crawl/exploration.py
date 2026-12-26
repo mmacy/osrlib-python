@@ -2,7 +2,7 @@
 
 A party gives these commands while it explores a dungeon, in `exploring` mode, or visits town, in
 `town` mode: moving, doors, searching, traps, treasure, items, light, rest, spells, shopping, and
-temple healing.
+temple healing. On the road (`traveling`), the party can rest, manage gear and light, and use spells and items.
 [`DropItems`][osrlib.crawl.commands.DropItems] and [`UseItem`][osrlib.crawl.commands.UseItem] also
 work in `encounter` mode, so the party can drop or use gear while monsters stand in front of it, and
 [`ReadyItem`][osrlib.crawl.commands.ReadyItem] works only there, to ready a weapon or a shield from a member's pack.

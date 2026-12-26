@@ -30,8 +30,9 @@ The `*_STREAM` constants are the names of the random streams the crawl procedure
 kinds the engine counts as light and darkness.
 
 The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
-A first visit starts in `town`. A return visit starts in `returning`. Register listeners before sending
-[`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to enter `town`. The party explores a dungeon in
+A first visit starts in `town` or, for a party already on the road, `traveling`. A return visit starts in
+`returning`. Register listeners before sending
+[`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to resume play. The party explores a dungeon in
 `exploring`, meets creatures in `encounter`, and fights in `battle` or `tactical`. The game can end in `game_over`,
 `victory`, or `left`. A command outside its allowed modes returns `session.command.wrong_mode`.
 
@@ -862,9 +863,9 @@ class GameSession:
         [`ledger`][osrlib.crawl.session.GameSession.ledger] refer to the same objects as the fields on this block."""
         self.setting_state: SettingState
         """The [`SettingState`][osrlib.crawl.states.SettingState] for the current and previous towns.
-        Without a map, look up the current town in `session.setting_state.towns` with
-        [`AdventureState.key`][osrlib.crawl.states.AdventureState.key]. With one, `session.setting_state.regions` has
-        what play has changed on the map."""
+        Index [`SettingState.towns`][osrlib.crawl.states.SettingState.towns] by `"<setting ID>:<town ID>"` on a map
+        or by [`AdventureState.key`][osrlib.crawl.states.AdventureState.key] without one. Index
+        [`SettingState.regions`][osrlib.crawl.states.SettingState.regions] by setting ID."""
         # Start quests in document order. A load uses these defaults if the save omits quest progress.
         quests = {
             quest.id: QuestState(
@@ -1109,12 +1110,12 @@ class GameSession:
             player_handle_key: A server-side key of at least 32 bytes for opaque feature handles.
                 Leave it out for deterministic seed-derived pseudonyms when you run the library
                 directly.
-            key: The [`adventure key`][osrlib.crawl.states.AdventureState.key] identifies the town and
-                distinguishes content from different adventures. Omit it to derive a free key from the name.
-                Every town in `setting_state` reserves its key, even after victory. A return uses the key of
+            key: The [`adventure key`][osrlib.crawl.states.AdventureState.key] distinguishes content from different
+                adventures. Without a map it also identifies the town. Omit it to derive a free key from the name.
+                Towns and adventures on maps reserve their keys even after victory. A return uses the key of
                 `adventure_state`, so omit it there or pass the same one.
             setting_state: The [`SettingState`][osrlib.crawl.states.SettingState] to copy from the hand-off.
-                Omit it to start with a fresh record for this town and no other towns.
+                Required to continue an open trip. Otherwise omit it for fresh town and region records.
             adventure_state: The [`AdventureState`][osrlib.crawl.states.AdventureState] to copy for a return, from the
                 party's latest hand-off of this adventure. An older copy can pass validation and let the party
                 collect the same rewards twice. A [`Campaign`][osrlib.crawl.campaign.Campaign] tracks the
@@ -1362,12 +1363,12 @@ class GameSession:
 
     @property
     def _town_state(self) -> TownState:
-        """The state of the town that `_town` is."""
+        """Hiring and recruitment records for the current town, or the home town while away."""
         return self.setting_state.towns[self._town_key]
 
     @property
     def _town(self) -> TownSpec:
-        """The town the party is in, or the adventure's home town while it's in none."""
+        """The current town, or the home town while the party is away."""
         return self._towns[self._town_id]
 
     @property
@@ -3668,8 +3669,8 @@ class GameSession:
         Check each rejection's `code` before offering a hand-off.
 
         - `session.hand_off.still_playing` includes the current `mode` in `params`. Wait for the game to end
-          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town. In `returning`, register
-          listeners and send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
+          or send [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town or on the road. In `returning`,
+          register listeners and send [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] first.
         - `session.hand_off.reserved_id` includes the first conflicting `id` in `params`. An older save can
           use the reserved form `@<key>/<id>` for local content. You can still play that save.
         - `session.hand_off.key_in_use` includes the conflicting `key` in `params`. Another town, a qualified
@@ -3728,7 +3729,7 @@ class GameSession:
           goes on if the party left on the road. Any other, such as one in an older victory save, closes without an
           award.
         - Records of characters who stayed in town travel in [`PartyState.away`][osrlib.crawl.states.PartyState.away].
-          If you change this adventure's key, their references to its town change with it.
+          Changing the adventure key also changes references to its town in games without a map.
         - Effects on members stay with the party. Effects on creatures and places in the adventure go into
           [`AdventureState.parked_effects`][osrlib.crawl.states.AdventureState.parked_effects].
         - The party and town use qualified IDs such as `@mines/silver-key` for local items, spells, valuables,
@@ -3739,7 +3740,7 @@ class GameSession:
 
         Args:
             key: Override [`AdventureState.key`][osrlib.crawl.states.AdventureState.key] for the copied adventure,
-                its town, and the IDs qualified during this hand-off. Omit it to use the current key.
+                its town if it has no map, and the IDs qualified here. Omit it to use the current key.
                 After a return, you can't change the key.
 
         Returns:

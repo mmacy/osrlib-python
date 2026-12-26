@@ -19,7 +19,7 @@ from osrlib.crawl.quests import QuestSpec
 
 
 def _join_expedition(session) -> None:
-    """Include everyone who joins outside a town, or goes on with the same trip from one."""
+    """Count new members when they join outside town or leave town on the same trip."""
     trip = session.party_state.expedition
     if trip is not None:
         trip.members.extend(member.id for member in session.party.members if member.id not in trip.members)

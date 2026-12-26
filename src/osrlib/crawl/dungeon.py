@@ -3119,9 +3119,9 @@ class PartyLocation(_Model):
     town or in a dungeon. Don't change it yourself: to move the party by the referee's decision,
     execute [`PlaceParty`][osrlib.crawl.commands.PlaceParty], which takes one of these.
 
-    A town location has none of the dungeon fields, and a dungeon location has all four. A location in the wilderness
-    has neither: the hex the party is on is the referee's, in
-    [`Journey.at`][osrlib.crawl.states.Journey.at], because the players see this whole model.
+    Only `"dungeon"` locations use the four dungeon fields. A `"wilderness"` location has only `kind`.
+    Keep [`Journey.at`][osrlib.crawl.states.Journey.at] private. To move the party to a particular hex,
+    pass the address in [`PlaceParty.hex`][osrlib.crawl.commands.PlaceParty.hex].
 
     Attributes:
         kind: Whether the party is in town, in a dungeon, or in the wilderness.
@@ -3129,7 +3129,7 @@ class PartyLocation(_Model):
         level_number: The level the party is on.
         position: The cell the party stands on.
         facing: The direction the party faces.
-        town_id: The town of a setting's map the party is in.
+        town_id: The current town's ID on a map, otherwise `None`.
 
     Raises:
         ValueError: If `kind` is `"dungeon"` and any dungeon field is missing, or if it isn't and any is set. Also if
@@ -3149,7 +3149,7 @@ class PartyLocation(_Model):
 
     kind: Literal["town", "dungeon", "wilderness"]
     """`"town"` when the party is in a town, `"dungeon"` when it stands on a dungeon cell, or `"wilderness"` when it's
-    outdoors on a setting's map. A new session starts in town."""
+    outdoors on a setting's map."""
     dungeon_id: str | None = None
     """The id of the dungeon the party is in, and `None` outside one."""
     level_number: int | None = None

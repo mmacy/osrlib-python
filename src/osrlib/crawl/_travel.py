@@ -19,7 +19,7 @@ _ROUNDS_PER_HOUR = 6 * ROUNDS_PER_TURN
 _MARCH_ROUNDS = 8 * _ROUNDS_PER_HOUR
 """A day's march. The SRD's movement rates are miles per day, and osrlib's day of travel is 8 hours."""
 _FORCED_MARCH_ROUNDS = 12 * _ROUNDS_PER_HOUR
-"""A day's forced march, half as long again, as the SRD has it."""
+"""osrlib allows four more hours for the SRD's 50% increase in daily distance."""
 _NIGHT_ROUNDS = 8 * _ROUNDS_PER_HOUR
 """The shortest night in camp, as long as a night's rest anywhere else."""
 _MARCHES_PER_REST = 6
@@ -99,7 +99,7 @@ def _count_rest(session, kind: Literal["night", "day"]) -> list[Event]:
 
 
 def _tire(session) -> list[Event]:
-    """Give each living member the penalty for owing a day's rest. One who still has it from before has it once."""
+    """Apply the marching penalty once per living member, even if the party owes more rest."""
     events: list[Event] = []
     for member in session.party.living_members():
         _, attached = session.ledger.attach(
@@ -140,7 +140,7 @@ def _travel_refusal(session, journey: Journey, day: TravelDay, command: Travel) 
         return Rejection(code="travel.direction.off_map")
     if not TERRAIN_RULES[region.terrain(to)].walkable:
         return Rejection(code="travel.direction.water")
-    # A party that is already past the eighth hour owes its rest from today, and may march on.
+    # A party past hour eight can finish today's forced march despite the rest it now owes.
     if command.forced and _owes_rest(journey) and day.marched <= _MARCH_ROUNDS:
         return Rejection(code="travel.day.rest_owed")
     if day.marched >= _day_limit(command):
