@@ -132,8 +132,7 @@ def _enter_town(session, town_id: str | None) -> list[Event]:
 def _take_road(session, at: HexAddress | None = None) -> list[Event]:
     """Put the party outdoors, on the hex `at` or on the one it's in, and return the events of its arrival.
 
-    A march calls this too, to put the party on the next hex. The fatigue of a party that hasn't rested in a dungeon
-    ends in the open.
+    Going outdoors clears dungeon fatigue. Marching to the next hex leaves the marching penalty in place.
     """
     from osrlib.crawl.exploration import _clear_fatigue
 
@@ -193,10 +192,10 @@ def _shown(session, site) -> bool:
 
 
 def _survey(session) -> None:
-    """Record the party's hex, and each site that the players now know of: a charted one, or one on this hex.
+    """Record the party's hex and any visible sites here or marked as charted.
 
-    A game calls it when it starts and after every command, because any command can move the party or change what a
-    `shown_when` reads. A party in a dungeon sees nothing of the map.
+    Check at game start and after each accepted command. Even if the party stays put, a command can change
+    whether a site's `shown_when` holds. The party learns nothing about the map while underground.
     """
     if session._placed is None or session.dungeon_state.location.kind == "dungeon":
         return
@@ -217,7 +216,7 @@ def _survey(session) -> None:
 
 
 def _map_state_problems(party: PartyState, setting_state: SettingState, placed: _Placed) -> list[str]:
-    """Return a line for each hex and town that the party, someone away, or the map's state names and the map lacks."""
+    """Check saved hexes and towns against the map, including the towns where members stayed behind."""
     problems: list[str] = []
     region = placed.setting.region
     journey = party.journey

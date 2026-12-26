@@ -1549,12 +1549,14 @@ class ActiveEffect(_Model):
     [`natural_healing`][osrlib.core.combat.natural_healing] write it. Read it to show a countdown."""
 
     rule: Literal["march"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    """The osrlib rule that keeps this effect, or `None` for every other effect. `"march"` is the penalty of a member
-    whose party owes a day's rest from marching. Tell the effect by this field and not by its kind, because an
-    adventure's own spell can have the same kind. Nothing that names a kind finds the effect: a condition, a cure, the
-    [`stacking`][osrlib.core.effects.EffectDefinition.stacking] of another effect, or
-    [`EffectsLedger.active_on`][osrlib.core.effects.EffectsLedger.active_on]. A serialized effect omits the field when
-    it's `None`."""
+    """`"march"` for the penalty a member takes when the party owes a day's rest, otherwise `None`.
+
+    Check this field to identify the penalty. An adventure can use the same effect kind for a spell. An effect
+    with a rule matches no kind, so an adventure's conditions and cures pass over it, and so do
+    [`stacking`][osrlib.core.effects.EffectDefinition.stacking] and
+    [`active_on`][osrlib.core.effects.EffectsLedger.active_on] with a `kind`. Saves omit this field when it's
+    `None`.
+    """
 
 
 # An invariant test asserts that ledger effects and the conditions and stat modifiers

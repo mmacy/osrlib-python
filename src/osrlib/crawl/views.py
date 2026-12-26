@@ -604,18 +604,22 @@ class RetainerView(_Model):
     stone, or whose party has no player character standing. A referee clears it
     with [`SetRetainer`][osrlib.crawl.commands.SetRetainer]."""
     unsettled: bool = False
-    """Whether the party still needs to settle with this retainer after a trip. While a retainer
-    who is neither dead, turned to stone, nor deserting is unsettled, the session refuses
+    """Whether the party still needs to settle with this retainer after a trip.
+
+    If any retainer in service is unsettled, the game refuses
     [`SetOut`][osrlib.crawl.commands.SetOut], [`Travel`][osrlib.crawl.commands.Travel],
-    [`EnterTown`][osrlib.crawl.commands.EnterTown], and
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]: send a
-    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], which pays what is owed and rolls the retainer's
-    loyalty check for the adventure. A view that osrlib 2.33.0 or before built validates with `False`."""
+    [`EnterTown`][osrlib.crawl.commands.EnterTown], and [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon].
+    Send [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] to pay the debt and check loyalty.
+    Dead, petrified, and deserting retainers are out of service. Views from osrlib 2.33.0 or earlier
+    default to `False`.
+    """
     adventure_share_cp: int = 0
-    """The retainer's share from their last trip, in copper pieces, added to `owed_cp` when the trip ends. On a map it
-    includes any share still unpaid from the trip before.
-    To offer a bonus that makes the retainer more loyal, read `loyalty_bonus_cp`, which counts this
-    share and the daily wage. A view that osrlib 2.33.0 or before built validates with 0."""
+    """The retainer's treasure share in copper pieces at the end of the last trip they took.
+
+    On a map, this includes earlier shares still unsettled when that trip ended. To offer a bonus that
+    raises loyalty, read `loyalty_bonus_cp`, which accounts for this share and the daily wage.
+    Views from osrlib 2.33.0 or earlier default to 0.
+    """
     loyalty_bonus_cp: int | None = None
     """The smallest bonus that makes the retainer more loyal if the party settles now, in copper pieces, or `None`
     when no bonus does. Pass it as the `bonus_cp` of a

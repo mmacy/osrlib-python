@@ -105,9 +105,8 @@ class Applicant(_Model):
 
     A randomly generated applicant leaves at the next search. A named applicant from
     [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates] stays until hired or until they
-    leave with ill will. On a setting's map, one whom only another adventure names leaves the list when the party starts
-    this one. They wait in [`TownState.met_candidates`][osrlib.crawl.states.TownState.met_candidates], unchanged, until
-    the party returns to their adventure.
+    leave with ill will. If the party switches adventures on the same map, each named applicant who leaves the
+    list waits in [`TownState.met_candidates`][osrlib.crawl.states.TownState.met_candidates].
 
     Examples:
         ```python
@@ -297,7 +296,7 @@ def _remember_refusals(session, member_id: str, applicant_ids: Collection[str]) 
 
 
 def _change_refusals(town: TownState, change: Callable[[Applicant], tuple[str, ...]]) -> None:
-    """Give everyone the town remembers the refusals that `change` returns for them."""
+    """Update refusals for both current applicants and candidates the town remembers."""
 
     def changed(people: list[Applicant]) -> list[Applicant]:
         return [one.model_copy(update={"refused": change(one)}) for one in people]
