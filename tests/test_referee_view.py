@@ -65,6 +65,8 @@ class TestTheRefereeViewIsTyped:
         expected = {
             **{key: run[key] for key in ("ruleset", "mode", "encounter", "battle", "command_log", "event_log")},
             **{key: party[key] for key in ("party", "allocator", "ledger", "death_records", "deprivation")},
+            # A save leaves the list out while nobody is away.
+            "away": [],
             **{key: trip[key] for key in ("defeated_monsters", "treasure_snapshot_cp", "treasure_baselines_cp")},
             **{
                 key: state[key]

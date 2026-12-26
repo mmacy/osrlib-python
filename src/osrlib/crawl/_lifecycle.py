@@ -81,7 +81,6 @@ def _handle_leave_behind(session, command: LeaveBehind) -> tuple[list[Rejection]
     member = party.member(command.character_id)
     reason = MemberLeaveReason.RETIRED if _stands(member) else MemberLeaveReason.LEFT_BEHIND
     passed_on = _control._pass_on_companions(session, command.character_id)
-    _control._drop_record(party, command.character_id)
     events = _remove_one_member(session, member, None, removed_with=None, reason=reason)
     return [], [*events, *passed_on]
 
@@ -96,19 +95,21 @@ def _roll_recruit_rejections(session) -> list[Rejection]:
     `PartySpec.max_size`, and a party at the session's limit on members (`_party_full`). An enrolment asks the same
     checks first. It reads state and takes no draw.
     """
+    full = _player_characters_full(session) or _party_full(session)
+    return [] if full is None else [full]
+
+
+def _player_characters_full(session) -> Rejection | None:
+    """The refusal of a living player character more than the adventure's `PartySpec.max_size`, or `None`."""
     party: Party = session.party
     spec = session.adventure.party
-    if spec is not None and spec.max_size is not None:
-        living = sum(
-            1
-            for member in party.living_members()
-            if party.kind_of(_control._member_id(member)) is MemberKind.PLAYER_CHARACTER
-        )
-        if living >= spec.max_size:
-            params = {"player_characters": living, "limit": spec.max_size}
-            return [Rejection(code="town.recruit.party_full", params=params)]
-    full = _party_full(session)
-    return [] if full is None else [full]
+    if spec is None or spec.max_size is None:
+        return None
+    kinds = [party.kind_of(_control._member_id(member)) for member in party.living_members()]
+    living = kinds.count(MemberKind.PLAYER_CHARACTER)
+    if living < spec.max_size:
+        return None
+    return Rejection(code="town.recruit.party_full", params={"player_characters": living, "limit": spec.max_size})
 
 
 def _town_roll_recruit_rejections(session) -> tuple[Rejection, ...]:

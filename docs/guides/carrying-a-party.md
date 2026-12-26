@@ -14,11 +14,13 @@ Check `game.mode.terminal` after each command. It becomes true in three modes.
 | --- | --- | --- |
 | `victory` | The party won [on return or on completion](gates-triggers-quests.md#the-completion-rule-and-the-ending). | Hand off immediately, even if the party won in a dungeon. |
 | `left` | The players sent [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] in town to end the visit. | Hand off after you receive [`AdventureLeftEvent`][osrlib.crawl.events.AdventureLeftEvent]. |
-| `game_over` | The party fell or gave up on a rescue. | You can hand off the outcome, but a fallen party can't start another adventure. [Rescue someone who fell](sessions-commands-events.md#rescue-a-fallen-party) in the original game or start with new characters. |
+| `game_over` | The party fell or gave up on a rescue. | You can hand off the outcome, but a fallen party can't start another adventure. [Rescue someone who fell](sessions-commands-events.md#rescue-a-fallen-party) in the original game, [carry on with characters in town](campaigns.md#when-the-campaign-ends), or start with new characters. |
 
 To leave voluntarily, return to town. If `PlayerView.expedition_open` is true and `PlayerView.party_fallen` is false, send [`EndExpedition`][osrlib.crawl.commands.EndExpedition] and check the mode again. Settling the trip can win the adventure. Send `LeaveAdventure()` only if the mode is still `town` and the players want to move on.
 
 **If `PlayerView.party_fallen` is true, leaving means giving up on the rescue.** In town, `LeaveAdventure` then discards even an open trip without paying its award and returns the game to `game_over`.
+
+If characters were already away when the party fell, send [`CarryOn`][osrlib.crawl.commands.CarryOn] in the original game to continue with them. This works in any terminal mode, even after a win. A standalone hand-off can export a fallen party, so make the choice before you discard the game.
 
 ## Start the next adventure
 
@@ -113,9 +115,11 @@ The party can leave with unpaid retainers. If a retainer in service is still uns
 - **`setting_state`** includes each town's applicants, ill will, and waiting recruit. Pass it as the `setting_state` argument to preserve those records. The example keeps it in memory.
 - **`adventure_state`** records the dungeon, quests, and effects on monsters, doors, and cells. Pass it to `GameSession.new` to return to that adventure. Omit it to start a fresh adventure. To preserve all three blocks and the logs, save the original game. You can load it later and call `hand_off()` again.
 
+[`PartyState.away`][osrlib.crawl.states.PartyState.away] goes with the party even if you omit `setting_state`. Each [`MemberRecord`][osrlib.crawl.states.MemberRecord] includes the character, equipment, effects, town key, and round they left. You can [bring them back](retainers-and-companions.md#leave-a-character-in-town) in the next adventure's town. A plain `Party` omits everyone who's away.
+
 For the party alone, store the whole dictionary from [`save_party_state`][osrlib.persistence.save_party_state] and pass it to [`load_party_state`][osrlib.persistence.load_party_state]. The `party_state` document excludes towns, adventure progress, ruleset, seed, random streams, and player-handle key. Supply your ruleset again and register listeners on the new game. Keep the document with the referee or server because it can reveal unidentified items and disguised companions. Use the [player view](views-and-visibility.md) for display.
 
-`load_party_state` accepts up to [5,000 items and valuables][osrlib.persistence.MAX_PARTY_STATE_ITEMS] across all members, counting each stack once. Only loading a separate party document enforces this limit. Both `load_game` and `load_party_state` reject a `PartyState` if two magic items or two valuables share an instance ID. Handle [`ContentValidationError`][osrlib.errors.ContentValidationError] for an invalid, oversized, or deeply nested document and [`SaveVersionError`][osrlib.errors.SaveVersionError] if you need a newer engine.
+`load_party_state` accepts up to [5,000 items and valuables][osrlib.persistence.MAX_PARTY_STATE_ITEMS] across all members and characters who are away, counting each stack once. Only loading a separate party document enforces this limit. Both `load_game` and `load_party_state` reject a `PartyState` if two magic items or two valuables share an instance ID. Handle [`ContentValidationError`][osrlib.errors.ContentValidationError] for an invalid, oversized, or deeply nested document and [`SaveVersionError`][osrlib.errors.SaveVersionError] if you need a newer engine.
 
 ## Return without a campaign
 
@@ -145,11 +149,11 @@ To check a destination, pass the same arguments you would use for `new` to [`Gam
 | `session.start.wrong_adventure` | Pass the original adventure unchanged. Check the quest and objective IDs, characters, explored levels, and items listed for this key in `PartyState.needed`. |
 | `session.start.wrong_party` | Use the latest `PartyState` for this party. A plain `Party` can't return. The clock must have reached `left_round`, the ID counters and effects must agree, and effects on members belong with the party. |
 | `session.start.party_invalid` | Check the exception message for duplicate member IDs, invalid party or town data, conflicting item definitions, or a limit. Allow room for new IDs so no counter exceeds `10**12`. In a `PartyState`, check for duplicate magic item or valuable IDs and effects on targets outside the party. |
-| `session.start.party_fallen` | Restore a member who fell in the original game before handing off again. Adding a newcomer won't clear the fall. |
+| `session.start.party_fallen` | In the original game, restore someone who fell or use `CarryOn` with eligible characters who are away. Then hand off again. Adding a newcomer won't clear the fall. |
 | `session.start.expedition_open` | Finish the trip and end the original game, then hand off. |
 | `session.start.key_in_use` | Omit `key` or choose an unused key. |
 
-A key identifies the adventure and its town. For a fresh start, osrlib derives it by default from the name and adds a suffix such as `-2` to avoid conflicts. Every town in `setting_state` reserves its key, even after victory. A fresh start also needs a key absent from `PartyState.needed` and from qualified IDs in the party and towns.
+A key identifies the adventure and its town. For a fresh start, osrlib derives it by default from the name and adds a suffix such as `-2` to avoid conflicts. Every town in `setting_state` or `PartyState.away` reserves its key, even after victory. A fresh start also needs a key absent from `PartyState.needed` and from qualified IDs in the party and towns.
 
 If you supply `key`, use a string of 1 to 40 lowercase ASCII letters, digits, hyphens, or underscores, starting with a letter or digit. The start and hand-off methods raise `ValueError` for any other type or format. The start methods also raise `ValueError` for a `player_handle_key` shorter than 32 bytes.
 

@@ -329,9 +329,14 @@ def _is_character(character_ref: str | None, member_id: str, session: GameSessio
 
 
 def _matches_member_joined(pattern: MemberJoinedPattern, event: Event, session: GameSession) -> bool:
-    """A member joined the party, of that kind and as that character when the pattern names them."""
+    """A member joined the party, of that kind and as that character when the pattern names them.
+
+    Somebody who comes back after a stay in town doesn't count, or the players could collect what a trigger gives a
+    newcomer as often as they like.
+    """
     return (
         isinstance(event, MemberAddedEvent)
+        and not event.returned
         and (pattern.kind is None or event.kind is pattern.kind)
         and _is_character(pattern.character_ref, event.character_id, session)
     )

@@ -129,7 +129,7 @@ from pydantic import (
 
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore, AdjustmentLimits, adjustment_limits
 from osrlib.core.character import AbilityScoreRolls, Character, _armour_as_tested, validate_class_choice
-from osrlib.core.classes import level_title
+from osrlib.core.classes import ClassDefinition, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals
 from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, has_condition
@@ -293,9 +293,16 @@ from osrlib.crawl.exploration import (
 )
 from osrlib.crawl.hiring import Applicant, HiringState
 from osrlib.crawl.narrative import _speaker
-from osrlib.crawl.party import MemberKind, Party, RetainerRecord, _own_controller
+from osrlib.crawl.party import CompanionRecord, MemberKind, Party, RetainerRecord, _own_controller
 from osrlib.crawl.session import LIGHT_EFFECT_KINDS, _clear_member_condition_check
-from osrlib.crawl.states import DeathRecord, DefeatedMonsterRecord, DeprivationState, JournalEntry, QuestState
+from osrlib.crawl.states import (
+    DeathRecord,
+    DefeatedMonsterRecord,
+    DeprivationState,
+    JournalEntry,
+    MemberRecord,
+    QuestState,
+)
 from osrlib.data import load_ability_tables, load_classes, load_languages, load_magic_items
 
 __all__ = [
@@ -306,6 +313,7 @@ __all__ = [
     "TacticalNpcCastView",
     "TacticalView",
     "ApplicantView",
+    "AwayView",
     "CompanionView",
     "DoorTargetView",
     "DungeonNameView",
@@ -674,6 +682,44 @@ class CompanionView(_Model):
     dead: bool = False
     """Whether the companion is dead. A dead companion stays in the party as a body, as any dead member does,
     until a command takes them out."""
+
+
+class AwayView(_Model):
+    """A character who stayed behind in a town, as the players know them.
+
+    [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] lists characters in departure order.
+    Pass `id` to [`Rejoin`][osrlib.crawl.commands.Rejoin] in town or include it in
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] after the party falls. Conditions reflect departure.
+    The game resolves rest and effects on return, so someone who left alive can come back dead.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import AwayView
+
+        wren = AwayView(id="character-0002", name="Wren", class_id="thief", class_name="Thief")
+        print(wren.name, wren.kind.value, wren.dead)
+        # Wren player_character False
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    """The character's ID, like `"character-0002"`: the one they had in the party, and the one they come back with."""
+    name: str
+    """The character's name."""
+    class_id: str
+    """The character's class ID, like `"thief"`. For a companion the referee controlled, it's the class they appear to
+    be, as in [`CompanionView.class_id`][osrlib.crawl.views.CompanionView.class_id]."""
+    class_name: str = ""
+    """The name of that class, like `"Thief"`, to show the players."""
+    kind: MemberKind = MemberKind.PLAYER_CHARACTER
+    """What the character was in the party, as a [`MemberKind`][osrlib.crawl.party.MemberKind]."""
+    conditions: tuple[str, ...] = ()
+    """The conditions on the character when they left, as
+    [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] lists a member's."""
+    dead: bool = False
+    """Whether the character was dead when they left."""
 
 
 class MemberView(_Model):
@@ -3743,6 +3789,11 @@ class PlayerView(_Model):
     do for each member has none either. `promote_rejections` and `town_leave_behind_rejections` do have one, because
     they answer who can be promoted or left behind, and nothing of the sheet. Empty in a game with no such companion. A
     `PlayerView` that osrlib 2.33.0 or before built has no `companions`, and it validates with an empty tuple."""
+    away: tuple[AwayView, ...] = ()
+    """Characters who stayed in town with [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], in departure
+    order. Use each [`AwayView`][osrlib.crawl.views.AwayView] to offer
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] in town or [`CarryOn`][osrlib.crawl.commands.CarryOn] after a
+    fall. These characters are outside the marching order. Views from before 3.1 default to an empty tuple."""
     marching_order: tuple[str, ...] = ()
     """Every party member's id, in marching order, the dead included. It's the order of
     [`Party.members`][osrlib.crawl.party.Party.members], and the ids a
@@ -3822,11 +3873,12 @@ class PlayerView(_Model):
     if this is true and [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is false.
     Settle before shopping to avoid reducing the treasure award. Older views default to `False`."""
     party_fallen: bool = False
-    """Whether the party still needs to restore someone who fell. This can stay true after a move to town
-    and even after a newcomer joins. While true, the party can't win. In town,
-    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon], [`EndExpedition`][osrlib.crawl.commands.EndExpedition],
-    and dungeon placements return `party.fallen`, and [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives
-    up on the rescue. Older views default to `False`."""
+    """Whether the party fell and has yet to rescue a member or use [`CarryOn`][osrlib.crawl.commands.CarryOn].
+    Bringing the party to town or recruiting someone leaves this true. The party can't win while it's true.
+    In town, [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
+    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], [`Rejoin`][osrlib.crawl.commands.Rejoin], and dungeon
+    placements return `party.fallen`.
+    [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] gives up on the rescue. Older views default to `False`."""
     can_travel_to_town: bool = False
     """Whether the exploring party can use
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position. It's False away from the entrance
@@ -4261,6 +4313,10 @@ class RefereeView(_Model):
     the party has not identified. The party's [`retainers`][osrlib.crawl.party.Party.retainers] and
     [`companions`][osrlib.crawl.party.Party.companions] records are here whole, each retainer's loyalty score
     included, which no player view contains."""
+    away: tuple[MemberRecord, ...] = ()
+    """Copies of the full [`MemberRecord`][osrlib.crawl.states.MemberRecord] entries in
+    [`PartyState.away`][osrlib.crawl.states.PartyState.away], in departure order. The records show the
+    characters as they left and include referee secrets. Empty if nobody is away."""
     adventure: Adventure
     """The whole adventure document, as an [`Adventure`][osrlib.crawl.adventure.Adventure]: the town, the
     dungeons with their complete geometry and keyed areas, the triggers, and the quests. It is the map
@@ -4733,6 +4789,7 @@ def _player_view(session) -> PlayerView:
         class_choice_rejections=_class_choice_rejections(session, _sheet_members(session)),
         party=members,
         companions=companions,
+        away=tuple(_away_view(session, record) for record in session.party_state.away),
         marching_order=tuple(member.id for member in session.party.members),
         party_columns=session.party.columns,
         party_columns_rejections=_party_columns_offers(session),
@@ -6130,9 +6187,7 @@ def _companion_view(session, member) -> CompanionView:
     The class is the one the adventure's author wrote for the players to see, when the companion joined from the
     adventure's characters and the author wrote one, and the companion's own otherwise.
     """
-    record = session.party.companion_record(member.id)
-    disguise = None if record is None or record.appears_as is None else load_classes().get(record.appears_as)
-    shown = disguise or member.definition
+    shown = _apparent_class(member, session.party.companion_record(member.id))
     inventory = member.inventory
     return CompanionView(
         id=member.id,
@@ -6144,6 +6199,33 @@ def _companion_view(session, member) -> CompanionView:
         shield=_one_in_hand(inventory.shield) if inventory.shield is not None else None,
         conditions=tuple(dict.fromkeys(active.condition.value for active in member.conditions)),
         dead=has_condition(member, Condition.DEAD),
+    )
+
+
+def _apparent_class(member: Character, record: CompanionRecord | None) -> ClassDefinition:
+    """The class that a companion the referee controls shows the players: the author's disguise, or their own."""
+    disguise = None if record is None or record.appears_as is None else load_classes().get(record.appears_as)
+    return disguise or member.definition
+
+
+def _away_view(session, record: MemberRecord) -> AwayView:
+    """A character who is away, with a companion the referee controlled shown as `_companion_view` shows them."""
+    character = record.character
+    companion = record.companion
+    hidden = companion is not None and companion.controller_id is None and not _control._referee_absent(session)
+    shown = _apparent_class(character, companion) if hidden else character.definition
+    if companion is not None:
+        kind = MemberKind.COMPANION
+    else:
+        kind = MemberKind.PLAYER_CHARACTER if record.retainer is None else MemberKind.RETAINER
+    return AwayView(
+        id=_control._member_id(character),
+        name=character.name,
+        class_id=shown.id,
+        class_name=shown.name,
+        kind=kind,
+        conditions=tuple(dict.fromkeys(active.condition.value for active in character.conditions)),
+        dead=has_condition(character, Condition.DEAD),
     )
 
 
@@ -6662,6 +6744,7 @@ def build_referee_view(session) -> RefereeView:
     return RefereeView(
         ruleset=session.ruleset,
         party=session.party.model_copy(deep=True),
+        away=tuple(record.model_copy(deep=True) for record in session.party_state.away),
         adventure=session.adventure.model_copy(deep=True),
         mode=session.mode,
         clock_rounds=session.clock.rounds,

@@ -100,7 +100,7 @@ assert ledger.effects == []
 ```
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from heapq import heapify, heappop, heappush
 from typing import Annotated, Any, Literal, TypedDict, cast
 
@@ -1977,7 +1977,9 @@ class EffectsLedger(_Model):
     def _settle_absence(
         self, start: int, end: int, registry: Mapping[str, Any], *, stream: RngStream, allocator: Any
     ) -> list[Event]:
-        """Resolve effects from the round after departure (`start`) through the return round (`end`).
+        """Resolve effects from the round after `start` through `end`, which passed somewhere the party wasn't.
+
+        That's an adventure the party left, or a town where one of its characters stayed.
 
         Skip quiet rounds and impossible charm saves. Combine regeneration between changes to the creature's
         effects into a single heal, so a long absence doesn't produce an event for every round.
@@ -2139,6 +2141,16 @@ class EffectsLedger(_Model):
         if definition.duration_dice is None:
             return clock.rounds + cast(int, definition.duration_amount) * rounds_per_unit
         return clock.rounds + roll(definition.duration_dice, cast(RngStream, stream)).total * rounds_per_unit
+
+    def _take_back(self, effects: Iterable[ActiveEffect]) -> None:
+        """Put effects that were settled in a ledger of their own among these, in the order they were all attached.
+
+        The ids of one round tell their order. An id is text, so a longer one is a later one.
+        """
+        self.effects = sorted(
+            [*self.effects, *effects],
+            key=lambda effect: (effect.attached_round, len(effect.effect_id), effect.effect_id),
+        )
 
     def _ordered(self) -> list[ActiveEffect]:
         # `effects` is in the order the effects were attached, and the sort is stable, so effects attached in the

@@ -190,18 +190,26 @@ def _handle_join_party(session, command: JoinParty) -> tuple[list[Rejection], li
     )
     _put_companion(session.party, record)
     session.joined_characters[character_ref] = member_id
-    joined_event: Event = MemberAddedEvent(
+    return [], [_member_added(session, member)]
+
+
+def _member_added(session, member: Character, *, returned: bool = False) -> MemberAddedEvent:
+    """The event of a member who is in the party already, with their kind and controller from the party's records."""
+    member_id = _control._member_id(member)
+    companion = session.party.companion_record(member_id)
+    shown_class_id = None
+    if companion is not None and _control._referee_controls(session, member_id):
+        shown_class_id = companion.appears_as or member.class_id
+    return MemberAddedEvent(
         character_id=member_id,
         name=member.name,
         class_id=member.class_id,
         level=member.level,
-        kind=MemberKind.COMPANION,
-        controller_id=controller_id,
-        shown_class_id=(
-            (spec.appears_as or member.class_id) if _control._referee_controls(session, member_id) else None
-        ),
+        kind=session.party.kind_of(member_id),
+        controller_id=session.party.controller_of(member_id),
+        shown_class_id=shown_class_id,
+        returned=returned,
     )
-    return [], [joined_event]
 
 
 # ---------------------------------------------------------------------------- leaving
@@ -238,7 +246,6 @@ def _handle_leave_party(session, command: LeaveParty) -> tuple[list[Rejection], 
     if not any(_stands(other) for other in staying):
         return [Rejection(code="party.remove.last_standing", params={"character": member_id})], []
     recipient = _goods_recipient(staying)
-    _control._drop_record(party, member_id)
     return [], session_module._remove_one_member(
         session, member, recipient, removed_with=None, reason=MemberLeaveReason.LEFT
     )

@@ -21,9 +21,10 @@ from osrlib.crawl.states import AdventureState, Handoff, PartyState, SettingStat
 
 
 def _keys_named(*states: PartyState | TownState | AdventureState) -> set[str]:
-    """Return the key of every adventure that wrote something these states mention."""
+    """Return the key of every adventure that wrote something these states mention, or whose town they mention."""
     named = (_qualified_id(name.removeprefix(_LASTING_MODIFIER_PREFIX)) for _, name in _names_in(states))
-    return {parts[0] for parts in named if parts is not None}
+    towns = {record.town for state in states if isinstance(state, PartyState) for record in state.away}
+    return towns | {parts[0] for parts in named if parts is not None}
 
 
 def _hand_off_rejections(session, key: str) -> list[Rejection]:
@@ -65,6 +66,9 @@ def _hand_off(session, key: str) -> Handoff:
     names = _AdventureNames(_with_brought_items(session, party, town), key)
     if adventure.won_round is None and (needed := _needed_names(session, names)):
         party.needed = {**party.needed, key: needed}
+    for record in party.away:
+        if record.town == adventure.key:
+            record.town = key
     adventure.key = key
     adventure.left_round = party.clock.rounds
 
@@ -117,10 +121,10 @@ def _needed_names(session, names: _AdventureNames) -> list[str]:
 
 
 def _carried_templates(*states: PartyState | TownState) -> Iterator[ItemTemplate]:
-    """Yield the template of each stack of gear that the members and the applicants have, in order."""
+    """Yield the template of each stack of gear that the party's characters and the applicants have, in order."""
     for state in states:
         people: Iterable = (
-            state.party.members
+            state._characters()
             if isinstance(state, PartyState)
             else (applicant.character for applicant in state.applicants)
         )

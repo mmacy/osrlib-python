@@ -12,18 +12,25 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import (
     AdvanceTime,
+    CarryOn,
     CompleteQuest,
     DamageMember,
     DropItems,
     EnterDungeon,
     GrantItem,
     LeaveAdventure,
+    LeaveBehind,
+    MoveParty,
+    OpenDoor,
+    Rejoin,
     ResumeAdventure,
     SessionMode,
     SetFlag,
     SetHiringIllWill,
+    TakeTreasure,
     TravelToTown,
 )
+from osrlib.crawl.dungeon import Direction
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import TimeElapsedPattern, TriggerSpec
@@ -37,6 +44,7 @@ from osrlib.persistence import (
     save_campaign,
     save_game,
 )
+from test_hand_off import IN_THE_VAULT, LEAD, MAGE, SECOND, THIRD, adventure, play
 
 
 def prepared(identity="road"):
@@ -214,6 +222,72 @@ def test_a_party_returns_to_an_adventure_it_left_wins_it_and_visits_it_again():
     document["payload"]["runs"][-1]["outcome"] = "won"
     with pytest.raises(ContentValidationError, match="victory"):
         load_campaign(document)
+
+
+def test_who_stayed_in_town_carries_on_and_goes_back_for_what_the_dead_carried():
+    """A member is away for four runs, a lost one and a return among them. Every command is followed by a load."""
+
+    def go(*commands):
+        nonlocal campaign, game
+        for command in commands:
+            play(game, command)
+            campaign, game = resume(campaign, game)
+
+    def begin(key, *commands):
+        nonlocal campaign, game
+        campaign, game = resume(campaign, campaign.open(key, seed=len(campaign.runs)))
+        go(*commands)
+
+    def end():
+        nonlocal campaign
+        replayed = replay_session(save_game(game))
+        assert save_game(replayed) == save_game(game)
+        campaign.close(replayed)
+        campaign = restored(campaign)
+
+    def away():
+        return [record.character.id for record in campaign.party_state.away]
+
+    game = GameSession.new(build_party(), adventure(), seed=3, key="old")
+    game.member(MAGE).max_hp, game.member(MAGE).current_hp = 9, 1
+    play(game, GrantItem(character_id=MAGE, item_id="yew-bow"), CompleteQuest(quest_id="last"))
+    campaign = restored(Campaign.start("Road", game.hand_off().party_state, id="road"))
+    for key in ("barrow", "mines", "tomb"):
+        campaign.add_adventure(adventure(), key=key)
+
+    begin("barrow", GrantItem(character_id=LEAD, item_id="silver-key"), LeaveBehind(character_id=MAGE))
+    go(AdvanceTime(n=1, unit="day"), LeaveAdventure())
+    end()
+    assert away() == [MAGE]
+    with pytest.raises(ValueError, match="'old' is already in use"):
+        campaign.add_adventure(adventure(), key="old")
+
+    begin("mines", Rejoin(character_id=MAGE))
+    campaign.abandon()
+    assert away() == [MAGE], "nothing that happened in a lost game counts"
+    begin("mines", LeaveBehind(character_id=THIRD), LeaveAdventure())
+    end()
+
+    begin("mines", ResumeAdventure(), Rejoin(character_id=THIRD), IN_THE_VAULT)
+    go(GrantItem(character_id=SECOND, item_id="silver-key"))
+    go(*(DamageMember(character_id=member_id, amount=99) for member_id in (LEAD, SECOND, THIRD)))
+    refused(campaign, game, "campaign.party.can_carry_on")
+    assert campaign.check_close(game)[0].params == {"characters": (MAGE,)}
+    go(CarryOn(character_ids=(MAGE,)))
+    end()
+    assert campaign.runs[-1].outcome == "fallen" and not campaign.over and away() == []
+    assert campaign.party_state.needed.keys() == {"barrow", "mines"}
+
+    begin("tomb", AdvanceTime(n=1, unit="day"), LeaveAdventure())
+    end()
+    begin("mines", ResumeAdventure(), IN_THE_VAULT, TakeTreasure(feature_id="pile"), TravelToTown(), LeaveAdventure())
+    end()
+    begin("barrow", ResumeAdventure(), IN_THE_VAULT)
+    carried = [item.template.id for item in game.member(MAGE).inventory.items]
+    assert carried[-3:] == ["@old/yew-bow", "silver-key", "@mines/silver-key"]
+    for _ in range(2):
+        go(OpenDoor(direction=Direction.EAST), MoveParty(direction=Direction.EAST))
+    assert game.dungeon_state.location.position == (2, 0), "the barrow's own key opens its last door"
 
 
 def test_winning_on_round_zero_survives_the_document():

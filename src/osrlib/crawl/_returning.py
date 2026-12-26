@@ -156,11 +156,7 @@ def _handle_resume_adventure(session, command: ResumeAdventure) -> tuple[list[Re
         left, now, session.registry(), stream=session.streams.get(EFFECTS_STREAM), allocator=session.allocator
     )
     settled = _with_expiry_notices(session, settled, state.parked_effects, ())
-    # The ledger lists effects in the order they were attached, and the ids of one round tell their order.
-    session.ledger.effects = sorted(
-        [*session.ledger.effects, *parked.effects],
-        key=lambda effect: (effect.attached_round, len(effect.effect_id), effect.effect_id),
-    )
+    session.ledger._take_back(parked.effects)
     settled.extend(_doors._expire_holds(session))
     # A disguise that ended with its creature is revealed here too, or the end of the command would tell the players.
     unseen = [

@@ -773,10 +773,12 @@ class MemberJoinedPattern(_Model):
     It matches a [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent]: a companion a
     [`JoinParty`][osrlib.crawl.commands.JoinParty] added, a member a referee's
     [`AddMember`][osrlib.crawl.commands.AddMember] added, a retainer the players hired, or a new player character the
-    players enrolled with [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. Set `kind` or `character_ref` when
-    only one sort of newcomer should match. Use it to start what depends on someone being with the
-    party, such as a quest objective that completes when the prisoner is freed, or a journal line when the guide
-    agrees to come.
+    players enrolled with [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit]. Set `kind` or `character_ref` when only
+    one sort of newcomer should match. Use it to start what depends on someone being with the party, such as a quest
+    objective that completes when the prisoner is freed, or a journal line when the guide agrees to come.
+
+    Returns with [`Rejoin`][osrlib.crawl.commands.Rejoin] or [`CarryOn`][osrlib.crawl.commands.CarryOn]
+    never match, so a character can't earn a joining reward twice.
 
     With `character_ref`, it matches only the joining of that one of the adventure's
     [`characters`][osrlib.crawl.adventure.Adventure.characters]. The session records which member each character
@@ -817,6 +819,11 @@ class MemberLeftPattern(_Model):
     parting, such as the reward a guide's employer pays once the guide is home. A member who dies stays in the
     party as a body until the players leave them behind, and the death itself doesn't match. For a death, use a
     [`MemberDiedPattern`][osrlib.crawl.triggers.MemberDiedPattern].
+
+    Every departure that meets the filters matches. If a character returns with
+    [`Rejoin`][osrlib.crawl.commands.Rejoin] and leaves again, a repeatable trigger can fire again for
+    that character. [`CarryOn`][osrlib.crawl.commands.CarryOn] reports `left_behind` for each member
+    of the fallen party.
 
     With `character_ref`, it matches only the leaving of the member that one of the adventure's
     [`characters`][osrlib.crawl.adventure.Adventure.characters] became when they joined. The session keeps that

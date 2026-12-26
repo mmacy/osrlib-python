@@ -528,7 +528,7 @@ class TestLeaveBehind:
         events = run(session, LeaveBehind(character_id=member_id))
 
         assert events == [MemberRemovedEvent(character_id=member_id, name=name, reason="left_behind")]
-        assert format_message(events[0]) == f"{name} is left behind in town."
+        assert format_message(events[0]) == f"{name} is left behind."
         assert member_id not in ids(session)
         assert all(member.inventory == carried[member.id] for member in session.party.members)
         assert (session.clock.rounds, stream_states(session)) == (rounds, streams)

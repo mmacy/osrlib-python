@@ -107,7 +107,7 @@ from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl._start import _instances
-from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
+from osrlib.crawl.adventure import MAX_ID_LENGTH, Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
@@ -884,13 +884,14 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
 
 _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     _Opening: frozenset({"campaign_id", "run_number"}),
-    PartyState: frozenset({"items", "spells", "player_effect_ids"}),
+    PartyState: frozenset({"items", "spells", "player_effect_ids", "away"}),
     TownState: frozenset({"items", "spells"}),
     AdventureState: frozenset(
         {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
     ),
 }
-"""Saves omit empty definitions and standalone games omit campaign fields. Older saves can lack other fields."""
+"""Saves omit empty definitions and an empty list of characters who are away, and standalone games omit campaign fields.
+Older saves can lack other fields."""
 
 
 def _require_saved_fields(block: _Model, path: str) -> None:
@@ -906,11 +907,12 @@ def _check_party_state(state: PartyState) -> int:
     _require_saved_fields(state, "party_state")
     items = _check_numbers(party_state=state)
     _check_party(state.party)
+    _check_away(state)
     _refuse_overlong_names(state)
     _check_counters(state.allocator.counters)
     # Each kind on its own, as the schema 6 migration gives new ids to repeated instances.
     seen: set[tuple[str, str]] = set()
-    for member in state.party.members:
+    for member in state._characters():
         for prefix, thing in _instances(member):
             if (prefix, thing.instance_id) in seen:
                 raise ContentValidationError(
@@ -921,8 +923,16 @@ def _check_party_state(state: PartyState) -> int:
     _check_issued_ids(
         state.allocator,
         {
-            "effect": (effect.effect_id for effect in state.ledger.effects),
-            "player-effect": state.player_effect_ids.values(),
+            "effect": (
+                effect.effect_id
+                for effects in (state.ledger.effects, *(record.effects for record in state.away))
+                for effect in effects
+            ),
+            "player-effect": (
+                player_id
+                for known in (state.player_effect_ids, *(record.player_effect_ids for record in state.away))
+                for player_id in known.values()
+            ),
         },
     )
     if state.provisions_day != state.clock.days:
@@ -933,6 +943,37 @@ def _check_party_state(state: PartyState) -> int:
     if state.expedition is not None:
         _check_expedition(state.expedition, state.party)
     return items
+
+
+def _check_away(state: PartyState) -> None:
+    """Check that each character who is away has an id of their own, and that their record is about them."""
+    problems: list[str] = []
+    taken = {member.id for member in state.party.members}
+    for index, record in enumerate(state.away):
+        where = f"away {index}"
+        character_id = record.character.id
+        if not character_id or len(character_id) > MAX_ID_LENGTH:
+            problems.append(f"{where}: the character needs an id of at most {MAX_ID_LENGTH} characters")
+            continue
+        if character_id in taken:
+            problems.append(f"{where}: more than one character has the id {_quoted(character_id)}")
+        taken.add(character_id)
+        if any(effect.target_ref != character_id for effect in record.effects):
+            problems.append(f"{where}: an effect is on someone else")
+        terms = [found for found in (record.retainer, record.companion) if found is not None]
+        if len(terms) > 1 or any(found.member_id != character_id for found in terms):
+            problems.append(f"{where}: the character has two records, or a record of someone else")
+        retainer = record.retainer
+        if retainer is not None and (
+            retainer.employer_id == character_id or retainer.controller_id not in (None, retainer.employer_id)
+        ):
+            problems.append(f"{where}: the retainer is their own employer, or somebody else controls them")
+        if record.left_round > state.clock.rounds:
+            problems.append(f"{where}: left_round is {record.left_round}, after the clock's {state.clock.rounds}")
+    if lines := _template_lines(away=[record.character for record in state.away]):
+        problems.extend(lines)
+    if problems:
+        raise ContentValidationError("save party_state.away failed validation:\n" + "\n".join(problems[:20]))
 
 
 def _check_counters(counters: Mapping[str, int]) -> None:
@@ -1479,7 +1520,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
 MAX_PARTY_STATE_ITEMS = 5_000
 """Maximum number of inventory entries and valuables [`load_party_state`][osrlib.persistence.load_party_state] accepts.
 
-A stack is one item, whatever its quantity. A party in a running game has no such limit, and neither does one you pass
+Count characters in [`PartyState.away`][osrlib.crawl.states.PartyState.away] too. Each stack counts once.
+A party in a running game has no such limit, and neither does one you pass
 straight from [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off] to
 [`GameSession.new`][osrlib.crawl.session.GameSession.new]."""
 
@@ -1489,7 +1531,8 @@ def save_party_state(state: PartyState) -> dict:
 
     Read it back with [`load_party_state`][osrlib.persistence.load_party_state]. Only the loader enforces
     [`MAX_PARTY_STATE_ITEMS`][osrlib.persistence.MAX_PARTY_STATE_ITEMS]. The document includes the party's
-    belongings, clock, ID counters, effects, and definitions from other adventures. It omits the seed,
+    belongings, clock, ID counters, effects, characters who stayed in town, and definitions from other
+    adventures. It omits the seed,
     random streams, and player-handle key but can reveal secrets such as an unidentified ring's powers.
 
     To store only the characters, call [`party_to_document`][osrlib.core.character.party_to_document].
@@ -1578,7 +1621,7 @@ def load_party_state(document: Mapping[str, object]) -> PartyState:
         if problem := _costly_keys_problem(payload):
             raise ContentValidationError(f"party_state document failed validation: {problem}")
         state = PartyState.model_validate(payload)
-        packs = [member.inventory for member in state.party.members]
+        packs = [character.inventory for character in state._characters()]
         items = sum(len(pack.all_instances()) + len(pack.valuables) for pack in packs)
         if items > MAX_PARTY_STATE_ITEMS:
             raise ContentValidationError(

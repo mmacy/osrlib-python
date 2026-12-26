@@ -501,6 +501,7 @@ _OTHER = {
     "DeathRecord": "cause",
     "DefeatedMonsterRecord": "monster_id template_id outcome",
     "Expedition": "members treasure_baselines_cp",
+    "MemberRecord": "player_effect_ids refused_by town",
     "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen needed",
     "PartyLocation": "kind dungeon_id facing",
     "DoorState": "wizard_lock_caster_id wizard_lock_pick_failures",

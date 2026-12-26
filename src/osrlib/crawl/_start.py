@@ -127,7 +127,7 @@ def _starting_states(
     applicants = [applicant for town in setting.towns.values() for applicant in town.applicants]
     for applicant in applicants:
         state.allocator._count_past("applicant", applicant.id)
-    _count_past(state.allocator, [*state.party.members, *(applicant.character for applicant in applicants)])
+    _count_past(state.allocator, [*state._characters(), *(applicant.character for applicant in applicants)])
     if isinstance(party, Party):
         planned = Counter(state.allocator.counters)
         planned.update("character" for member in party.members if member.id is None)
@@ -158,7 +158,7 @@ def _refuse_unready(state: PartyState, setting: SettingState, key: str | None, *
 
 
 def _keys_used(state: PartyState, setting: SettingState) -> set[str]:
-    """Return town keys, keys in qualified IDs in the party or towns, and keys in `PartyState.needed`."""
+    """Return town keys, keys in qualified IDs in the party or towns, and keys in `PartyState.needed` and `away`."""
     return _keys_named(state, *setting.towns.values()) | state.needed.keys() | setting.towns.keys()
 
 

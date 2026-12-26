@@ -147,8 +147,8 @@ class MemberLeaveReason(_StrEnum):
 
     Read it from [`MemberRemovedEvent.reason`][osrlib.crawl.events.MemberRemovedEvent.reason] to tell the players
     why someone is gone. Every departure reports the same event, whatever caused it, and this value says which
-    cause it was. Whatever the reason, the member is gone from the party and the views, and the session
-    never gives their id to another member.
+    cause it was. Whatever the reason, the member is gone from the party, and the session never gives their id to
+    another member. Check [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] for who can return.
 
     The values are lowercase strings, and saves and events contain them, so a value never changes within one
     `schema_version`.
@@ -169,10 +169,11 @@ class MemberLeaveReason(_StrEnum):
     [`LeaveParty`][osrlib.crawl.commands.LeaveParty], such as a guide who goes no further than the bridge."""
     LEFT_BEHIND = "left_behind"
     """The players left a dead or petrified member behind in town, with
-    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind]."""
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind], or went on without a member of a fallen party, with
+    [`CarryOn`][osrlib.crawl.commands.CarryOn]."""
     RETIRED = "retired"
-    """The players retired a player character who was still standing, with
-    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind]."""
+    """A standing player character stayed in town with [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind].
+    They can return with [`Rejoin`][osrlib.crawl.commands.Rejoin] unless the party was fallen when they left."""
 
 
 class LoyaltyCheckCause(_StrEnum):
@@ -1034,6 +1035,15 @@ class Party(_Model):
 def _stands(member: Character) -> bool:
     """Whether a member stands, which means they are neither dead nor petrified."""
     return not has_condition(member, Condition.DEAD) and not has_condition(member, Condition.PETRIFIED)
+
+
+def _member_valuation_cp(member: Character) -> int:
+    """What one member's treasure is worth, in copper pieces, as the return award values it.
+
+    It's the member's coins and the valuables they carry at their exact value, with magic and mundane gear at zero.
+    `GameSession.party_valuation_cp` is the sum of it over the party.
+    """
+    return member.inventory.purse.value_cp + sum(valuable.value_gp * 100 for valuable in member.inventory.valuables)
 
 
 def _anyone_standing(party: Party) -> bool:

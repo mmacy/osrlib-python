@@ -46,6 +46,7 @@ from osrlib.crawl.commands import (
     PartWays,
     PurchaseEquipment,
     PurchaseHealing,
+    Rejoin,
     RemoveMember,
     ResolveArea,
     Rest,
@@ -576,6 +577,7 @@ class TestServices:
             LeaveBehind,
             RollRecruit,
             EnrolRecruit,
+            Rejoin,
         }
         town_only = {
             cls

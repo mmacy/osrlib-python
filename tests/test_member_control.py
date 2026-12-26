@@ -426,9 +426,11 @@ PARTY_COMMANDS = {
     "SettleRetainers",
     "RollRecruit",
     "EnrolRecruit",
+    "Rejoin",
+    "CarryOn",
 }
 """The play commands that give no one member an order: the party carries them out together, or, for
-`PurchaseHealing`, the member named is the patient and does nothing."""
+`PurchaseHealing`, the member named is the patient and does nothing. `Rejoin` names somebody who isn't a member."""
 
 MEMBER_COMMANDS = {
     "ForceDoor",
@@ -561,7 +563,7 @@ class TestTheCommandCensus:
             for command_class in ALL_COMMAND_CLASSES
             if "character_id" in command_class.model_fields and command_class.__name__ not in REFEREE_CLASSES
         }
-        assert with_actor == MEMBER_COMMANDS | {"PurchaseHealing", "EndTacticalTurn", "UseFeature"}
+        assert with_actor == MEMBER_COMMANDS | {"PurchaseHealing", "EndTacticalTurn", "UseFeature", "Rejoin"}
 
 
 class TestTheOtherCommands:
