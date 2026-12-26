@@ -55,13 +55,13 @@ _ID_SUFFIXES = ("_id", "_ids", "_ref")
 
 # `tests/test_limits.py` goes through every string field of an adventure and fails for one that is neither under a limit
 # here nor in its own list of the texts that nothing repeats.
-_ID_FIELDS = frozenset({"appears_as", "fired_by", "id", "key", "since_flag"})
+_ID_FIELDS = frozenset({"appears_as", "fired_by", "flags", "id", "key", "since_flag", "town"})
 """The fields of an adventure whose strings are ids, besides those that `_ID_SUFFIXES` and `_KIND_FIELDS` cover."""
 
 _KIND_FIELDS = frozenset({"cures_effect_kinds", "kind"})
 """The fields with kinds of effects. A lasting modifier's kind is its id after `_LASTING_MODIFIER_PREFIX`."""
 
-_KEYED_FIELDS = frozenset({"edges", "travel_turns"})
+_KEYED_FIELDS = frozenset({"dungeons", "edges", "flags", "travel_turns"})
 """The mappings of an adventure whose keys are ids or go into error lines as ids do."""
 
 _NAME_FIELDS = frozenset({"display_name", "display_name_plural", "label", "name", "phrase", "speaker"})
@@ -219,13 +219,14 @@ def _lines(excesses: Iterable[_Excess]) -> list[str]:
     return lines
 
 
-def _refuse_over_limits(adventure: BaseModel) -> None:
-    """Raise `ContentValidationError` for an adventure with anything over a limit.
+def _refuse_over_limits(content: BaseModel, document: str = "adventure") -> None:
+    """Raise `ContentValidationError` for an adventure, a setting, or a placement with anything over a limit.
 
-    It comes before anything that copies ids into keys and labels, so these problems are reported alone.
+    It comes before anything that copies ids into keys and labels, so these problems are reported alone. `document` is
+    what the message says failed validation.
     """
-    if lines := _lines(_excesses(adventure)):
-        raise ContentValidationError("adventure validation failed:\n" + "\n".join(lines))
+    if lines := _lines(_excesses(content)):
+        raise ContentValidationError(f"{document} validation failed:\n" + "\n".join(lines))
 
 
 # ---------------------------------------------------------------------------- the templates that a game carries

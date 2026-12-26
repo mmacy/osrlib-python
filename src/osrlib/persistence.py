@@ -1,4 +1,4 @@
-"""Save and restore a game, party, or campaign, or replay a game from its accepted commands.
+"""Save and restore a game, party, campaign, or setting, or replay a game from its accepted commands.
 
 Call [`save_game`][osrlib.persistence.save_game] on a
 [`GameSession`][osrlib.crawl.session.GameSession] and store the result as JSON.
@@ -29,6 +29,10 @@ It omits the seed and player-handle key but can reveal hidden items and companio
 To store a [`Campaign`][osrlib.crawl.campaign.Campaign], use
 [`save_campaign`][osrlib.persistence.save_campaign] and [`load_campaign`][osrlib.persistence.load_campaign].
 The campaign records which run is open. Store the matching game save separately to resume play.
+
+To store a [`Setting`][osrlib.crawl.adventure.Setting] that you wrote, use
+[`save_setting`][osrlib.persistence.save_setting] and [`load_setting`][osrlib.persistence.load_setting]. It's content,
+as an adventure is, and nothing that happens in play changes it.
 
 To reproduce a bug, pass the save to [`replay_session`][osrlib.persistence.replay_session].
 It runs the commands from the [`opening`][osrlib.crawl.session.GameSession.opening], a snapshot
@@ -107,7 +111,7 @@ from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl._start import _instances
-from osrlib.crawl.adventure import MAX_ID_LENGTH, Adventure, _disguise_problem, _validate_canonical_references
+from osrlib.crawl.adventure import MAX_ID_LENGTH, Adventure, Setting, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
@@ -138,6 +142,7 @@ __all__ = [
     "load_campaign",
     "load_game",
     "load_party_state",
+    "load_setting",
     "migrate_1_to_2",
     "migrate_2_to_3",
     "migrate_3_to_4",
@@ -148,6 +153,7 @@ __all__ = [
     "save_campaign",
     "save_game",
     "save_party_state",
+    "save_setting",
     "session_state",
 ]
 
@@ -1632,6 +1638,69 @@ def load_party_state(document: Mapping[str, object]) -> PartyState:
     except _BAD_SAVE as error:
         raise ContentValidationError(f"party_state document failed validation: {_parse_problems(error)}") from error
     return state
+
+
+def save_setting(setting: Setting) -> dict:
+    """Save a setting as a JSON-compatible document.
+
+    Read it back with [`load_setting`][osrlib.persistence.load_setting]. It doesn't check what the setting refers to, so
+    you can save a draft. Keep the document with the referee, because it has the referee's notes and every hidden thing.
+
+    Args:
+        setting: The setting.
+
+    Returns:
+        A JSON-compatible dictionary with `kind` set to `"setting"`, `schema_version`, `engine_version`, and `payload`.
+
+    Examples:
+        ```python
+        import json
+
+        from osrlib.crawl.adventure import Setting, SettingTown, TownSpec, validate_setting
+        from osrlib.crawl.region import RegionSpec
+        from osrlib.persistence import load_setting, save_setting
+
+        vale = Setting(
+            id="ashvale",
+            name="The Ashvale",
+            region=RegionSpec(rows=("FP", "FP"), legend={"F": "forest", "P": "clear"}),
+            towns=(SettingTown(id="alder", at="0201", town=TownSpec(name="Alder")),),
+        )
+        stored = json.dumps(save_setting(vale))
+
+        setting = load_setting(json.loads(stored))
+        validate_setting(setting)
+        print(setting == vale)
+        # True
+        ```
+    """
+    return stamp_document("setting", setting.model_dump(mode="json"))
+
+
+def load_setting(document: Mapping[str, object]) -> Setting:
+    """Read a setting back from a document that [`save_setting`][osrlib.persistence.save_setting] wrote.
+
+    It checks the form of the document and the lengths of its strings, and not what the setting refers to. Call
+    [`validate_setting`][osrlib.crawl.adventure.validate_setting] on the result before play.
+
+    Args:
+        document: The complete document from `save_setting`.
+
+    Returns:
+        The [`Setting`][osrlib.crawl.adventure.Setting].
+
+    Raises:
+        ContentValidationError: The envelope is invalid, the document is nested too deeply, a field has the wrong form,
+            or a string or a template is over a limit of `validate_setting`.
+        osrlib.errors.SaveVersionError: If the schema version exceeds
+            [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION]. Upgrade osrlib before retrying.
+    """
+    try:
+        setting = Setting.model_validate(check_document(document, "setting"))
+        _refuse_over_limits(setting, "setting")
+    except _BAD_SAVE as error:
+        raise ContentValidationError(f"setting document failed validation: {_parse_problems(error)}") from error
+    return setting
 
 
 def replay_session(document: Mapping[str, object]) -> GameSession:

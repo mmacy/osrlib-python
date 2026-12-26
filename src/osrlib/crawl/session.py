@@ -176,6 +176,7 @@ from osrlib.crawl.adventure import (
     MAX_ID_LENGTH,
     Adventure,
     _authored_pieces,
+    _bundled_monsters,
     _character_defined,
     _dangling_condition_item,
     _effective_equipment,
@@ -872,7 +873,7 @@ class GameSession:
         """The [`AdventureState`][osrlib.crawl.states.AdventureState] for this run. Read changes to the
         dungeon, creatures, flags, quests, and journal here. [`flags`][osrlib.crawl.session.GameSession.flags]
         and [`dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state] refer to fields in this block."""
-        catalog, conflicts = _effective_monsters(adventure, load_monsters())
+        catalog, conflicts = _effective_monsters(_bundled_monsters(adventure), load_monsters())
         if lines := conflicts.lines("monster"):
             raise ContentValidationError("adventure bundles colliding monster ids:\n" + "\n".join(lines))
         self._monster_catalog = catalog
