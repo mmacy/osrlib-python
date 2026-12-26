@@ -1,15 +1,15 @@
 """Track who took part in a trip, settle its awards, and check for victory or a fall.
 
-Walking home, ending a trip in town, a return by placement, and winning on completion all use
-`_settle_expedition`. A temporary visit to town leaves the trip open. A fallen party needs a
-rescue before it can settle the trip or win. Leaving the adventure ends the session from town.
+Walking home, entering a town from the road, ending a trip in town, a return by placement, and winning on completion
+all use `_settle_expedition`. A temporary visit to town leaves the trip open. A fallen party needs a
+rescue before it can settle the trip or win. Leaving the adventure ends the session, from town or from the road.
 """
 
 from osrlib.core.events import Event
 from osrlib.core.ruleset import XpAwardTiming
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _pay
-from osrlib.crawl.commands import CompleteQuest, EndExpedition, EnterDungeon, LeaveAdventure, SessionMode
+from osrlib.crawl.commands import CompleteQuest, EndExpedition, LeaveAdventure, SessionMode
 from osrlib.crawl.events import AdventureCompletedEvent, AdventureLeftEvent, GameOverEvent
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import _anyone_standing, _stands
@@ -19,7 +19,7 @@ from osrlib.crawl.quests import QuestSpec
 
 
 def _join_expedition(session) -> None:
-    """Include everyone who joins in a dungeon or returns to one on the same trip."""
+    """Include everyone who joins outside a town, or goes on with the same trip from one."""
     trip = session.party_state.expedition
     if trip is not None:
         trip.members.extend(member.id for member in session.party.members if member.id not in trip.members)
@@ -31,20 +31,22 @@ def _fallen_refusal(session) -> Rejection | None:
 
 
 def _setting_out_refusal(session) -> Rejection | None:
-    """Return the first obstacle to setting out, before checking the destination."""
+    """Return the first obstacle to setting out or going on, before checking the destination."""
     from osrlib.crawl._arrival import _cannot_move_rejection
 
     if (refusal := _fallen_refusal(session) or _cannot_move_rejection(session)) is not None:
         return refusal
-    if session.party_state.expedition is not None:
+    if session.mode is SessionMode.TOWN and session.party_state.expedition is not None:
         return Rejection(code="town.expedition.open")
     return _pay._unsettled_refusal(session)
 
 
 def _town_enter_dungeon_rejections(session) -> tuple[Rejection, ...]:
     """Show the player the first refusal that applies to every dungeon in town mode."""
-    if session.mode not in EnterDungeon.allowed_modes:
+    if session.mode is not SessionMode.TOWN:
         return ()
+    if session._placed is not None:
+        return (Rejection(code="travel.map.use_road"),)
     refusal = _setting_out_refusal(session)
     return () if refusal is None else (refusal,)
 
@@ -138,17 +140,25 @@ def _win_by_completion(session, command: CompleteQuest, completed_round: int) ->
 
 
 def _win_if_home(session) -> list[Event]:
-    """Win the adventure if its concluding quest is complete and the party is in town with no trip open."""
+    """Win the adventure if its concluding quest is complete and the party is back in town with no trip open."""
     state = session.adventure_state
     if (
         state.concluded_by is None
         or state.won_round is not None
         or session.mode is not SessionMode.TOWN
+        or not _town_wins(session)
         or session.party_state.expedition is not None
         or not _can_carry_on(session)
     ):
         return []
     return _win(session)
+
+
+def _town_wins(session) -> bool:
+    """Return whether the town the party is in counts as the return that wins the adventure."""
+    return (
+        session._placed is None or session.ruleset.winning_town == "any" or session._town_id == session._placed.home_id
+    )
 
 
 def _win(session) -> list[Event]:
@@ -203,7 +213,8 @@ def _handle_leave_adventure(session, command: LeaveAdventure) -> tuple[list[Reje
         _record_fall(session)
         _end_expedition(session)
         return [], _end_in_defeat(session)
-    if session.party_state.expedition is not None:
+    # On the road the trip goes on in the next adventure on the map.
+    if session.mode is SessionMode.TOWN and session.party_state.expedition is not None:
         return [Rejection(code="town.expedition.open")], []
     session.mode = SessionMode.LEFT
     return [], [AdventureLeftEvent()]

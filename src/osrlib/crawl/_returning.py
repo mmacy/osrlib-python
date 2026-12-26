@@ -12,13 +12,13 @@ from osrlib.core.clock import ROUNDS_PER_DAY
 from osrlib.core.effects import EFFECTS_STREAM, EffectsLedger
 from osrlib.core.events import Event, Visibility
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _doors
+from osrlib.crawl import _doors, _expeditions, _journey
 from osrlib.crawl._names import _local, _local_items, _restore_names
-from osrlib.crawl.adventure import Adventure, _equipment_ids
+from osrlib.crawl.adventure import Adventure, _equipment_ids, _Placed
 from osrlib.crawl.commands import ResumeAdventure, SessionMode
 from osrlib.crawl.events import AdventureResumedEvent
 from osrlib.crawl.party import Party
-from osrlib.crawl.states import AdventureState, PartyState, SettingState, TownState, _adventure_state_data
+from osrlib.crawl.states import AdventureState, PartyState, SettingState, _adventure_state_data
 from osrlib.data import load_equipment
 from osrlib.errors import ContentValidationError, StartRefused
 
@@ -60,22 +60,22 @@ def _returning_state(party: Party | PartyState, adventure_state: AdventureState,
 
 
 def _restore(
-    party: PartyState, setting: SettingState, state: AdventureState, adventure: Adventure
+    party: PartyState, setting: SettingState, state: AdventureState, adventure: Adventure, placed: _Placed | None
 ) -> tuple[PartyState, SettingState, AdventureState]:
-    """Restore local IDs in the party, town, and adventure.
+    """Restore local IDs in the party, the adventure, and its town, or every town on its map.
 
     Remove this key from `PartyState.needed`. The active adventure checks its required items directly.
     """
     key = state.key
-    town = setting.towns.get(key, TownState())
+    towns = _journey._towns_in_play(setting, key, placed)
     # A plain party can bring gear that neither catalog defines. Restore its definition under the local ID.
     known = _equipment_ids(load_equipment()) | {item.id for item in (*adventure.items, *state.items)}
-    brought = {item.id: item for item in _local_items(key, party, town) if item.id not in known}
-    state, party, town = _restore_names(state, key), _restore_names(party, key), _restore_names(town, key)
+    brought = {item.id: item for item in _local_items(key, party, *towns.values()) if item.id not in known}
+    state, party = _restore_names(state, key), _restore_names(party, key)
     if brought:
         state.items = (*state.items, *(brought[name] for name in sorted(brought)))
     party.needed = {other: names for other, names in party.needed.items() if other != key}
-    setting.towns = {**setting.towns, key: town}
+    setting.towns = {**setting.towns, **{name: _restore_names(town, key) for name, town in towns.items()}}
     return party, setting, state
 
 
@@ -173,7 +173,13 @@ def _handle_resume_adventure(session, command: ResumeAdventure) -> tuple[list[Re
     state.left_round = None
     state.parked_effects = []
     state.parked_player_effect_ids = {}
-    session.mode = SessionMode.TOWN
+    if session._placed is None:
+        session.mode = SessionMode.TOWN
+        return [], events
+    # The party can have met the conditions of a win while it was away, on the way back to this very town.
+    session.mode = _journey._mode_here(session)
+    _journey._survey(session)
+    events.extend(_expeditions._win_if_home(session))
     return [], events
 
 

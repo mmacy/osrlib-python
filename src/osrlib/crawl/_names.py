@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 _KEY_PATTERN = r"[a-z0-9][a-z0-9_-]{0,39}"
 _Key = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}$")]
 """The key of an adventure and its town, and the form of a setting's id."""
+_TownKey = Annotated[str, Field(pattern=rf"^{_KEY_PATTERN}(:[\s\S]+)?$", max_length=241)]
+"""The key of a town: its adventure's key, or `<setting>:<town>` for a town on a map, which no adventure key can be."""
 
 _QUALIFIED = re.compile(rf"@({_KEY_PATTERN})/(.+)", re.DOTALL)
 
@@ -155,9 +157,9 @@ def _shared_kinds() -> frozenset[str]:
     """Effect kinds that play or the built-in catalogs give the same meaning everywhere."""
     kinds: set[str] = set(
         "anti_magic_shell blindness burning_oil_pool confusion cursed_slow_healing deprivation disease fatigue fear "
-        "infravision invulnerability_cooldown light mummy_rot paralysis petrification poison potion_sickness "
-        "protection_ward raise_dead_weakness regeneration ring_of_weakness ring_of_weakness_onset silence sleep "
-        "splash_douse web".split()
+        "infravision invulnerability_cooldown light march_fatigue mummy_rot paralysis petrification poison "
+        "potion_sickness protection_ward raise_dead_weakness regeneration ring_of_weakness ring_of_weakness_onset "
+        "silence sleep splash_douse web".split()
     )
     kinds.update(condition.value for condition in Condition)
     kinds.update(f"trap_{condition.value}" for condition in Condition)

@@ -41,8 +41,8 @@ __all__ = []
 _FELLED = (Condition.DEAD.value, Condition.PETRIFIED.value)
 """The conditions that count as an employer's fall: killed, or turned to stone."""
 
-_NO_ENCOUNTER_MODES = (SessionMode.TOWN, SessionMode.EXPLORING)
-"""The modes a deserter leaves in: the two with no encounter open, which are the modes `RemoveMember` is legal in."""
+_NO_ENCOUNTER_MODES = (SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING)
+"""The modes a deserter leaves in: the ones with no encounter open, which are the modes `RemoveMember` is legal in."""
 
 
 def _deserting(session, member_id: str) -> bool:

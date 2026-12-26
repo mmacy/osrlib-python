@@ -105,7 +105,7 @@ from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
-from osrlib.crawl import _companions, _peril
+from osrlib.crawl import _companions, _journey, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
@@ -553,12 +553,17 @@ def _open_state_problems(session: GameSession) -> list[str]:
             problems.extend(_grid_problems(session, session.encounter, session.battle.grid))
     if session.mode in _DUNGEON_MODES and session.dungeon_state.location.kind != "dungeon":
         problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    problems.extend(_journey._session_place_problems(session))
+    if session.mode is SessionMode.TRAVELING and session.dungeon_state.location.kind != "wilderness":
+        problems.append("mode is 'traveling', and the party location isn't on the road")
+    if session.mode is SessionMode.TOWN and session.dungeon_state.location.kind == "wilderness":
+        problems.append("mode is 'town', and the party location is on the road")
     away = session.adventure_state
     if session.mode is SessionMode.RETURNING:
         if away.left_round is None:
             problems.append("mode is 'returning', and adventure_state has no left_round")
-        if away.dungeon.location.kind != "town":
-            problems.append("mode is 'returning', and the party location isn't in town")
+        if away.dungeon.location.kind == "dungeon":
+            problems.append("mode is 'returning', and the party location is in a dungeon")
     elif away.left_round is not None or away.parked_effects or away.parked_player_effect_ids:
         problems.append(
             f"mode is {session.mode.value!r}, and only a party in 'returning' has a left_round or parked effects"
@@ -890,14 +895,15 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
 
 _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     _Opening: frozenset({"campaign_id", "run_number"}),
-    PartyState: frozenset({"items", "spells", "player_effect_ids", "away"}),
+    PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
+    SettingState: frozenset({"regions"}),
     TownState: frozenset({"items", "spells"}),
     AdventureState: frozenset(
         {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
     ),
 }
-"""Saves omit empty definitions and an empty list of characters who are away, and standalone games omit campaign fields.
-Older saves can lack other fields."""
+"""Saves omit empty definitions and an empty list of characters who are away, games without a map omit a journey and
+regions, and standalone games omit campaign fields. Older saves can lack other fields."""
 
 
 def _require_saved_fields(block: _Model, path: str) -> None:
@@ -1461,7 +1467,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         _check_setting_state(setting)
         _check_adventure_state(state)
         _check_ending(state, adventure, party.clock.rounds)
-        if state.key not in setting.towns:
+        if adventure.setting is None and state.key not in setting.towns:
             raise ContentValidationError(f"save setting_state has no town for adventure_state.key {state.key!r}")
         session = GameSession(
             party=party.party,
@@ -1788,11 +1794,17 @@ def replay_session(document: Mapping[str, object]) -> GameSession:
             raise ContentValidationError("the save's opening was taken with a different adventure")
         # Load the starting state as a save so it passes the same checks as the current state. A game that began with a
         # return began with the round the party had left in.
-        returning = opening.adventure_state.get("left_round") is not None
+        started = AdventureState.model_validate(opening.adventure_state)
+        if started.left_round is not None:
+            mode = SessionMode.RETURNING
+        elif started.dungeon.location.kind == "wilderness":
+            mode = SessionMode.TRAVELING
+        else:
+            mode = SessionMode.TOWN
         run = {
             "master_seed": opening.seed,
             "ruleset": opening.ruleset,
-            "mode": (SessionMode.RETURNING if returning else SessionMode.TOWN).value,
+            "mode": mode.value,
             "encounter": None,
             "battle": None,
             "opening": saved.opening,

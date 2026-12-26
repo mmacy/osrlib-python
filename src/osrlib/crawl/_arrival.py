@@ -280,7 +280,7 @@ def _walkers(session) -> list:
 def _cannot_move_rejection(session) -> Rejection | None:
     """Why the party can't walk now, or `None` when it can: no one is living, or it's overloaded, or a member is stuck.
 
-    `MoveParty`, `UseStairs`, `TravelToTown`, and `EnterDungeon` refuse with it, and a leave trap whose spring leaves
+    `MoveParty`, `UseStairs`, and every command that travels refuse with it, and a leave trap whose spring leaves
     the party unable to walk cancels the step it interrupted, so the commands and the trap agree on when a party can
     move. A member who is paralysed, asleep, or held can't move, as `cannot_move` reads the conditions. The OSE SRD's
     Confusion page says its subjects "become unable to control their actions", so a party whose walking members are
@@ -584,6 +584,8 @@ def _relocate(
     A relocation to another level shuts them on the way out whether or not the party
     walked.
     """
+    from osrlib.crawl._journey import _go_underground
+
     state = session.dungeon_state
     old_location = state.location
     old_area = None
@@ -600,6 +602,7 @@ def _relocate(
     state.location = PartyLocation(
         kind="dungeon", dungeon_id=dungeon_id, level_number=level_number, position=position, facing=facing
     )
+    _go_underground(session, dungeon_id)
     # A relocation is an entry into the area the party lands in, even the area it left. A placement runs no
     # arrival checks, so it keeps the record of the area whose keyed encounter the party has met only when it puts
     # the party back in that area, and the next step into an area from outside opens it.
@@ -1044,9 +1047,11 @@ def _swing_shut(state: DungeonState, *, leaving_level: bool = False) -> list[Eve
     return events
 
 
-def _leave_for_town(state: DungeonState) -> list[Event]:
-    """Put a party that stands in a dungeon in town, and close the unwedged doors it opened on the level it leaves."""
+def _leave_level(state: DungeonState) -> list[Event]:
+    """Close the unwedged doors that the party opened on the level it's leaving, for a town or for the road.
+
+    The caller sets the party's new location.
+    """
     events = _swing_shut(state, leaving_level=True)
-    state.location = PartyLocation(kind="town")
     state.entry_checked_area = state.entry_found_away = None
     return events

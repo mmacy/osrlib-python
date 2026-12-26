@@ -150,6 +150,7 @@ from osrlib.crawl import (
     _expeditions,
     _hand_off,
     _hidden,
+    _journey,
     _lasting_modifiers,
     _party_location,
     _party_members,
@@ -175,14 +176,19 @@ from osrlib.crawl.adventure import (
     _INSTANCE_ID_SHAPE,
     MAX_ID_LENGTH,
     Adventure,
+    AdventurePlacement,
+    Setting,
+    TownSpec,
     _authored_pieces,
     _bundled_monsters,
+    _bundled_place,
     _character_defined,
     _dangling_condition_item,
     _effective_equipment,
     _effective_monsters,
     _effective_spells,
     _equipment_ids,
+    _on_dry_land,
     _play_reference_problems,
     _validate_canonical_references,
     _with_equipment,
@@ -266,7 +272,6 @@ from osrlib.crawl.events import (
     ItemsRemovedEvent,
     JournalEntryAddedEvent,
     LightEvent,
-    LocationEnteredEvent,
     MemberAddedEvent,
     MemberRemovedEvent,
     MonsterDefeatedEvent,
@@ -845,7 +850,8 @@ class GameSession:
         if ruleset.referee == "absent" and ruleset.companion_control == "referee":
             raise ValueError('companion_control "referee" needs a referee, and the ruleset\'s referee is "absent"')
         _check_party(party)
-        _validate_canonical_references(adventure)
+        placed = _bundled_place(adventure)
+        _validate_canonical_references(adventure, placed=placed)
         self.adventure = adventure
         """The adventure being played: its town, dungeons, quests, and any content it bundles. It's
         frozen, and a save contains a copy of it, so a saved game needs no other file to
@@ -856,8 +862,9 @@ class GameSession:
         [`ledger`][osrlib.crawl.session.GameSession.ledger] refer to the same objects as the fields on this block."""
         self.setting_state: SettingState
         """The [`SettingState`][osrlib.crawl.states.SettingState] for the current and previous towns.
-        Look up the current town in `session.setting_state.towns` with
-        [`AdventureState.key`][osrlib.crawl.states.AdventureState.key]."""
+        Without a map, look up the current town in `session.setting_state.towns` with
+        [`AdventureState.key`][osrlib.crawl.states.AdventureState.key]. With one, `session.setting_state.regions` has
+        what play has changed on the map."""
         # Start quests in document order. A load uses these defaults if the save omits quest progress.
         quests = {
             quest.id: QuestState(
@@ -890,7 +897,12 @@ class GameSession:
         # session and a loaded save are both built.
         self._authored_pieces = _authored_pieces(adventure)
         self._valuable_ids = frozenset(self._authored_pieces)
-        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items(), spells):
+        self._placed = placed
+        self._towns: dict[str | None, TownSpec] = {None: adventure.town} if placed is None else {**placed.towns}
+        # The hours day begins and ends. A map's replace the adventure's.
+        sky = adventure if placed is None else placed.setting
+        self._day_hours = (sky.dawn_hour, sky.dusk_hour)
+        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items(), spells, placed):
             raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
         # keys and effects of each spell's usages that shoot missiles, by form. Both depend on the catalog alone,
@@ -950,8 +962,9 @@ class GameSession:
         if _saved_states is None:
             key = _adventure_key(adventure.name)
             party_state = PartyState(party=party, start_hour=adventure.start_hour)
-            setting_state = SettingState(towns={key: TownState()})
+            setting_state = SettingState()
             adventure_state = AdventureState(key=key, quests=quests)
+            _journey._open_place(party_state, setting_state, adventure_state, placed)
         else:
             party_state, setting_state, adventure_state = _saved_states
             if "quests" not in adventure_state.model_fields_set:
@@ -972,9 +985,10 @@ class GameSession:
 
         The value is `None` if you called the constructor directly or loaded a save without an opening,
         including any save from before 3.0. Saving that game again doesn't create an opening."""
-        self.mode = SessionMode.TOWN
+        self.mode = _journey._mode_here(self)
         """The current [`SessionMode`][osrlib.crawl.commands.SessionMode] determines which commands you can send.
-        A first visit starts in `town`. A return visit starts in `returning`."""
+        A first visit starts in `town`, or in `traveling` if the party stopped on the road of the same map. A return
+        visit starts in `returning`."""
         self._time_marks: tuple[tuple[int, str | None, frozenset[bool]], ...] = _time_marks(adventure)
         # The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in the order they
         # first appear, with the values of `repeats` each one has: the counts whose marks `advance_rounds` reports. A
@@ -1034,8 +1048,10 @@ class GameSession:
         key: str | None = None,
         setting_state: SettingState | None = None,
         adventure_state: AdventureState | None = None,
+        setting: Setting | None = None,
+        placement: AdventurePlacement | None = None,
     ) -> GameSession:
-        """Start a game in town for a first visit or a return to an adventure.
+        """Start a game for a first visit or a return to an adventure.
 
         To continue with the same party, pass the [`PartyState`][osrlib.crawl.states.PartyState] from
         [`hand_off`][osrlib.crawl.session.GameSession.hand_off] or
@@ -1049,6 +1065,11 @@ class GameSession:
         that adventure regain their local IDs, such as `silver-key`. The game starts in `returning`. Register
         listeners, then execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to resolve the time
         away. The game refuses every other command until then.
+
+        To play on a map, pass a `setting` and a `placement`, or an adventure that bundles them. The first game on a
+        map starts in the adventure's home town. A party that comes from another adventure on the same map starts where
+        it stopped, in a town or on the road, with any open trip still open. On the road without an open trip, the
+        game opens one. Pass the `setting_state` from the hand-off along with the party.
 
         For a fresh start at round zero, put characters from
         [`create_character`][osrlib.core.character.create_character] in a [`Party`][osrlib.crawl.party.Party].
@@ -1099,19 +1120,26 @@ class GameSession:
                 collect the same rewards twice. A [`Campaign`][osrlib.crawl.campaign.Campaign] tracks the
                 latest state for you. The return needs a `PartyState` whose clock is at or past
                 [`left_round`][osrlib.crawl.states.AdventureState.left_round]. Omit it for a fresh start.
+            setting: The [`Setting`][osrlib.crawl.adventure.Setting] whose map to play on. With `placement`, it replaces
+                the pair that the adventure bundles. The session's
+                [`adventure`][osrlib.crawl.session.GameSession.adventure] is then a copy that bundles this pair, so a
+                save has it once.
+            placement: Where the adventure is on that map. Pass it with `setting`, or omit both.
 
         Returns:
             A game with an empty command log, ready for [`execute`][osrlib.crawl.session.GameSession.execute]. It's in
-                `town`, or in `returning` if you passed `adventure_state`.
+                `town`, in `traveling` if the party stopped on the road, or in `returning` if you passed
+                `adventure_state`.
 
         Raises:
             StartRefused: The adventure, party, setting, or adventure state failed validation, the party fell or has
-                an open trip, the requested key is in use, or the adventure state belongs to another adventure or
-                party. Read [`StartRefused`][osrlib.errors.StartRefused] for details and `check_new` for the codes. A
-                refusal leaves member IDs unchanged.
+                a trip open that can't go on here, the requested key is in use, the party or `setting_state` names a
+                hex or a town the map lacks, or the adventure state belongs to another adventure or party. Read
+                [`StartRefused`][osrlib.errors.StartRefused] for details and `check_new` for the codes. A refusal leaves
+                member IDs unchanged.
             ValueError: The player-handle key is shorter than 32 bytes, the supplied adventure key isn't a string,
-                has an invalid format, or isn't the key of `adventure_state`, or the ruleset combines
-                `referee="absent"` with `companion_control="referee"`.
+                has an invalid format, or isn't the key of `adventure_state`, only one of `setting` and `placement` is
+                given, or the ruleset combines `referee="absent"` with `companion_control="referee"`.
 
         Examples:
             ```python
@@ -1152,6 +1180,8 @@ class GameSession:
             key=key,
             setting_state=setting_state,
             adventure_state=adventure_state,
+            setting=setting,
+            placement=placement,
         )
         session.opening = _take_opening(session)
         return session
@@ -1168,6 +1198,8 @@ class GameSession:
         key: str | None = None,
         setting_state: SettingState | None = None,
         adventure_state: AdventureState | None = None,
+        setting: Setting | None = None,
+        placement: AdventurePlacement | None = None,
     ) -> tuple[Rejection, ...]:
         """Check whether [`new`][osrlib.crawl.session.GameSession.new] can start this game without changing the inputs.
 
@@ -1177,6 +1209,12 @@ class GameSession:
 
         - `session.start.adventure_invalid` means [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]
           refused the adventure. Call it for details.
+        - `session.start.setting_invalid` means [`validate_setting`][osrlib.crawl.adventure.validate_setting] refused
+          the `setting` you passed, and `session.start.placement_invalid` means
+          [`validate_placement`][osrlib.crawl.adventure.validate_placement] refused the adventure where you placed it.
+          Call them for details.
+        - `session.start.wrong_setting` means the party or `setting_state` names a hex or a town that the map doesn't
+          have. Pass the setting they come from.
         - `session.start.party_invalid` covers duplicate member IDs, more than
           [`MAX_PARTY_MEMBERS`][osrlib.crawl.party.MAX_PARTY_MEMBERS] members, more than 100 columns,
           a member ID over [`MAX_ID_LENGTH`][osrlib.crawl.adventure.MAX_ID_LENGTH], or an item over a limit
@@ -1187,8 +1225,9 @@ class GameSession:
           In a `PartyState`, two magic items or two valuables can't share an instance ID.
         - `session.start.party_fallen` means nobody stands or the party is still fallen. Rescue a member or use
           [`CarryOn`][osrlib.crawl.commands.CarryOn] in the original game before handing off again.
-        - `session.start.expedition_open` means the party is still on a trip. Finish the trip and hand off.
-        - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town in `setting_state` or
+        - `session.start.expedition_open` means the party is still on a trip. Finish the trip and hand off. A trip on
+          the road can go on only on the same map, with the `setting_state` from the hand-off.
+        - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town or a map in `setting_state` or
           [`PartyState.away`][osrlib.crawl.states.PartyState.away] uses it, the party or a town refers to
           content from that adventure, or
           [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] includes the key. Omit `key` to let the game
@@ -1215,13 +1254,16 @@ class GameSession:
                 For a return, omit it or pass the key of `adventure_state`.
             setting_state: Towns to include when checking the start and choosing a key.
             adventure_state: The adventure's state for a return, or `None` for a fresh start.
+            setting: The setting whose map to play on, or `None` for the one the adventure bundles, if any.
+            placement: Where the adventure is on that map. Pass it with `setting`.
 
         Returns:
             An empty tuple if the game can start. Otherwise, the tuple contains the refusals.
 
         Raises:
             ValueError: The supplied adventure key isn't a string, has an invalid format, or isn't the key of
-                `adventure_state`, the player-handle key is too short, or the ruleset is incompatible, as for `new`.
+                `adventure_state`, only one of `setting` and `placement` is given, the player-handle key is too short,
+                or the ruleset is incompatible, as for `new`.
 
         Examples:
             ```python
@@ -1254,6 +1296,8 @@ class GameSession:
                 key=key,
                 setting_state=setting_state,
                 adventure_state=adventure_state,
+                setting=setting,
+                placement=placement,
             )
         except StartRefused as refused:
             return refused.rejections
@@ -1318,8 +1362,32 @@ class GameSession:
 
     @property
     def _town_state(self) -> TownState:
-        """The state of the adventure's town."""
-        return self.setting_state.towns[self.adventure_state.key]
+        """The state of the town that `_town` is."""
+        return self.setting_state.towns[self._town_key]
+
+    @property
+    def _town(self) -> TownSpec:
+        """The town the party is in, or the adventure's home town while it's in none."""
+        return self._towns[self._town_id]
+
+    @property
+    def _town_id(self) -> str | None:
+        """The id of `_town` on the map, or `None` in a game without one."""
+        journey = self.party_state.journey
+        return self._home_id if journey is None or journey.town is None else journey.town
+
+    @property
+    def _home_id(self) -> str | None:
+        """The id of the adventure's home town on the map, or `None` in a game without one."""
+        return None if self._placed is None else self._placed.home_id
+
+    @property
+    def _town_key(self) -> str:
+        """The key of `_town` in `SettingState.towns`."""
+        town_id = self._town_id
+        if self._placed is None or town_id is None:
+            return self.adventure_state.key
+        return _journey._town_key(self._placed.setting.id, town_id)
 
     @property
     def metadata(self) -> dict[str, object]:
@@ -1422,10 +1490,11 @@ class GameSession:
     def _use_definitions(self) -> None:
         """Resolve content already in play from the three attached blocks as well as the public catalogs.
 
-        Refresh the item names of the characters in those blocks, those who are away included. Another town's
-        applicants are left alone, because their items can share an id with this adventure's and differ.
+        Refresh the item names of the characters in those blocks, those who are away included. The applicants of a town
+        that isn't in play are left alone, because their items can share an id with this adventure's and differ.
         """
-        states = (self.party_state, self._town_state, self.adventure_state)
+        towns = _journey._towns_in_play(self.setting_state, self.adventure_state.key, self._placed).values()
+        states = (self.party_state, *towns, self.adventure_state)
         items = {item.id: item for state in states for item in state.items}
         spells = {spell.id: spell for state in states for spell in state.spells}
         for state in states:
@@ -1436,7 +1505,7 @@ class GameSession:
         self._all_equipment, conflicts = _with_equipment(tuple(items.values()), self.effective_equipment)
         if conflicts.built_in or spells.keys() & {spell.id for spell in self.effective_spells.spells}:
             raise ContentValidationError("carried definition collides with the adventure")
-        applicants = [applicant.character for applicant in self._town_state.applicants]
+        applicants = [applicant.character for town in towns for applicant in town.applicants]
         for character in (*self.party_state._characters(), *self.npcs.values(), *applicants):
             _take_catalog_item_names(self._all_equipment, character)
         self._carried_spells = {key: _carried_spell(spell) for key, spell in spells.items()}
@@ -1638,6 +1707,7 @@ class GameSession:
                 _lifecycle,
                 _tactical_actions,
                 _tactical_turns,
+                _travel,
                 battle,
                 encounter,
                 exploration,
@@ -1654,6 +1724,7 @@ class GameSession:
                 **_lifecycle._HANDLERS,
                 **_away._HANDLERS,
                 **exploration._HANDLERS,
+                **_travel._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
                 **_tactical_turns._HANDLERS,
@@ -2734,15 +2805,17 @@ class GameSession:
 
     @property
     def daytime(self) -> bool:
-        """Return whether it's day: the hour is at or after the adventure's `dawn_hour` and before its `dusk_hour`.
+        """Return whether it's day: the hour is at or after `dawn_hour` and before `dusk_hour`.
 
         The OSE SRD gives no hours for day and night, so the defaults, day from 6 to 18, are osrlib's, and the
         adventure can set its own with [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] and
-        [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. A level whose
-        [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"` is lit by daylight while this is True. The
-        players see it as [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime].
+        [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. On a map, the hours of its
+        [`Setting`][osrlib.crawl.adventure.Setting] replace the adventure's. The road is lit by daylight while this is
+        True, and so is a level whose [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`. The players see
+        it as [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime].
         """
-        return self.adventure.dawn_hour <= self.hour < self.adventure.dusk_hour
+        dawn, dusk = self._day_hours
+        return dawn <= self.hour < dusk
 
     def advance_rounds(self, n: int) -> list[Event]:
         """Advance the clock by rounds and return what happened while it moved.
@@ -2820,8 +2893,8 @@ class GameSession:
 
         They come in order. With `sky`, a player `LightEvent` comes before each one.
         """
-        dawn = self.adventure.dawn_hour
-        dusk = self.adventure.dusk_hour % 24
+        dawn, dusk = self._day_hours
+        dusk %= 24
         moments: list[tuple[int, list[Event]]] = []
         if dawn == dusk:
             # Day from 0 to 24 has neither dawn nor dusk.
@@ -4333,7 +4406,7 @@ def _join_party(session: GameSession, member: Character) -> Character:
     while member.id in taken:
         member.id = session.allocator.allocate("character")
     session.party.members.append(member)
-    if session.dungeon_state.location.kind == "dungeon":
+    if session.dungeon_state.location.kind != "town":
         _expeditions._join_expedition(session)
     _count_as_brought(session, member)
     return member
@@ -4626,7 +4699,7 @@ def _depart(
         if effect.target_ref == member_id and effect.definition.kind in LIGHT_EFFECT_KINDS
     ]
     state = session.party_state
-    record = state._take_member(member_id, town=session.adventure_state.key)
+    record = state._take_member(member_id, town=session._town_key)
     record.refused_by = _forget_refusals(session, member_id)
     if reason in _STAYS_IN_TOWN and not state.fallen:
         state.away = [*state.away, record]
@@ -4733,7 +4806,7 @@ def _quest_item_ids(session: GameSession) -> set[str]:
     with it. In a town with no outfitter, it counts.
     """
     adventure = session.adventure
-    has_shop = TownServiceKind.OUTFITTER in adventure.town.service_kinds
+    has_shop = TownServiceKind.OUTFITTER in session._towns[session._home_id].service_kinds
     clauses: list[tuple[TriggerPattern, tuple[ConditionSpec, ...]]] = []
     conditions: list[ConditionSpec] = []
     keys: list[str] = []
@@ -5807,6 +5880,16 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
     from osrlib.crawl import _arrival
 
     location = command.location
+    if command.hex is not None:
+        placed = session._placed
+        if (fallen := _expeditions._fallen_refusal(session)) is not None:
+            return [fallen], []
+        if placed is None:
+            return [Rejection(code="session.command.unknown_location", params={"hex": command.hex})], []
+        if not _on_dry_land(command.hex, placed.setting.region):
+            return [Rejection(code="session.command.out_of_bounds")], []
+        _join_trip(session)
+        return [], _journey._take_road(session, command.hex)
     if location.kind == "dungeon":
         dungeon_id, level_number, position = location.dungeon_id, location.level_number, location.position
         if dungeon_id is None or level_number is None or position is None or location.facing is None:
@@ -5820,10 +5903,7 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
             return [Rejection(code="session.command.unknown_location", params={"dungeon": dungeon_id})], []
         if not level.in_bounds(position):
             return [Rejection(code="session.command.out_of_bounds")], []
-        if session.party_state.expedition is None:
-            session.snapshot_treasure()
-        else:
-            _expeditions._join_expedition(session)
+        _join_trip(session)
         session.mode = SessionMode.EXPLORING
         # The placement reports what changed, as a walk would: a dungeon entry for another dungeon, a level entry
         # for another level of this one, and a step for another cell of this level.
@@ -5831,17 +5911,20 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
             session, dungeon_id, level_number, position, location.facing, via="placed", placed=True
         )
         return [], events
-    events: list[Event] = []
-    if session.dungeon_state.location.kind == "dungeon":
-        events.extend(_arrival._leave_for_town(session.dungeon_state))
-        events.append(
-            LocationEnteredEvent(
-                location_kind="town", location_id="town", display_name=session.adventure.town.name.strip()
-            )
-        )
-    session.mode = SessionMode.TOWN
+    town_id = location.town_id or session._home_id
+    if town_id not in session._towns:
+        return [Rejection(code="session.command.unknown_location", params={"town": town_id or ""})], []
+    events = _journey._enter_town(session, town_id)
     events.extend(_expeditions._come_home(session, settle=command.ends_expedition))
     return [], events
+
+
+def _join_trip(session: GameSession) -> None:
+    """Open a trip for a party that a referee puts outside a town, or have everyone join the one that's open."""
+    if session.party_state.expedition is None:
+        session.snapshot_treasure()
+    else:
+        _expeditions._join_expedition(session)
 
 
 def _handle_advance_time(session: GameSession, command: AdvanceTime) -> tuple[list[Rejection], list[Event]]:

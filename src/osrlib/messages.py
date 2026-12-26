@@ -92,11 +92,14 @@ def _entered(event: Any) -> str:
     The line names the town or the dungeon by the event's `display_name`. An event without one, from
     a save written before the field existed or for a dungeon with no authored name, names a dungeon
     by its id and the town by the word alone. A name that is only spaces counts as none, and a line
-    that ends with a name ending in its own `.`, `!`, or `?` gets no second stop.
+    that ends with a name ending in its own `.`, `!`, or `?` gets no second stop. The line for coming
+    out on the road names no place, because the hex has a line of its own.
     """
     name = event.display_name.strip()
     if event.location_kind == "town":
         return _sentence(f"The party enters {name}") if name else "The party enters town."
+    if event.location_kind == "wilderness":
+        return "The party takes to the road."
     place = name or event.location_id
     verb = {"stairs_up": "climbs", "stairs_down": "descends"}.get(event.via or "")
     if verb is not None and event.level_number is not None:
@@ -277,6 +280,13 @@ _REST_ENDINGS = {
     "changed": ", because the party's situation has changed",
 }
 """How the message for `exploration.rest.ended` ends, by the event's `reason`."""
+
+
+def _march_time(rounds: int) -> str:
+    """How long a march took, in hours and minutes, like `"5 hours 20 minutes"`. A shorter time counts as a minute."""
+    hours, minutes = divmod(max(rounds // 6, 1), 60)
+    parts = [f"{count} {unit}{'' if count == 1 else 's'}" for count, unit in ((hours, "hour"), (minutes, "minute"))]
+    return " ".join(part for part, count in zip(parts, (hours, minutes), strict=True) if count)
 
 
 def _listed(parts: list[str]) -> str:
@@ -1060,6 +1070,20 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.rest.ended": lambda event: (
         f"The party's long rest ends after {event.days} of {event.days_asked} days{_REST_ENDINGS[event.reason]}."
     ),
+    "travel.hex.entered": lambda event: _sentence(
+        f"The party reaches hex {event.at}, " + (f"{event.name} ({event.terrain})" if event.name else event.terrain)
+    ),
+    "travel.march.arrived": lambda event: f"The party marches {event.direction} for {_march_time(event.rounds)}.",
+    "travel.march.spent": lambda event: (
+        f"The party marches {event.direction} for {_march_time(event.rounds)}, and can go no farther today."
+    ),
+    "travel.march.stopped": lambda event: (
+        f"The party's march {event.direction} stops after {_march_time(event.rounds)}."
+    ),
+    "travel.rest.owed": lambda event: (
+        "The party needs a full day's rest from marching: -1 to attack and damage until they take it."
+    ),
+    "travel.rest.taken": lambda event: "The party is rested from its marching.",
     "exploration.fatigue.gained": lambda event: "The party is fatigued: -1 to attack and damage until they rest.",
     "exploration.fatigue.recovered": lambda event: "The party recovers from fatigue.",
     "exploration.provisions.consumed": lambda event: (

@@ -548,3 +548,21 @@ class Ruleset(_Model):
     door as easily as a free one. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
+
+    winning_town: Literal["home", "any"] = Field(default="home", exclude_if=lambda value: value == "home")
+    """Which town wins an adventure that's won on the party's return, in a game on a setting's map. An adaptation,
+    `"home"` by default.
+
+    An adventure whose concluding quest has [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"return"` is won
+    once the party has completed the quest and come back to town. The SRD has no rule for it, and a map has several
+    towns, so osrlib supplies the choice:
+
+    - `"home"` (default): the adventure's home town, which its
+      [`AdventurePlacement.town`][osrlib.crawl.adventure.AdventurePlacement.town] names. Another town still settles the
+      trip and its experience.
+    - `"any"`: any town on the map.
+
+    In a game without a map there's one town, so the choice changes nothing. A serialized ruleset leaves the field out
+    at its default, so a save of such a game doesn't change. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    """

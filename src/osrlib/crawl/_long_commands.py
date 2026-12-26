@@ -59,14 +59,16 @@ def _run_rest(session, command: Rest) -> CommandResult:
         if session.mode.terminal:
             return CommandResult(accepted=True, events=tuple(events))
         rested = next(event for event in result.events if isinstance(event, RestedEvent))
+        now = _living_and_dead(session)
+        died = any(dead and not party.get(member_id, False) for member_id, dead in now.items())
         if rested.code == "exploration.rest.interrupted":
-            reason = "interrupted"
+            # On the road only a death cuts a day short.
+            reason = "death" if died and session.mode is SessionMode.TRAVELING else "interrupted"
             break
         days += 1
-        now = _living_and_dead(session)
         if days == command.days:
             reason = "completed"
-        elif any(dead and not party.get(member_id, False) for member_id, dead in now.items()):
+        elif died:
             reason = "death"
         elif _whereabouts(session) != before or not party.keys() <= now.keys():
             reason = "changed"

@@ -9,10 +9,12 @@ from collections.abc import Iterable, Iterator
 from osrlib.core.effects import ActiveEffect, EffectsLedger
 from osrlib.core.items import ItemInstance, ItemTemplate
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _arrival
+from osrlib.crawl import _arrival, _journey
 from osrlib.crawl._limits import _reserved_id
 from osrlib.crawl._names import _AdventureNames, _check_key, _names_in, _qualified_id
 from osrlib.crawl.adventure import Adventure, _equipment_ids
+from osrlib.crawl.commands import SessionMode
+from osrlib.crawl.dungeon import PartyLocation
 from osrlib.crawl.gates import _LASTING_MODIFIER_PREFIX
 from osrlib.crawl.party import _put_retainer
 from osrlib.crawl.states import AdventureState, Handoff, PartyState, SettingState, TownState
@@ -39,7 +41,10 @@ def _hand_off_rejections(session, key: str) -> list[Rejection]:
     if key != adventure.key and _began_with_a_return(session):
         rejections.append(Rejection(code="session.hand_off.key_fixed", params={"key": adventure.key}))
     elif key != adventure.key and key in (
-        _keys_named(party, *setting.towns.values(), adventure) | party.needed.keys() | setting.towns.keys()
+        _keys_named(party, *setting.towns.values(), adventure)
+        | party.needed.keys()
+        | setting.towns.keys()
+        | _journey._keys_on_maps(setting)
     ):
         rejections.append(Rejection(code="session.hand_off.key_in_use", params={"key": key}))
     return rejections
@@ -56,30 +61,55 @@ def _began_with_a_return(session) -> bool:
 def _hand_off(session, key: str) -> Handoff:
     """Prepare copies of the party, setting, and adventure for a hand-off."""
     party: PartyState = session.party_state.model_copy(deep=True)
-    town: TownState = session._town_state.model_copy(deep=True)
+    setting: SettingState = session.setting_state.model_copy(deep=True)
     adventure: AdventureState = session.adventure_state.model_copy(deep=True)
+    towns = _journey._towns_in_play(setting, adventure.key, session._placed)
 
-    _close_trip(party)
+    if session.mode is not SessionMode.LEFT or party.expedition is None:
+        # A party that left on the road goes on with its trip.
+        _close_trip(party)
     if adventure.dungeon.location.kind == "dungeon":
-        _arrival._leave_for_town(adventure.dungeon)
+        _arrival._leave_level(adventure.dungeon)
+        adventure.dungeon.location = PartyLocation(kind="town" if party.journey is None else "wilderness")
     _park_effects(party, adventure)
-    names = _AdventureNames(_with_brought_items(session, party, town), key)
+    names = _AdventureNames(_with_brought_items(session, party, *towns.values()), key)
     if adventure.won_round is None and (needed := _needed_names(session, names)):
         party.needed = {**party.needed, key: needed}
     for record in party.away:
         if record.town == adventure.key:
             record.town = key
-    adventure.key = key
+    old_key, adventure.key = adventure.key, key
     adventure.left_round = party.clock.rounds
 
-    party, town = names.qualify(party), names.qualify(town)
-    names.collect_definitions(party, town, adventure)
-    towns = {
-        name: town if name == session.adventure_state.key else other.model_copy(deep=True)
-        for name, other in session.setting_state.towns.items()
-    }
-    towns[key] = towns.pop(session.adventure_state.key)
-    return Handoff(party_state=party, setting_state=SettingState(towns=towns), adventure_state=adventure)
+    party = names.qualify(party)
+    towns = {name: names.qualify(town) for name, town in towns.items()}
+    names.collect_definitions(party, *towns.values(), adventure)
+    if session._placed is None:
+        del setting.towns[old_key]
+        towns = {key: towns[old_key]}
+    elif key != old_key:
+        _rename_on_map(setting, towns.values(), old_key, key)
+    setting.towns = {**setting.towns, **towns}
+    return Handoff(party_state=party, setting_state=setting, adventure_state=adventure)
+
+
+def _rename_on_map(setting: SettingState, towns: Iterable[TownState], old_key: str, key: str) -> None:
+    """Give the adventure its new key in the map's state and in the ids of its candidates for hire."""
+    for region in setting.regions.values():
+        region.sites = {(key if name == old_key else name): sites for name, sites in region.sites.items()}
+    prefix = f"@{old_key}/"
+
+    def renamed(candidate_id: str) -> str:
+        return f"@{key}/{candidate_id.removeprefix(prefix)}" if candidate_id.startswith(prefix) else candidate_id
+
+    for town in towns:
+        town.departed_candidates = [renamed(candidate_id) for candidate_id in town.departed_candidates]
+        town.applicants = [
+            applicant.model_copy(update={"candidate_id": renamed(applicant.candidate_id)})
+            if applicant.candidate_id is not None
+            else applicant
+            for applicant in town.applicants
+        ]
 
 
 def _close_trip(party: PartyState) -> None:

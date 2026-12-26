@@ -21,7 +21,7 @@ one. [`parse_command`][osrlib.crawl.commands.parse_command] turns one serialized
 into a command. It returns `None` for a `command_type` it doesn't recognize.
 
 Which commands the session accepts depends on where the party is. A
-[`SessionMode`][osrlib.crawl.commands.SessionMode] is one of these states: `town`, `exploring`,
+[`SessionMode`][osrlib.crawl.commands.SessionMode] is one of these states: `town`, `traveling`, `exploring`,
 `encounter`, `battle`, and `tactical` while play goes on, and `game_over`, `victory`, or `left` once
 the game has ended. A game that returns to an adventure starts in `returning`, which accepts only
 [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. Each command class lists the modes it's legal in
@@ -112,6 +112,9 @@ The commands, grouped by what the party is doing:
   [`TurnParty`][osrlib.crawl.commands.TurnParty],
   [`UseStairs`][osrlib.crawl.commands.UseStairs], and
   [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from the entrance cell.
+- Moving on a setting's map: [`SetOut`][osrlib.crawl.commands.SetOut] (`town`),
+  [`Travel`][osrlib.crawl.commands.Travel] and [`EnterTown`][osrlib.crawl.commands.EnterTown] (`traveling`), and
+  [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon] (`exploring`) from the entrance cell.
 - Doors (`exploring`): [`OpenDoor`][osrlib.crawl.commands.OpenDoor],
   [`CloseDoor`][osrlib.crawl.commands.CloseDoor],
   [`ForceDoor`][osrlib.crawl.commands.ForceDoor],
@@ -278,6 +281,7 @@ assert parse_command({"command_type": "fly_party"}) is None
 
 from collections.abc import Mapping
 from functools import cache
+from operator import not_
 from typing import Annotated, ClassVar, Literal, LiteralString, Self, Union, cast
 
 from pydantic import (
@@ -314,6 +318,7 @@ from osrlib.core.tactical import Battlefield
 from osrlib.core.validation import Rejection
 from osrlib.crawl.dungeon import _MAX_STATED_HIT_POINTS, Direction, PartyLocation, TrapEffect
 from osrlib.crawl.party import MAX_PARTY_MEMBERS
+from osrlib.crawl.region import HexAddress, HexDirection
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -355,6 +360,7 @@ __all__ = [
     "EngageBattle",
     "EnrolRecruit",
     "EnterDungeon",
+    "EnterTown",
     "EquipItem",
     "Evade",
     "ExchangeCoins",
@@ -376,6 +382,7 @@ __all__ = [
     "LeaveAdventure",
     "LearnSpell",
     "LeaveBehind",
+    "LeaveDungeon",
     "LeaveParty",
     "LightSource",
     "LiftModifier",
@@ -426,6 +433,7 @@ __all__ = [
     "SetHiddenState",
     "SetHiringIllWill",
     "SetMemberCondition",
+    "SetOut",
     "SetPartyColumns",
     "SetReputation",
     "SetRetainer",
@@ -439,6 +447,7 @@ __all__ = [
     "TakeTacticalAction",
     "TakeTreasure",
     "TownServiceKind",
+    "Travel",
     "TravelToTown",
     "TurnParty",
     "TurnUndead",
@@ -489,7 +498,7 @@ class SessionMode(_StrEnum):
     mode outside that set with `session.command.wrong_mode`.
 
     The values are lowercase strings, and saves contain them, so a value never changes
-    within one `schema_version`. `town`, `exploring`, `encounter`, `battle`, and `tactical` are the
+    within one `schema_version`. `town`, `traveling`, `exploring`, `encounter`, `battle`, and `tactical` are the
     modes of a game in progress.
 
     A play command is an action the players choose, like
@@ -519,6 +528,11 @@ class SessionMode(_StrEnum):
     """The party is in the base town, between trips into a dungeon. Here it buys gear, sells
     treasure, pays a temple for healing, rests, and prepares spells. A fresh adventure starts in
     this mode, and [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] leaves it."""
+    TRAVELING = "traveling"
+    """The party is outdoors on a setting's map, between its towns and its dungeons. It marches with
+    [`Travel`][osrlib.crawl.commands.Travel], makes camp with [`Rest`][osrlib.crawl.commands.Rest], and enters the town
+    or a dungeon of its hex with [`EnterTown`][osrlib.crawl.commands.EnterTown] or
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]. A game without a map never has this mode."""
     EXPLORING = "exploring"
     """The party is standing on a cell of a dungeon level. Moving, doors, listening, searching,
     treasure, light, and stairs are legal here, and most of a session is spent in this mode."""
@@ -726,7 +740,10 @@ class Command(_Model):
     `None` when there's nothing to record. An empty string fails validation when the command
     is constructed."""
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(SessionMode) - {SessionMode.RETURNING}
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(SessionMode) - {
+        SessionMode.RETURNING,
+        SessionMode.TRAVELING,
+    }
     """The session modes that accept this command.
 
     Read it from the class, like `MoveParty.allowed_modes`, and compare it with
@@ -737,8 +754,9 @@ class Command(_Model):
     `session.command.wrong_mode`.
 
     The base class allows every mode but `returning`, which accepts only
-    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. Every play command limits its modes. Most referee
-    commands allow all the others, but these referee commands limit theirs too:
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure], and `traveling`, which a command has to list itself.
+    Every play command limits its modes. Most referee commands allow every mode but `returning`, but these referee
+    commands limit theirs too:
     [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters],
     [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty],
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty],
@@ -850,6 +868,10 @@ class Command(_Model):
             raise TypeError(f"{cls.__name__} must keep extra='ignore': the command schema grows additively")
         if not cls.model_config.get("frozen"):
             raise TypeError(f"{cls.__name__} must stay frozen: accepted commands are logged verbatim")
+
+
+_ANY_MODE = Command.allowed_modes | {SessionMode.TRAVELING}
+"""Every mode but `returning`, for a referee command that is legal wherever the party is."""
 
 
 class CommandResult(_Model):
@@ -1071,7 +1093,7 @@ class ReorderParty(Command):
     The new order stays after the battle, until you send this command again.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -1085,7 +1107,9 @@ class ReorderParty(Command):
         order.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
@@ -1123,7 +1147,7 @@ class SetPartyColumns(Command):
     the values the session accepts now. The command takes no game time and rolls nothing.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the session has ended.
@@ -1179,7 +1203,9 @@ class SetPartyColumns(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
@@ -2202,7 +2228,7 @@ class GiveItems(Command):
     `action="give_item"`. The session refuses this command in battle.
 
     Modes:
-        `town`, `exploring`, `encounter`
+        `town`, `traveling`, `exploring`, `encounter`
 
     Rejections:
         - `session.command.wrong_mode` - a battle is underway, or the session has ended.
@@ -2230,7 +2256,7 @@ class GiveItems(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
     )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
@@ -2293,7 +2319,7 @@ class TakeItems(Command):
     the command makes, so a character sheet can offer the hand-over only where it's legal.
 
     Modes:
-        `town`, `exploring`, `encounter`
+        `town`, `traveling`, `exploring`, `encounter`
 
     Rejections:
         - `session.command.wrong_mode` - a battle is underway, or the session has ended.
@@ -2328,7 +2354,7 @@ class TakeItems(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
     )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
@@ -2381,7 +2407,7 @@ class WakeMember(Command):
     of members, whether the session would refuse the pair now, from the same check the command makes.
 
     Modes:
-        `town`, `exploring`, `encounter`
+        `town`, `traveling`, `exploring`, `encounter`
 
     Rejections:
         - `session.command.wrong_mode` - a battle is underway, or the session has ended.
@@ -2415,7 +2441,7 @@ class WakeMember(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
     )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
@@ -2449,7 +2475,7 @@ class LightSource(Command):
     stopping at the same strike, would give.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -2489,7 +2515,9 @@ class LightSource(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -2544,7 +2572,7 @@ class ExtinguishSource(Command):
     spell or a magic sword isn't affected.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -2561,7 +2589,9 @@ class ExtinguishSource(Command):
         `exploration.light.extinguished`.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -2593,7 +2623,7 @@ class EquipItem(Command):
     goes back like any other and stays unrevealed.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -2624,7 +2654,9 @@ class EquipItem(Command):
         [`CurseRevealedEvent`][osrlib.crawl.events.CurseRevealedEvent]).
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -2649,7 +2681,7 @@ class UnequipItem(Command):
     temple's [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing].
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -2666,7 +2698,9 @@ class UnequipItem(Command):
         ([`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent]).
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -2705,6 +2739,10 @@ class Rest(Command):
     counts toward the three turns of rest that clear exhaustion. A rest interrupted during
     its first turn clears nothing.
 
+    On the road a night lasts until dawn, and at least 8 hours. A death in the party ends the rest. In a game on a
+    setting's map, a full day's rest anywhere also clears the penalty for marching too long without one, and a night's
+    or a day's rest lets the party begin a new day's march after the next dawn.
+
     To rest for several days, set `days` with the `"day"` kind. The session rests one day after another, exactly as
     if you had sent a one-day rest for each: the same dice, the same events, and the same reactions from
     [listeners][osrlib.crawl.session.Listener] between the days. The rest stops early, at the end of a day, when a
@@ -2722,7 +2760,7 @@ class Rest(Command):
     in the same order and gives the same events.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -2772,7 +2810,9 @@ class Rest(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
@@ -2834,7 +2874,7 @@ class PrepareSpells(Command):
     The `CastSpell` example shows a caster resting, preparing, and casting.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -2864,7 +2904,9 @@ class PrepareSpells(Command):
         memorized list. Six turns pass, with each turn's usual events.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -2903,7 +2945,7 @@ class LearnSpell(Command):
     the story, like a mentor's week or the price of copying a scroll, is up to you.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -2926,7 +2968,9 @@ class LearnSpell(Command):
         the added spell.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -2959,7 +3003,7 @@ class CastSpell(Command):
     [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] in the round.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
@@ -3040,7 +3084,9 @@ class CastSpell(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -3153,7 +3199,7 @@ class UseItem(Command):
     refusals below that depend on a scroll's contents are given only for an identified scroll.
 
     Modes:
-        `exploring`, `encounter`
+        `traveling`, `exploring`, `encounter`
 
     Rejections:
         Any item:
@@ -3230,7 +3276,9 @@ class UseItem(Command):
         members comes before the round's events.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TRAVELING, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -3305,7 +3353,7 @@ class IdentifyItem(Command):
     curse already revealed, emits no event, and the command still succeeds.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -3318,6 +3366,7 @@ class IdentifyItem(Command):
         None for an item that's already identified and revealed.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -3397,6 +3446,9 @@ class UseStairs(Command):
 class EnterDungeon(Command):
     """Travel from town to a dungeon's entrance and start exploring.
 
+    On a setting's map, the party has to be on the road, on the hex of the dungeon's entrance. Entering takes no time
+    and joins the trip that's open. The rest of this description is about a game without a map.
+
     The party must be in town. The trip takes the number of turns in the town's `travel_turns`
     for that dungeon, or no time when that dungeon has no entry there. On arrival the
     party stands on the entrance cell facing north in `exploring` mode. Leaving town opens
@@ -3405,10 +3457,11 @@ class EnterDungeon(Command):
     determine the award when the trip ends.
 
     Modes:
-        `town`
+        `town`, `traveling`
 
     Rejections:
-        - `session.command.wrong_mode` - the party is not in town.
+        - `session.command.wrong_mode` - the party is not in town or on the road.
+        - `travel.map.use_road` - the party is in town on a map. Send [`SetOut`][osrlib.crawl.commands.SetOut] first.
         - `party.fallen` - restore a member of the fallen party before setting out.
         - `exploration.move.cannot_move` - the party can't walk, as for a
           [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with the `reason` param
@@ -3423,6 +3476,7 @@ class EnterDungeon(Command):
           marching order, as `retainers`.
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
           the dungeon has no level with an entrance.
+        - `travel.site.none_here` - the party is on the road, and no dungeon it can see with that id is on its hex.
 
         The session checks in this order and reports the first that fails.
         [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections]
@@ -3456,7 +3510,7 @@ class EnterDungeon(Command):
         attack).
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.TRAVELING})
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
@@ -3489,6 +3543,8 @@ class TravelToTown(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `travel.map.use_road` - the game is on a setting's map. Send
+          [`LeaveDungeon`][osrlib.crawl.commands.LeaveDungeon].
         - `exploration.move.cannot_move` - the party can't walk, as for a
           [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with the `reason` param
           `"no_living_member"`, it is overloaded, a living member who isn't petrified can't move, such
@@ -3512,6 +3568,184 @@ class TravelToTown(Command):
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["travel_to_town"] = "travel_to_town"
+
+
+class SetOut(Command):
+    """Leave town for the road, on the hex of the town.
+
+    Send it in a game on a setting's map, where [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] doesn't work from
+    town. It takes no time and opens an [`Expedition`][osrlib.crawl.states.Expedition], which settles when the party
+    enters any town. Then [`Travel`][osrlib.crawl.commands.Travel] marches, and `EnterDungeon` enters a dungeon of the
+    hex.
+
+    Modes:
+        `town`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party isn't in town mode.
+        - `travel.map.none` - the game has no map. Send `EnterDungeon`.
+        - `party.fallen` - restore a member of the fallen party before setting out.
+        - `exploration.move.cannot_move` - the party can't walk, as for
+          [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon].
+        - `town.expedition.open` - a town placement left a trip open. Send
+          [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first.
+        - `town.retainers.unsettled` - pay the retainers with
+          [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"wilderness"`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import SessionMode, SetOut
+
+        print(SetOut.allowed_modes == {SessionMode.TOWN}, SetOut().command_order)
+        # True party
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+
+    command_type: Literal["set_out"] = "set_out"
+
+
+class Travel(Command):
+    """March toward a neighbouring hex of the setting's map.
+
+    The march goes on until the party reaches the hex, uses up its day, or has to stop. The terrain of the hex the party
+    leaves and the rate of its slowest member set the time, and a road out of the hex takes the terrain's place.
+    Progress counts toward leaving the hex in any direction, so a party that runs out of day goes on from there on the
+    next.
+
+    A day's march is 8 hours, or 12 with `forced`. The next one begins after a night's or a day's
+    [`Rest`][osrlib.crawl.commands.Rest] and a dawn. After six days of marching, or one forced march, the party owes a
+    full day's rest: until it takes one, every member has −1 to hit and damage rolls, and it can't force another march.
+
+    Modes:
+        `traveling`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party isn't on the road.
+        - `party.fallen` - restore a member of the fallen party first.
+        - `exploration.move.cannot_move` - the party can't walk, as for
+          [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon].
+        - `town.retainers.unsettled` - pay the retainers with
+          [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first.
+        - `travel.direction.off_map` - the map ends there.
+        - `travel.direction.water` - the party can't cross water on foot.
+        - `travel.day.rest_owed` - `forced` is set, and the party owes a full day's rest from an earlier day.
+        - `travel.day.spent` - the party has marched all day.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        The events of the time that passes, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, and a
+        [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] when the party comes to owe a day's rest. Then a
+        [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent], and a
+        [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] if the party reached the hex.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import Travel
+        from osrlib.crawl.region import HexDirection
+
+        march = Travel(direction=HexDirection.NORTHEAST)
+        print(march.direction.value, march.forced)
+        # northeast False
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TRAVELING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+
+    command_type: Literal["travel"] = "travel"
+    direction: HexDirection
+    """The side of the hex to leave by."""
+    forced: bool = False
+    """Whether the party may march for up to 12 hours today instead of 8. Only marching past the eighth hour makes it a
+    forced march."""
+
+
+class EnterTown(Command):
+    """Enter the town on the party's hex of the setting's map, and settle the trip.
+
+    It takes no time. Any town settles the trip, as [`TravelToTown`][osrlib.crawl.commands.TravelToTown] does in a game
+    without a map. Whether the town can win the adventure depends on
+    [`Ruleset.winning_town`][osrlib.core.ruleset.Ruleset.winning_town].
+
+    Modes:
+        `traveling`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party isn't on the road.
+        - `exploration.move.cannot_move` - the party can't walk, as for
+          [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon].
+        - `travel.town.none_here` - the hex has no town.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        A [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for the town, and then the events of
+        [`EndExpedition`][osrlib.crawl.commands.EndExpedition].
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import EnterTown, parse_command
+
+        print(parse_command({"command_type": "enter_town"}) == EnterTown())
+        # True
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TRAVELING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+
+    command_type: Literal["enter_town"] = "enter_town"
+
+
+class LeaveDungeon(Command):
+    """Leave a dungeon by its entrance for the road, in a game on a setting's map.
+
+    The party has to stand on an entrance cell. It comes out on the dungeon's hex, or on the hex it came from when the
+    adventure's [`AdventurePlacement`][osrlib.crawl.adventure.AdventurePlacement] doesn't place the dungeon. It takes no
+    time, the trip stays open, and the unwedged doors the party opened on the level swing shut behind it.
+
+    Modes:
+        `exploring`
+
+    Rejections:
+        - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `travel.map.none` - the game has no map. Send [`TravelToTown`][osrlib.crawl.commands.TravelToTown].
+        - `exploration.move.cannot_move` - the party can't walk, as for
+          [`TravelToTown`][osrlib.crawl.commands.TravelToTown].
+        - `exploration.travel.not_at_entrance` - the party is not on the entrance cell.
+
+        The session checks in this order and reports the first that fails.
+
+    Events:
+        [`DoorEvent`][osrlib.crawl.events.DoorEvent]s for the doors swinging shut, and then a
+        [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"wilderness"`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import LeaveDungeon, parse_command
+
+        print(parse_command({"command_type": "leave_dungeon"}) == LeaveDungeon())
+        # True
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+
+    command_type: Literal["leave_dungeon"] = "leave_dungeon"
 
 
 class EndExpedition(Command):
@@ -3583,12 +3817,13 @@ class LeaveAdventure(Command):
     [`CarryOn`][osrlib.crawl.commands.CarryOn] before handing off.
 
     Modes:
-        `town`
+        `town`, `traveling`
 
     Rejections:
-        - `session.command.wrong_mode` - the party isn't in town mode.
-        - `town.expedition.open` - finish the trip with [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first.
-          A fallen party can give up even with an open trip.
+        - `session.command.wrong_mode` - the party isn't in town or on the road.
+        - `town.expedition.open` - the party is in town. Finish the trip with
+          [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first. A fallen party can give up even with an open
+          trip. On the road a trip stays open and goes with the party to its next adventure on the same map.
 
         The engine reports the first failed check in this order.
 
@@ -3605,7 +3840,7 @@ class LeaveAdventure(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.TRAVELING})
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
@@ -4417,7 +4652,7 @@ class SettleRetainers(Command):
     command rolls nothing and changes nothing.
 
     Modes:
-        `town`
+        `town`, `traveling`
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
@@ -4456,7 +4691,7 @@ class SettleRetainers(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.TRAVELING})
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
@@ -4569,7 +4804,7 @@ class PromoteRetainer(Command):
     would be refused, read [`PlayerView.promote_rejections`][osrlib.crawl.views.PlayerView.promote_rejections].
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - the party isn't in town or exploring.
@@ -4599,7 +4834,9 @@ class PromoteRetainer(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.VARIES
     command_order_fields: ClassVar[tuple[str, ...]] = ("member_id",)
@@ -7637,7 +7874,7 @@ class GrantItem(Command):
     draws none for its spells.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -7658,6 +7895,7 @@ class GrantItem(Command):
         each new magic item's instance id.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -7716,7 +7954,7 @@ class GrantCoins(Command):
     `coins` draws nothing.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -7740,6 +7978,7 @@ class GrantCoins(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -7801,7 +8040,7 @@ class GrantValuable(Command):
     has passed.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -7826,6 +8065,7 @@ class GrantValuable(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -7906,7 +8146,7 @@ class RemoveItem(Command):
     off. The command makes no draws and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -7919,6 +8159,7 @@ class RemoveItem(Command):
         equipped magic item's effects end, their events come first.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -7983,7 +8224,7 @@ class RemoveCoins(Command):
     This command is legal in every mode except `returning`. It makes no draws and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -8006,6 +8247,7 @@ class RemoveCoins(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8055,7 +8297,7 @@ class SetCarryingTreasure(Command):
     It makes no draws and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -8064,6 +8306,7 @@ class SetCarryingTreasure(Command):
         [`CarryingTreasureSetEvent`][osrlib.crawl.events.CarryingTreasureSetEvent] when the judgment changes.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8115,7 +8358,7 @@ class DamageMember(Command):
     in every mode except `returning`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -8142,6 +8385,7 @@ class DamageMember(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8206,7 +8450,7 @@ class HealMember(Command):
     Set exactly one of `amount` and `amount_dice`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -8220,6 +8464,7 @@ class HealMember(Command):
         player-visible [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent].
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8354,7 +8599,7 @@ class ApplyHazard(Command):
     member, as a trap does, and a companion who isn't in the party.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`. An effect
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`. An effect
         that moves the party is accepted in `exploring`, and in `encounter` in front of calm monsters.
 
     Rejections:
@@ -8406,6 +8651,7 @@ class ApplyHazard(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8446,7 +8692,7 @@ class LiftModifier(Command):
     The command draws nothing and takes no time. It's legal in every mode except `returning`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - an entry of `character_ids` matches no party member.
@@ -8468,6 +8714,7 @@ class LiftModifier(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8551,7 +8798,7 @@ class SetMemberCondition(Command):
     own.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -8575,6 +8822,7 @@ class SetMemberCondition(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8614,7 +8862,7 @@ class ClearMemberCondition(Command):
     know whether the condition is gone.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -8628,6 +8876,7 @@ class ClearMemberCondition(Command):
         [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] with the referee's effect's `effect_id`.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8693,7 +8942,7 @@ class AddMember(Command):
     only after one of the members in [`PartyState.fallen`][osrlib.crawl.states.PartyState.fallen] stands again.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or a battle is open, or the session
@@ -8718,7 +8967,9 @@ class AddMember(Command):
         name, class, and level.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8836,7 +9087,7 @@ class RemoveMember(Command):
     `AddMember` first, and then remove the old one.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or a battle is open, or the session
@@ -8873,7 +9124,9 @@ class RemoveMember(Command):
         whose controller is now another player character, or `None` for the referee.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8908,7 +9161,7 @@ class GrantControl(Command):
     order to a member the referee runs. The command draws nothing and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `member_id` or `character_id` matches no party member. The rejection
@@ -8936,6 +9189,7 @@ class GrantControl(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -8966,7 +9220,7 @@ class RevokeControl(Command):
     nothing and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `member_id` matches no party member.
@@ -8993,6 +9247,7 @@ class RevokeControl(Command):
         executes one.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9052,7 +9307,7 @@ class SetRetainer(Command):
     kept retainer's orders back to the employer with `GrantControl`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `member_id` or `employer_id` matches no party member. The rejection
@@ -9118,6 +9373,7 @@ class SetRetainer(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9163,7 +9419,7 @@ class MakePlayerCharacter(Command):
     ruling, so no rule about who may take over a retainer applies to it. It draws nothing and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `member_id` matches no party member.
@@ -9186,6 +9442,7 @@ class MakePlayerCharacter(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9214,7 +9471,7 @@ class SetReputation(Command):
     player character, because only a player character hires.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -9233,6 +9490,7 @@ class SetReputation(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9258,7 +9516,7 @@ class SetHiringIllWill(Command):
     nothing and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `town.hiring.ill_will_unchanged` - the town's ill will is already as `ill_will` states.
@@ -9276,6 +9534,7 @@ class SetHiringIllWill(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9319,7 +9578,7 @@ class CheckLoyalty(Command):
     alive and isn't deserting then checks, in marching order, and a party with no such retainer checks nothing.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`
 
     Rejections:
         - `session.command.wrong_mode` - the session has ended.
@@ -9382,6 +9641,7 @@ class CheckLoyalty(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
         {
             SessionMode.TOWN,
+            SessionMode.TRAVELING,
             SessionMode.EXPLORING,
             SessionMode.ENCOUNTER,
             SessionMode.BATTLE,
@@ -9436,7 +9696,7 @@ class JoinParty(Command):
     keeps it until no encounter is open. The companion can join then if the command is still legal.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or a battle is open, or the session has ended.
@@ -9464,7 +9724,9 @@ class JoinParty(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9508,7 +9770,7 @@ class LeaveParty(Command):
     legal. The last member still standing can't leave.
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or a battle is open, or the session has ended.
@@ -9540,7 +9802,9 @@ class LeaveParty(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9579,7 +9843,7 @@ class TakeControl(Command):
     character's player. It draws nothing and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`
 
     Rejections:
         - `session.command.wrong_mode` - the session has ended.
@@ -9610,7 +9874,14 @@ class TakeControl(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+        {
+            SessionMode.TOWN,
+            SessionMode.TRAVELING,
+            SessionMode.EXPLORING,
+            SessionMode.ENCOUNTER,
+            SessionMode.BATTLE,
+            SessionMode.TACTICAL,
+        }
     )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
@@ -9665,7 +9936,7 @@ class ChooseClass(Command):
     [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission].
 
     Modes:
-        `town`, `exploring`
+        `town`, `traveling`, `exploring`
 
     Rejections:
         - `session.command.wrong_mode` - the party is in an encounter or a battle, or the session has ended.
@@ -9726,7 +9997,9 @@ class ChooseClass(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING}
+    )
     command_kind: ClassVar[CommandKind] = CommandKind.PLAY
     command_order: ClassVar[CommandOrder | None] = CommandOrder.MEMBER
     command_order_fields: ClassVar[tuple[str, ...]] = ("character_id",)
@@ -9759,7 +10032,7 @@ class AwardXP(Command):
     the percentage of a retainer with [`SetRetainer`][osrlib.crawl.commands.SetRetainer] first.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -9771,6 +10044,7 @@ class AwardXP(Command):
         follows with the levels, the hit points gained, and the new title.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9814,7 +10088,7 @@ class SetFlag(Command):
     the flag already holds.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         None.
@@ -9823,6 +10097,7 @@ class SetFlag(Command):
         [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the key and value.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9855,7 +10130,7 @@ class IncrementFlag(Command):
     refused increment records nothing.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.flag_not_a_count` - the flag holds a string or a `bool`, not a whole
@@ -9903,6 +10178,7 @@ class IncrementFlag(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -9934,7 +10210,7 @@ class RollFlag(Command):
     [`SetFlag`][osrlib.crawl.commands.SetFlag] does.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         None.
@@ -9954,6 +10230,7 @@ class RollFlag(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10286,7 +10563,7 @@ class SetDoorState(Command):
     command is legal in every mode except `returning`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
@@ -10299,6 +10576,7 @@ class SetDoorState(Command):
         door opens or closes, and one for each hold or wizard lock it places or removes, and otherwise none.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10437,7 +10715,7 @@ class SetTrapState(Command):
     set a trap's state when a flag is set.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
@@ -10451,6 +10729,7 @@ class SetTrapState(Command):
         the state changes, and otherwise none.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10504,7 +10783,7 @@ class SetHiddenState(Command):
     when a flag is set.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
@@ -10528,6 +10807,7 @@ class SetHiddenState(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10562,7 +10842,7 @@ class SetHiddenState(Command):
 
 
 class PlaceParty(Command):
-    """Referee: move the party straight to a dungeon cell or to town.
+    """Referee: move the party straight to a dungeon cell, to a town, or to a hex of a setting's map.
 
     Use this for a teleport, a trapdoor you handle yourself, or a rescue. The move takes no game time.
     Close any encounter first with [`EndEncounter`][osrlib.crawl.commands.EndEncounter], or defer a return
@@ -10579,20 +10859,22 @@ class PlaceParty(Command):
     [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition] to settle it on arrival.
     A completed concluding quest can then win the adventure.
 
+    A placement on a hex switches to `traveling` and opens a trip if needed.
+
     This is the only command that can resume play from `game_over`. Bring the party to town for
     *raise dead* with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], or restore a member
     where the party fell before placing it in a dungeon.
 
     Modes:
-        `town`, `exploring`, `game_over`
+        `town`, `traveling`, `exploring`, `game_over`
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or a battle is open, or the session
           is in `victory` or `left`.
         - `party.fallen` - restore one of the fallen members before placing the party in a dungeon.
         - `session.command.unknown_location` - the location matches no dungeon, or no
-          level in it.
-        - `session.command.out_of_bounds` - the position is off the level's grid.
+          level in it. On a map, the setting has no such town. Without one, the location names a town or a hex.
+        - `session.command.out_of_bounds` - the position is off the level's grid, or `hex` is off the map or on water.
 
     Events:
         - [`DoorEvent`][osrlib.crawl.events.DoorEvent]s with code `exploration.door.swung_shut` for the doors
@@ -10613,7 +10895,7 @@ class PlaceParty(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.GAME_OVER}
+        {SessionMode.TOWN, SessionMode.TRAVELING, SessionMode.EXPLORING, SessionMode.GAME_OVER}
     )
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
@@ -10621,20 +10903,26 @@ class PlaceParty(Command):
     command_type: Literal["place_party"] = "place_party"
     location: PartyLocation
     """Where the party ends up. A [`PartyLocation`][osrlib.crawl.dungeon.PartyLocation] with
-    `kind="town"` has no other fields. One with `kind="dungeon"` needs the dungeon id, the
-    level number, the cell, and the facing, all four together, or constructing it fails
-    validation. The session refuses a position off the level's grid with
+    `kind="town"` has no other fields, except that on a setting's map its `town_id` names the town. Without one the
+    party goes to the adventure's home town. One with `kind="wilderness"` puts the party on the road, on `hex`. One with
+    `kind="dungeon"` needs the dungeon id, the level number, the cell, and the facing, all four together, or
+    constructing it fails validation. The session refuses a position off the level's grid with
     `session.command.out_of_bounds`."""
     ends_expedition: bool = False
     """Set to `True` for a return that settles the trip, such as a teleport out of a collapsing tomb.
     Only a town destination accepts `True`. The default, `False`, allows a temporary stay. A fallen party
     arrives with the trip still open in either case. If a trigger or reward sends this command during
     combat, the engine defers it only when this field is true."""
+    hex: HexAddress | None = Field(default=None, exclude_if=not_)
+    """The hex of the setting's map for a `location` of kind `"wilderness"`, such as `"0204"`, and `None`, the default,
+    for any other. A serialized command omits it when it's `None`."""
 
     @model_validator(mode="after")
     def _ends_only_at_home(self) -> PlaceParty:
         if self.ends_expedition and self.location.kind != "town":
             raise ValueError("only a placement in town can set ends_expedition")
+        if (self.hex is not None) != (self.location.kind == "wilderness"):
+            raise ValueError("a placement in the wilderness needs a hex, and no other placement takes one")
         return self
 
 
@@ -10715,7 +11003,7 @@ class AdvanceTime(Command):
     nothing for its length.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         None.
@@ -10743,6 +11031,7 @@ class AdvanceTime(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10804,7 +11093,7 @@ class RollDice(Command):
     session and makes no random roll.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         None.
@@ -10814,6 +11103,7 @@ class RollDice(Command):
         expression, the total, and each die's result. The event has referee visibility.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10853,7 +11143,7 @@ class MarkTriggerFired(Command):
     accept only the ids of quests the adventure defines.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         None.
@@ -10864,6 +11154,7 @@ class MarkTriggerFired(Command):
         visibility.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10904,7 +11195,7 @@ class AddJournalEntry(Command):
     can add a closing line after the adventure has ended.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         None.
@@ -10914,6 +11205,7 @@ class AddJournalEntry(Command):
         the text and the clock time.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10941,7 +11233,7 @@ class RecordNote(Command):
     and why. This command is legal in every mode except `returning`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         None.
@@ -10950,6 +11242,7 @@ class RecordNote(Command):
         [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] with the text.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10990,7 +11283,7 @@ class ActivateQuest(Command):
     This command is legal in every mode except `returning`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -11066,6 +11359,7 @@ class ActivateQuest(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11092,7 +11386,7 @@ class RevealObjective(Command):
     every mode except `returning`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -11108,6 +11402,7 @@ class RevealObjective(Command):
         the quest id, the objective id, and the objective's offer text.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11139,7 +11434,7 @@ class CompleteObjective(Command):
     This command is legal in every mode except `returning`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -11155,6 +11450,7 @@ class CompleteObjective(Command):
         the quest id, the objective id, and the objective's progress text.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11199,7 +11495,7 @@ class CompleteQuest(Command):
     always fails.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -11216,6 +11512,7 @@ class CompleteQuest(Command):
         [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for the referee.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11255,7 +11552,7 @@ class FailQuest(Command):
     mode. The command draws no dice and spends no time. It's legal in every mode except `returning`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -11318,6 +11615,7 @@ class FailQuest(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11356,7 +11654,7 @@ class ResolveArea(Command):
     room before the party reaches it, such as when a flag records that the party freed the prisoners.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or `level_number`
@@ -11380,6 +11678,7 @@ class ResolveArea(Command):
         ```
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11469,7 +11768,7 @@ class ConcludeRest(Command):
     whatever you put in it.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
+        `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`
 
     Rejections:
         None.
@@ -11479,6 +11778,7 @@ class ConcludeRest(Command):
         `rounds_total`.
     """
 
+    allowed_modes: ClassVar[frozenset[SessionMode]] = _ANY_MODE
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -11614,6 +11914,10 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     Rejoin,
     CarryOn,
     ResumeAdventure,
+    SetOut,
+    Travel,
+    EnterTown,
+    LeaveDungeon,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
