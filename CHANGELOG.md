@@ -10,12 +10,12 @@ See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgra
 
 ### Added
 
-- Leave a character in town with `LeaveBehind` and bring them back with `Rejoin` in any town, even in another adventure. Both views list who's `away`, and the game resolves rest and effects on return ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
-- If the party falls, use `CarryOn` to continue with characters who stayed in town. `Campaign.check_close` returns `campaign.party.can_carry_on` with eligible IDs when you need to make that choice before closing ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Leave a character in town with `LeaveBehind` and bring them back with `Rejoin` in any town, even in another adventure. Both views list who's `away`, and the game resolves rest and effects on return ([#1040](https://github.com/mmacy/osrlib-python/pull/1040)).
+- If the party falls, use `CarryOn` to continue with characters who stayed in town. `Campaign.check_close` returns `campaign.party.can_carry_on` with eligible IDs when you need to make that choice before closing ([#1040](https://github.com/mmacy/osrlib-python/pull/1040)).
 
-- Return to an adventure with `Campaign.open` using the same key, or pass its latest hand-off state as `adventure_state` to `GameSession.new`. Register listeners and send `ResumeAdventure` first to apply the time away to effects, door holds, and missed triggers ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
-- Use `AdventureResumedEvent.rounds_away` to tell players how long they were gone. Only the referee sees what happened while they were away, including each missed one-time mark and the latest mark of each repeating count ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
-- Use `osrlib.crawl.campaign.Campaign` to take a party through several adventures and track its towns, progress, and run history. Store the campaign with `save_campaign` and `load_campaign`, and save the open game separately to resume play ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- Return to an adventure with `Campaign.open` using the same key, or pass its latest hand-off state as `adventure_state` to `GameSession.new`. Register listeners and send `ResumeAdventure` first to apply the time away to effects, door holds, and missed triggers ([#1039](https://github.com/mmacy/osrlib-python/pull/1039)).
+- Use `AdventureResumedEvent.rounds_away` to tell players how long they were gone. Only the referee sees what happened while they were away, including each missed one-time mark and the latest mark of each repeating count ([#1039](https://github.com/mmacy/osrlib-python/pull/1039)).
+- Use `osrlib.crawl.campaign.Campaign` to take a party through several adventures and track its towns, progress, and run history. Store the campaign with `save_campaign` and `load_campaign`, and save the open game separately to resume play ([#1038](https://github.com/mmacy/osrlib-python/pull/1038)).
 - Replay a game from its save alone with `osrlib.persistence.replay_session(document)`. New games record the starting state in `GameSession.opening`, which adds roughly the size of the party to each save ([#1023](https://github.com/mmacy/osrlib-python/pull/1023)).
 - `PartyState`, `TownState`, and `AdventureState` now store equipment and spell definitions from other adventures in `items` and `spells`. Characters can use that equipment and cast those spells without adding them to `GameSession.effective_equipment` or `GameSession.effective_spells` ([#1024](https://github.com/mmacy/osrlib-python/pull/1024)).
 - Inspect the party, setting, and adventure separately through `GameSession.party_state`, `GameSession.setting_state`, and `GameSession.adventure_state`. The new `osrlib.crawl.states` module defines the state models and six records you can still import by name from `osrlib.crawl.session` ([#1015](https://github.com/mmacy/osrlib-python/pull/1015)).
@@ -24,7 +24,7 @@ See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgra
 
 ### Changed
 
-- `MemberAddedEvent.returned` distinguishes a returning character from a newcomer, so `MemberJoinedPattern` skips returns. The default messages say “rejoins the party” for a return and “is left behind” for `left_behind`, since the fallen can be in a dungeon ([#NNNN](https://github.com/mmacy/osrlib-python/pull/NNNN)).
+- `MemberAddedEvent.returned` distinguishes a returning character from a newcomer, so `MemberJoinedPattern` skips returns. The default messages say “rejoins the party” for a return and “is left behind” for `left_behind`, since the fallen can be in a dungeon ([#1040](https://github.com/mmacy/osrlib-python/pull/1040)).
 
 - `validate_adventure` now reserves `@<key>/<id>` for content from other adventures and rejects this form in authored IDs, spell effect kinds and monster disease kinds. You can still load and play older saves that use these IDs ([#1024](https://github.com/mmacy/osrlib-python/pull/1024)).
 - **All documents now use schema 6.** Engines before osrlib 3.0 refuse documents stamped with it, including adventures ([#1016](https://github.com/mmacy/osrlib-python/pull/1016)).
