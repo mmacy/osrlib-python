@@ -111,7 +111,7 @@ The party can leave with unpaid retainers. If a retainer in service is still uns
 
 Send `LeaveAdventure()` in `traveling` to leave the adventure with the trip open. Pass both `party_state` and `setting_state` from the hand-off to `GameSession.new`. Use the same [setting](settings-and-hex-maps.md) and the next adventure's placement. The party starts on the hex where it stopped, with the same progress and marching time. Treasure from both adventures counts when the party enters town.
 
-After a victory on the road or in a dungeon on that map, the next game opens a fresh trip on the party's hex. Use [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] on the road if the party owes shares before it can march. Starting a game without a map clears [`PartyState.journey`][osrlib.crawl.states.PartyState.journey] and requires a closed trip.
+After a victory on the road or in a dungeon on that map, the next game opens a fresh trip on the party's hex. Use [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] if the party owes shares. Until then it can't march or enter a town or dungeon. Starting a game without a map clears [`PartyState.journey`][osrlib.crawl.states.PartyState.journey] and requires a closed trip.
 
 ## Choose what to save
 
@@ -158,7 +158,7 @@ To check a destination, pass the same arguments you would use for `new` to [`Gam
 | `session.start.party_fallen` | In the original game, restore someone who fell or use `CarryOn` with eligible characters who are away. Then hand off again. Adding a newcomer won't clear the fall. |
 | `session.start.setting_invalid` | Check the supplied map with `validate_setting`. |
 | `session.start.placement_invalid` | Check the adventure on that map with `validate_placement`. |
-| `session.start.wrong_setting` | Check the saved hexes and town against the map you're opening. |
+| `session.start.wrong_setting` | Check the saved hexes and towns against the map you're opening, including each town where a character stayed behind. |
 | `session.start.expedition_open` | Continue on the same map with its `setting_state` or finish the trip before leaving. |
 | `session.start.key_in_use` | Omit `key` or choose an unused key. |
 

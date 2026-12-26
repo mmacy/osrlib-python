@@ -4622,7 +4622,8 @@ class SettleRetainers(Command):
 
     When a trip ends, each retainer in service who took part becomes unsettled, even if they earned no
     treasure. Dead, petrified, and deserting retainers are out of service. The engine refuses
-    [`SetOut`][osrlib.crawl.commands.SetOut], [`Travel`][osrlib.crawl.commands.Travel], and
+    [`SetOut`][osrlib.crawl.commands.SetOut], [`Travel`][osrlib.crawl.commands.Travel],
+    [`EnterTown`][osrlib.crawl.commands.EnterTown], and
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a retainer in service is unsettled.
     Settle before moving on, even if the party has changed adventures.
     Sell gems and jewellery with

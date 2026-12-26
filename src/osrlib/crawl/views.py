@@ -606,11 +606,14 @@ class RetainerView(_Model):
     unsettled: bool = False
     """Whether the party still needs to settle with this retainer after a trip. While a retainer
     who is neither dead, turned to stone, nor deserting is unsettled, the session refuses
+    [`SetOut`][osrlib.crawl.commands.SetOut], [`Travel`][osrlib.crawl.commands.Travel],
+    [`EnterTown`][osrlib.crawl.commands.EnterTown], and
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]: send a
     [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers], which pays what is owed and rolls the retainer's
     loyalty check for the adventure. A view that osrlib 2.33.0 or before built validates with `False`."""
     adventure_share_cp: int = 0
-    """The retainer's share from their last trip, in copper pieces, added to `owed_cp` at settlement.
+    """The retainer's share from their last trip, in copper pieces, added to `owed_cp` when the trip ends. On a map it
+    includes any share still unpaid from the trip before.
     To offer a bonus that makes the retainer more loyal, read `loyalty_bonus_cp`, which counts this
     share and the daily wage. A view that osrlib 2.33.0 or before built validates with 0."""
     loyalty_bonus_cp: int | None = None

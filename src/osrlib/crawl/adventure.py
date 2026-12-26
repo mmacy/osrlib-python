@@ -452,9 +452,10 @@ class TownRetainers(_Model):
     search when the purses can't pay it."""
     candidates: tuple[RetainerCandidate, ...] = Field(default=(), max_length=100)
     """The named people for hire, in the order they're listed among the applicants. Each one answers the party's
-    first search and stays until hired. Two candidates can't share an id. A town names at most 100, the limit a
+    first search and stays until hired. On a map, a candidate named only by another adventure is off the list while the
+    party plays this one. Two candidates can't share an id. A town names at most 100, the limit a
     keyed encounter has on its monsters, because every candidate answers the first search and each one is a whole
-    character in every save and in every view from then on."""
+    character in every save and in every view while they're on the list."""
 
     @field_validator("applicants_dice")
     @classmethod
