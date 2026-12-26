@@ -6,7 +6,7 @@ They're `MoveParty`, `TurnParty`, `ReorderParty`, `SetPartyColumns`, `UseStairs`
 
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _pay
+from osrlib.crawl import _expeditions
 from osrlib.crawl._arrival import (
     _boundary_events,
     _cannot_move_rejection,
@@ -260,12 +260,8 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
 
 
 def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejection], list[Event]]:
-    if (stuck := _cannot_move_rejection(session)) is not None:
-        return [stuck], []
-    # The party settles with the retainers who came back from the last adventure before it sets out on the next.
-    unsettled = _pay._unsettled_refusal(session)
-    if unsettled is not None:
-        return [unsettled], []
+    if (refusal := _expeditions._setting_out_refusal(session)) is not None:
+        return [refusal], []
     try:
         dungeon = session.adventure.dungeon(command.dungeon_id)
     except ValueError:
@@ -273,8 +269,7 @@ def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejectio
     entrance_level = next((level for level in dungeon.levels if level.entrance is not None), None)
     if entrance_level is None:
         return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
-    # The award is based on what the party brings back: each departure
-    # records the valuation, and the return award is the difference.
+    # Record the starting value before travel so the award counts only the gain on this trip.
     session.snapshot_treasure()
     travel = session.adventure.town.travel_turns.get(command.dungeon_id, 0)
     events, _ = session.advance_turns(travel, field=False)
@@ -301,16 +296,5 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
     events.append(
         LocationEnteredEvent(location_kind="town", location_id="town", display_name=session.adventure.town.name.strip())
     )
-    from osrlib.core.ruleset import XpAwardTiming
-    from osrlib.crawl import session as session_module
-
-    # The retainers' shares divide the gain the return award counts, read before the award clears the snapshot, so
-    # each share is worked out once, whichever award timing is in force.
-    gain_cp = _pay._treasure_gain_cp(session)
-    if session.ruleset.xp_award_timing is XpAwardTiming.ON_RETURN:
-        events.extend(session.award_adventure_xp())
-    else:
-        # Immediate mode: town arrival awards nothing, and the snapshot still resets.
-        session_module._end_expedition(session)
-    events.extend(_pay._shares_come_due(session, gain_cp))
+    events.extend(_expeditions._come_home(session, settle=True))
     return [], events

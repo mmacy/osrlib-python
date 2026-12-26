@@ -67,7 +67,7 @@ Most referee commands are legal in every mode. These are the exceptions:
   [`JoinParty`][osrlib.crawl.commands.JoinParty], and
   [`LeaveParty`][osrlib.crawl.commands.LeaveParty] are legal only in `town` and `exploring`.
 - [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] is legal only in `encounter`,
-  `battle`, and `tactical`, because it holds a `JoinParty` or a `LeaveParty` until the open encounter closes.
+  `battle`, and `tactical`, because it holds a command until the open encounter closes.
 
 Each command class's docstring states its contract in three sections. `Modes:` lists the session
 modes that accept it, `Rejections:` lists the codes it can be refused with, and `Events:`
@@ -146,8 +146,9 @@ The commands, grouped by what the party is doing:
   [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers],
   [`DismissRetainer`][osrlib.crawl.commands.DismissRetainer],
   [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind],
-  [`RollRecruit`][osrlib.crawl.commands.RollRecruit], and
-  [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit].
+  [`RollRecruit`][osrlib.crawl.commands.RollRecruit],
+  [`EnrolRecruit`][osrlib.crawl.commands.EnrolRecruit], and
+  [`EndExpedition`][osrlib.crawl.commands.EndExpedition], to finish an open trip in town.
 - Meeting monsters again (`exploring`): [`Approach`][osrlib.crawl.commands.Approach], for a group the
   party left calm.
 - Meeting monsters (`encounter`): [`Parley`][osrlib.crawl.commands.Parley],
@@ -338,6 +339,7 @@ __all__ = [
     "DismissRetainer",
     "DropItems",
     "EndEncounter",
+    "EndExpedition",
     "EndTacticalTurn",
     "EngageBattle",
     "EnrolRecruit",
@@ -495,8 +497,7 @@ class SessionMode(_StrEnum):
     - [`RemoveMember`][osrlib.crawl.commands.RemoveMember] is illegal in both, because the
       party changes only between encounters in a game that is still going.
 
-    No play command leaves a terminal mode. A referee's `PlaceParty` is the only way out of
-    `game_over`, and no command leaves `victory`.
+    Only `PlaceParty` can leave `game_over`. No command leaves `victory`.
     """
 
     TOWN = "town"
@@ -521,17 +522,18 @@ class SessionMode(_StrEnum):
     [`TakeControl`][osrlib.crawl.commands.TakeControl], which only changes who gives a companion's orders, is
     accepted too."""
     GAME_OVER = "game_over"
-    """No party member is left standing, each one dead or turned to stone, and the session has
-    ended. The session refuses play commands, and referee commands still work.
-    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] is the only way out: placing the fallen
-    party in town lets you buy *raise dead* at the temple with
-    [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], or bring in a magic-user with
-    [`AddMember`][osrlib.crawl.commands.AddMember] to cast *stone to flesh* on a statue."""
+    """The last member standing fell or left. Play commands stop until a referee or an authored command uses
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to resume play.
+
+    Place the party in town to buy *raise dead* with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]
+    or recruit a magic-user with [`AddMember`][osrlib.crawl.commands.AddMember] to cast *stone to flesh*.
+    Until one of the members in [`PartyState.fallen`][osrlib.crawl.states.PartyState.fallen] stands again,
+    the party can't win. In town, [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
+    [`EndExpedition`][osrlib.crawl.commands.EndExpedition], and dungeon placements return `party.fallen`."""
     VICTORY = "victory"
-    """A quest that concludes the adventure has completed, and the session has ended. The
-    session refuses play commands and never leaves this mode, so show the game's final
-    screen. [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] is the only command
-    that enters it."""
+    """The party won the adventure. Show the final screen. The engine refuses play commands and never leaves
+    this mode. [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] determines whether the party
+    must return to town or can win where it completes the quest."""
 
     TACTICAL = "tactical"
     """A fight is underway on a grid of 5-foot squares, because the ruleset's
@@ -3370,20 +3372,24 @@ class EnterDungeon(Command):
 
     The party must be in town. The trip takes the number of turns in the town's `travel_turns`
     for that dungeon, or no time when that dungeon has no entry there. On arrival the
-    party stands on the entrance cell facing north, and the session switches to
-    `exploring`. Leaving town also records what the party's treasure is worth. Under the
-    on-return XP timing, the treasure XP awarded back in town is the gain over that value.
+    party stands on the entrance cell facing north in `exploring` mode. Leaving town opens
+    an [`Expedition`][osrlib.crawl.states.Expedition]. It records who took part and the
+    starting value of their treasure. With XP on return, the gain over that value helps
+    determine the award when the trip ends.
 
     Modes:
         `town`
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
+        - `party.fallen` - restore a member of the fallen party before setting out.
         - `exploration.move.cannot_move` - the party can't walk, as for a
           [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with the `reason` param
           `"no_living_member"`, it is overloaded, a living member who isn't petrified can't move, such
           as one who is paralysed or caught in a *web*, every living member is petrified, or every living member who
           isn't petrified is confused, with the `reason` param `"confused"`.
+        - `town.expedition.open` - a town placement left a trip open. Send
+          [`EndExpedition`][osrlib.crawl.commands.EndExpedition] first.
         - `town.retainers.unsettled` - a retainer in service, one who is neither dead, turned to stone, nor deserting,
           came back from the last adventure and the party hasn't settled with them. Send
           [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] first. The rejection names each such retainer, in
@@ -3393,7 +3399,7 @@ class EnterDungeon(Command):
 
         The session checks in this order and reports the first that fails.
         [`PlayerView.town_enter_dungeon_rejections`][osrlib.crawl.views.PlayerView.town_enter_dungeon_rejections]
-        has the first two answers before you send the command.
+        shows the first failing check in town before the dungeon lookup.
 
     Events:
         First, the events of the travel time passing:
@@ -3441,14 +3447,15 @@ class TravelToTown(Command):
 
     The party must be exploring and standing on the entrance cell it arrived on. The trip
     takes as many turns as the trip out, with no wandering-monster checks. The unwedged
-    doors the party opened on the level swing shut behind it. Under the on-return XP
-    timing, the session awards the party's XP for the trip when it arrives in town.
+    doors the party opened on the level swing shut behind it.
 
-    The return ends an adventure for the party's retainers. After the experience award, each retainer in service,
-    neither dead, turned to stone, nor deserting, is owed their share of the treasure the party brought home, and is
-    unsettled: the session refuses the next [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] until a
-    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] has paid them and rolled their loyalty. The share is
-    worked out once, under either XP timing, from the gain the return award counts.
+    The walk home settles the trip. With the default XP timing, living members who took part share the award.
+    Under either timing, retainers in service who took part become unsettled. Pay them and check loyalty with
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] before the next
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon].
+
+    If the party completed a concluding quest on the trip, settlement can win the adventure.
+    If nobody stands on arrival, the trip stays open and victory waits.
 
     Modes:
         `exploring`
@@ -3469,13 +3476,8 @@ class TravelToTown(Command):
         [`DoorEvent`][osrlib.crawl.events.DoorEvent]s for the doors swinging shut, the
         events of the travel time passing, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, then
         [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for
-        town. Under the on-return XP timing, an
-        [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent] and an
-        [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] for each living member follow,
-        with a [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent] for
-        each member who gains a level. Last, a
-        [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent] for each retainer in service whose
-        share of the treasure is more than nothing.
+        town. If the party settles the trip, the events of
+        [`EndExpedition`][osrlib.crawl.commands.EndExpedition] follow.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
@@ -3483,6 +3485,59 @@ class TravelToTown(Command):
     command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
 
     command_type: Literal["travel_to_town"] = "travel_to_town"
+
+
+class EndExpedition(Command):
+    """Finish an open trip in town without advancing the clock.
+
+    Send this party order after [`PlaceParty`][osrlib.crawl.commands.PlaceParty] brings the party to town
+    for a temporary stay and the players decide to end the trip. Settle before shopping. Spending coin
+    reduces the treasure gain that determines XP and retainers' shares. Walking home with
+    [`TravelToTown`][osrlib.crawl.commands.TravelToTown] already settles the trip.
+
+    Offer this command in `town` when [`PlayerView.expedition_open`][osrlib.crawl.views.PlayerView.expedition_open]
+    is true and [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is false.
+    [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] can return `town.expedition.open` until the trip ends.
+
+    Only living party members who took part share the return award. Under either XP timing, each retainer
+    in service who took part becomes unsettled. If play continues, use
+    [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] to pay them and check loyalty.
+
+    Modes:
+        `town`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party isn't in town mode.
+        - `party.fallen` - restore a member of the fallen party first.
+        - `town.expedition.none_open` - there's no trip to settle.
+
+        The engine reports the first failed check in this order.
+
+    Events:
+        With on-return XP, a positive award produces an
+        [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent] if anyone qualifies.
+        If the share is positive, each survivor gets an [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent]
+        followed by a [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent] for a new level.
+        Each positive retainer share then produces a
+        [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent]. If settlement wins the adventure,
+        [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] follows.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import EndExpedition, parse_command
+
+        command = parse_command({"command_type": "end_expedition"})
+        assert isinstance(command, EndExpedition)
+        print(command.command_order)
+        # party
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+    command_kind: ClassVar[CommandKind] = CommandKind.PLAY
+    command_order: ClassVar[CommandOrder | None] = CommandOrder.PARTY
+
+    command_type: Literal["end_expedition"] = "end_expedition"
 
 
 class PurchaseEquipment(Command):
@@ -4188,9 +4243,8 @@ class RetainerBonus(_Model):
 class SettleRetainers(Command):
     """Settle with the party's retainers in town: pay what they're owed, pay any bonuses, and roll their loyalty.
 
-    The party must be in town. When the party travels back to town from an adventure, each retainer in service, one
-    who is neither dead, turned to stone, nor deserting, is owed their share of the treasure the adventure brought
-    home, and is unsettled until this command settles with them. The session refuses
+    When a trip ends, each retainer in service who took part becomes unsettled, even if they earned no
+    treasure. Dead, petrified, and deserting retainers are out of service. The engine refuses
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] while a retainer in service is unsettled,
     so send this command between adventures. Sell gems and jewellery with
     [`SellTreasure`][osrlib.crawl.commands.SellTreasure] first, because the settlement pays in coin. The command
@@ -8321,11 +8375,13 @@ class AddMember(Command):
     [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] describes. Adding a member
     makes no draws and takes no time.
 
-    The session refuses the command during an encounter or a battle, because the fight is
-    already set up for the party it started with. It also refuses the command once the session
-    has ended, because a new member would restart play. To replace a party whose members are
-    all dead or turned to stone, first send [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to move it to town, which
-    takes the session out of `game_over`. Then add the new character.
+    New members can join in town or while exploring. A member who joins in the dungeon takes part in the
+    open [`Expedition`][osrlib.crawl.states.Expedition]. Someone who joins in town must enter the dungeon
+    with the party to share in that trip.
+
+    To help a fallen party, first use [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to bring it to town.
+    You can then add a rescuer, such as a magic-user who can cast *stone to flesh*. The party can continue
+    only after one of the members in [`PartyState.fallen`][osrlib.crawl.states.PartyState.fallen] stands again.
 
     Modes:
         `town`, `exploring`
@@ -9062,17 +9118,13 @@ class JoinParty(Command):
     draw for each memorization slot. They join at full hit points, with the experience points of their level's
     threshold, no coins, and the gear the adventure lists or their class's standard kit. Joining takes no time.
 
-    Each character joins once in a session. The session remembers which member each character became, in
-    [`GameSession.joined_characters`][osrlib.crawl.session.GameSession.joined_characters], and refuses a second
-    `JoinParty` for the same character, whether they're still in the party, have left it, or have died. A
-    companion who dies stays in the party as a body, as any dead member does.
+    Each character can join once. [`GameSession.joined_characters`][osrlib.crawl.session.GameSession.joined_characters]
+    records which member each character became, even after they leave or die. A companion
+    who dies stays in the party as a body.
 
-    The session refuses the command during an encounter or a battle, as it refuses
-    [`AddMember`][osrlib.crawl.commands.AddMember], because the fight is already set up for the party it started
-    with. A trigger or a quest's reward that brings someone in during a fight isn't lost: the session holds the
-    command, as [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] describes, and the
-    character joins as soon as the encounter closes. A refused command draws nothing, takes no time, and changes
-    nothing.
+    `GameSession` refuses a direct `JoinParty` during an encounter or battle. When a trigger or
+    quest reward issues it during a fight, [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]
+    keeps it until no encounter is open. The companion can join then if the command is still legal.
 
     Modes:
         `town`, `exploring`
@@ -9141,12 +9193,10 @@ class LeaveParty(Command):
     or a player character has taken them out of the adventure's hands, so the session refuses the command for them,
     and a referee removes them with `RemoveMember`.
 
-    The session refuses the command during an encounter or a battle, as it refuses `RemoveMember`, because the fight
-    is set up for the party it started with. A trigger or a quest's reward that takes someone away during a fight
-    isn't lost: the session holds the command, as
-    [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] describes, and the companion leaves as
-    soon as the encounter closes. The session also never takes out the last member who stands, because a party with
-    nobody standing has lost the game.
+    `GameSession` refuses a direct `LeaveParty` during an encounter or battle. When a trigger or
+    quest reward issues it during a fight, [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]
+    keeps it until no encounter is open. The companion can leave then if the command is still
+    legal. The last member still standing can't leave.
 
     Modes:
         `town`, `exploring`
@@ -9264,63 +9314,6 @@ class TakeControl(Command):
     member_id: str
     """The companion whose orders change hands, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A player
     has to control them already."""
-
-
-class HoldUntilEncounterEnds(Command):
-    """Referee: hold a `JoinParty` or a `LeaveParty` until the open encounter closes, then run it.
-
-    A companion joins and leaves only in town or while the party explores, because a fight is set up for the party
-    it started with. An adventure's trigger can still fire in the middle of one: a guide who leaves when the party
-    enters a room whose keyed monsters attack at once, or a count of turns whose mark falls during a battle. When a
-    trigger's consequence or a quest's reward is a [`JoinParty`][osrlib.crawl.commands.JoinParty] or a
-    [`LeaveParty`][osrlib.crawl.commands.LeaveParty] and the session is in an encounter or a battle, the
-    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] sends this command with the consequence in it instead, so
-    the consequence isn't dropped. A referee can send it too, to have someone join or leave once the fight is over.
-    A referee who sends `JoinParty` or `LeaveParty` itself during a fight is refused with
-    `session.command.wrong_mode`.
-
-    The session keeps the held commands, in the order it took them, in
-    [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands]. A save writes them, and the
-    referee sees them in [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands]. The players
-    don't learn of a held command until it runs. When a command closes the encounter and the session is in
-    `exploring` or `town` again, the session runs every held command inside that command, after its other steps and
-    before any listener sees its events, so the companion has joined or left before the interpreter checks any
-    trigger against the close. Each runs as it would on its own, with the same checks: one the session refuses then,
-    such as a `JoinParty` for a character who has joined since or into a full party, is dropped with a
-    [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for the referee, as the interpreter drops a
-    consequence. When the party is wiped instead, the session is in `game_over`, and it drops every held command
-    with a note. The command itself draws nothing, takes no time, and changes nothing but the list.
-
-    Modes:
-        `encounter`, `battle`, `tactical`
-
-    Rejections:
-        - `session.command.wrong_mode` - no encounter is open. Send the `JoinParty` or `LeaveParty` itself.
-
-    Events:
-        A [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent], for the referee, with the held command's
-        type and character.
-
-    Examples:
-        ```python
-        from osrlib.crawl.commands import HoldUntilEncounterEnds, LeaveParty
-
-        held = HoldUntilEncounterEnds(command=LeaveParty(character_ref="marsh-guide"), source="trigger:the-bridge")
-        print(held.command_type, held.command.command_type)
-        # hold_until_encounter_ends leave_party
-        ```
-    """
-
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
-    )
-    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
-    command_order: ClassVar[CommandOrder | None] = None
-
-    command_type: Literal["hold_until_encounter_ends"] = "hold_until_encounter_ends"
-    command: Annotated[JoinParty | LeaveParty, Field(discriminator="command_type")]
-    """The `JoinParty` or `LeaveParty` to run when the encounter closes. Its `source` is the one it runs with: the
-    interpreter gives it the trigger's or quest's, as on every command it sends."""
 
 
 class ChooseClass(Command):
@@ -10263,29 +10256,24 @@ class SetHiddenState(Command):
 class PlaceParty(Command):
     """Referee: move the party straight to a dungeon cell or to town.
 
-    Use it for an authored teleport, a trapdoor you handle yourself, or a rescue. The
-    party can't be moved out of an open encounter or battle, so the command isn't legal in
-    `encounter` or `battle`. To move the party away from monsters, close the encounter first
-    with [`EndEncounter`][osrlib.crawl.commands.EndEncounter]. Placing the party in a dungeon
-    marks the cell explored and switches the session to `exploring`. Placing it in town
-    switches the session to `town`. The party arrives without the entry checks of a step, so
-    no location effect, treasure roll, room trap, or encounter happens on the destination cell,
-    and no game time passes. The doors the party opened and left open swing shut behind it, as
-    they do after a step or when the party leaves a level. A room whose monsters the party
-    hasn't met guards nothing, so a party placed on a cache in a keyed room can take it before
-    its next step inside opens the encounter. To keep the cache guarded, place the party outside
-    the room.
+    Use this for a teleport, a trapdoor you handle yourself, or a rescue. The move takes no game time.
+    Close any encounter first with [`EndEncounter`][osrlib.crawl.commands.EndEncounter], or defer a return
+    that ends the trip with [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds].
 
-    The events say what changed, as they do for a walk. Triggers on
-    [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],
-    [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern],
-    [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern], and
-    [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern] fire on a placement only when
-    it crosses into the dungeon, level, area, or town they name.
+    A dungeon placement switches to `exploring`, marks the cell explored, and opens a trip if needed.
+    If the trip was already open, members who joined in town now take part. The party skips the usual
+    entry checks for location effects, treasure, traps, and encounters. Place the party outside a keyed
+    room if its monsters should guard the cache. A party placed inside can loot it before meeting them.
+    Doors swing shut behind the party as on a step or a change of level. Entry triggers fire only when
+    the placement crosses into the dungeon, level, area, or town they name.
 
-    Because the switch restarts play, the command isn't legal in `victory`. It's legal in
-    `game_over`, where it's the only way out: placing the dead party in town lets you buy
-    *raise dead* with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing].
+    A town placement switches to `town` and leaves the trip open by default. Set
+    [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition] to settle it on arrival.
+    A completed concluding quest can then win the adventure.
+
+    This is the only command that can resume play from `game_over`. Bring the party to town for
+    *raise dead* with [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], or restore a member
+    where the party fell before placing it in a dungeon.
 
     Modes:
         `town`, `exploring`, `game_over`
@@ -10293,6 +10281,7 @@ class PlaceParty(Command):
     Rejections:
         - `session.command.wrong_mode` - an encounter or a battle is open, or the session
           is in `victory`.
+        - `party.fallen` - restore one of the fallen members before placing the party in a dungeon.
         - `session.command.unknown_location` - the location matches no dungeon, or no
           level in it.
         - `session.command.out_of_bounds` - the position is off the level's grid.
@@ -10309,8 +10298,10 @@ class PlaceParty(Command):
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"area"` when
           the destination cell is in an area the party wasn't in.
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"town"` for a
-          placement in town from a dungeon. A placement in town while the party is in town emits no event, and when
-          it comes out of `game_over`, it switches the session to `town` with no event.
+          placement in town from a dungeon. A party already in town gets no new entry event.
+        - The events of [`EndExpedition`][osrlib.crawl.commands.EndExpedition] if the placement settles a trip,
+          including [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] if the party wins.
+          A town placement can also win the adventure after a rescue with no trip open.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
@@ -10326,6 +10317,72 @@ class PlaceParty(Command):
     level number, the cell, and the facing, all four together, or constructing it fails
     validation. The session refuses a position off the level's grid with
     `session.command.out_of_bounds`."""
+    ends_expedition: bool = False
+    """Set to `True` for a return that settles the trip, such as a teleport out of a collapsing tomb.
+    Only a town destination accepts `True`. The default, `False`, allows a temporary stay. A fallen party
+    arrives with the trip still open in either case. If a trigger or reward sends this command during
+    combat, the engine defers it only when this field is true."""
+
+    @model_validator(mode="after")
+    def _ends_only_at_home(self) -> PlaceParty:
+        if self.ends_expedition and self.location.kind != "town":
+            raise ValueError("only a placement in town can set ends_expedition")
+        return self
+
+
+class HoldUntilEncounterEnds(Command):
+    """Referee: defer a change of companions or a return to town until no encounter is open.
+
+    During an encounter or battle, wrap [`JoinParty`][osrlib.crawl.commands.JoinParty],
+    [`LeaveParty`][osrlib.crawl.commands.LeaveParty], or a [`PlaceParty`][osrlib.crawl.commands.PlaceParty]
+    with [`ends_expedition`][osrlib.crawl.commands.PlaceParty.ends_expedition] set. Sending one directly
+    gets `session.command.wrong_mode`. Write the command itself in a trigger or reward. The engine wraps
+    it for you. Holding a command takes no time and draws no dice.
+
+    [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands] preserves the order across
+    saves. If the party escapes straight into another encounter, the commands wait through that one too.
+    The command that closes the last encounter runs them in order before listeners see its events.
+    Each must pass its usual checks then. A refusal produces a referee-only
+    [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent]. If the party falls first, the engine
+    drops the whole list and records one note per command.
+
+    Modes:
+        `encounter`, `battle`, `tactical`
+
+    Rejections:
+        - `session.command.wrong_mode` - no encounter is open. Send the command itself.
+
+    Events:
+        A [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent], for the referee, with the held command's
+        type and the character reference, or `None` for a return to town.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import HoldUntilEncounterEnds, LeaveParty
+
+        held = HoldUntilEncounterEnds(command=LeaveParty(character_ref="marsh-guide"), source="trigger:the-bridge")
+        print(held.command_type, held.command.command_type)
+        # hold_until_encounter_ends leave_party
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+    )
+    command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
+    command_order: ClassVar[CommandOrder | None] = None
+
+    command_type: Literal["hold_until_encounter_ends"] = "hold_until_encounter_ends"
+    command: Annotated[JoinParty | LeaveParty | PlaceParty, Field(discriminator="command_type")]
+    """The command to run, including its original `source`. A
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] without `ends_expedition=True` fails validation."""
+
+    @field_validator("command")
+    @classmethod
+    def _placement_ends_expedition(cls, command: JoinParty | LeaveParty | PlaceParty) -> Command:
+        if isinstance(command, PlaceParty) and not command.ends_expedition:
+            raise ValueError("a held placement has to set ends_expedition")
+        return command
 
 
 class AdvanceTime(Command):
@@ -10806,50 +10863,33 @@ class CompleteObjective(Command):
 
 
 class CompleteQuest(Command):
-    """Referee: complete an active quest, and the adventure when the quest concludes it.
+    """Referee: mark an active quest complete, optionally granting its rewards.
 
-    The quest must be active, and that's the only check. The session doesn't check the
-    quest's objectives or its completion rule, because ruling a quest done is the
-    referee's call. The trigger and quest interpreter checks the rule before it issues this
-    command. The command accepts only the quest ids the adventure defines, as
-    [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest] describes, and the `ActivateQuest`
-    example shows a quest from start to finish.
+    Use this when the party earns a quest in a way its objectives don't cover. The command checks the
+    quest ID and status, but leaves the objectives and completion rule to the referee. See
+    [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest] for a complete example. If the quest has
+    completion text, the engine adds it to the journal and includes it in the completion event.
 
-    By default this command grants no rewards. When the
-    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] completes a quest, it issues the
-    quest's rewards afterwards as separate commands. When you rule a quest done yourself,
-    because the party earned it in a way no objective watches, set `grant_rewards=True` and
-    the session pays the quest's authored rewards as part of this command. It pays them in
-    the order the interpreter does, with the party selectors replaced by the living members
-    they select, each reward accepted or dropped on its own, and the interpreter's
-    [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for each reward it drops,
-    such as `quest the-idol: reward 0 (spawn_monsters) dropped (session.command.wrong_mode)`.
-    The rewards' events follow the completion's events in the result, and a bag of holding
-    that a reward fills is identified right after that reward. The rewards aren't separate
-    commands in the log, because this command in the log stands for them, and a replay of it
-    pays them again with the same draws.
+    For a concluding quest, [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] determines when
+    the party wins.
 
-    One thing differs from the interpreter's completion. The listeners, the interpreter
-    included, see the rewards' events only after the last reward is paid, so a trigger that
-    reacts to a reward fires after all the rewards. After the interpreter's completion, such
-    a trigger fires right after that reward, before the next one, and when it draws dice it
-    can draw different results.
+    - `"return"` (default) requires the party to be in town with no trip open. Otherwise play continues.
+    - `"completion"` ends an open fight as [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with
+      `outcome="departed"` would, then settles the trip and wins where the party stands.
 
-    A quest's rewards are paid only by the command that completes it, so they're never paid
-    twice. A quest that's already completed or failed, by the interpreter or by you, refuses this
-    command with `session.command.quest_state`, `grant_rewards` or not. To pay a reward for
-    a quest you completed without them, or for one that failed, send the reward's command yourself.
+    If the party has fallen, including during the turn that ends the fight, the quest stays complete.
+    Victory waits for a rescue and a return to town with no trip open. A quest can complete in `game_over`
+    or `victory`, but the party can win the adventure only once.
 
-    When the quest's author wrote a `completion` text in its narrative, the completion adds
-    that text to the journal, and the events include it. No
-    [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] follows.
+    The [`Interpreter`][osrlib.crawl.interpreter.Interpreter] checks the completion rule and sends rewards
+    separately. For a referee ruling, set `grant_rewards=True` to pay them within this command. Each reward
+    runs in order with selectors expanded. The engine processes deaths, identifies filled bags, and runs
+    commands released by the end of an encounter before trying the next reward.
 
-    Completing a quest whose spec sets `concludes_adventure` ends the adventure. The session
-    closes any open encounter and battle, and switches to `victory`. No other command enters
-    `victory`. When the session has already ended, in `game_over` or `victory`, the quest
-    still completes and its text still goes in the journal, but the mode doesn't change and
-    the session emits no `AdventureCompletedEvent`. This command is legal in every mode,
-    `game_over` and `victory` included.
+    The log records only this command. A replay pays the rewards again from it. Listeners see all the events
+    together after the last reward. With separate commands, triggers can fire between rewards and change
+    the order of dice rolls. If you omit rewards, you can issue them individually later. A second completion
+    always fails.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
@@ -10861,12 +10901,12 @@ class CompleteQuest(Command):
           failed. The rejection includes the quest id and its current state.
 
     Events:
-        [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] with the
-        quest id, the quest's name, and the completion text. An
-        [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent]
-        with the same text follows when the quest concludes the adventure and the
-        session hadn't already ended. With `grant_rewards=True`, the events of the
-        rewards follow, with a `NoteRecordedEvent` for each reward the session drops.
+        [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent] includes the quest ID, name, and any
+        completion text. There is no separate [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent].
+        Events for any encounter that ends and any trip that settles follow. A win produces
+        [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent]. With `grant_rewards=True`,
+        rewards run afterwards. Each refused reward produces a
+        [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for the referee.
     """
 
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
@@ -11264,6 +11304,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     LeaveBehind,
     RollRecruit,
     EnrolRecruit,
+    EndExpedition,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -11378,7 +11419,8 @@ The other referee commands are left out for these reasons:
   controller, a second, and no selector can name either. An adventure also can't know which character would
   employ a retainer.
 - [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] is what the interpreter sends for an
-  authored `JoinParty` or `LeaveParty` during a fight, so an author writes the `JoinParty` or `LeaveParty` itself.
+  authored `JoinParty`, `LeaveParty`, or `PlaceParty` with `ends_expedition` during a fight, so an author writes that
+  command itself.
 - [`SetReputation`][osrlib.crawl.commands.SetReputation] names one member, and no selector can name them.
   [`SetHiringIllWill`][osrlib.crawl.commands.SetHiringIllWill] records a referee's judgment of how the town
   regards the party at the moment, which an adventure written before play can't make.

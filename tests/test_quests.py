@@ -286,6 +286,11 @@ class TestQuestValidation:
         # reveal) and its reward resolve against the delve.
         self.accept(with_quests(build_quest()))
 
+    def test_a_win_on_completion_needs_a_quest_that_concludes_the_adventure(self):
+        message = self.validate(with_quests(quest_with(wins_on="completion")))
+        assert "quest 'errand' has wins_on 'completion' and doesn't conclude the adventure" in message
+        self.accept(with_quests(quest_with(wins_on="completion", concludes_adventure=True)))
+
     def test_duplicate_quest_ids_are_caught(self):
         message = self.validate(with_quests(quest_with(id="twice"), quest_with(id="twice")))
         assert "quest 'twice': id is not unique" in message
@@ -725,7 +730,7 @@ class TestEvents:
 
 class TestVictory:
     def test_the_concluding_completion_ends_the_adventure(self):
-        session = active_session(build_quest(concludes_adventure=True))
+        session = active_session(build_quest(concludes_adventure=True, wins_on="completion"))
         run(
             session,
             EnterDungeon(dungeon_id="delve"),
@@ -736,7 +741,8 @@ class TestVictory:
         assert result.accepted
         assert session.mode is SessionMode.VICTORY
         assert session.encounter is None and session.battle is None
-        assert [event.code for event in result.events] == ["session.quest.completed", "session.adventure.completed"]
+        codes = [event.code for event in result.events]
+        assert (codes[0], codes[-1]) == ("session.quest.completed", "session.adventure.completed")
 
     def test_a_quest_that_does_not_conclude_the_adventure_transitions_nothing(self):
         session = active_session()

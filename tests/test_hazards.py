@@ -1602,6 +1602,7 @@ class TestAMovingHazardInFrontOfCalmCreatures:
             (EncounterStartedPattern(), (HERE,), False),
             (TownEnteredPattern(), (HERE,), True),
             (EncounterStartedPattern(), (END,), True),
+            (EncounterStartedPattern(), (TOWN.model_copy(update={"ends_expedition": True}), END), False),
             (TownEnteredPattern(), (SPAWN, HERE), True),
             (FlagSetPattern(key="x"), (SPAWN, END), True),
             (FlagSetPattern(key="x"), (), True),

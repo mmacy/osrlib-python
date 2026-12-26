@@ -731,6 +731,7 @@ class TestQuestRewards:
             SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30),
             AwardXP(character_id=PARTY_SELECTOR, amount=50),
             concludes_adventure=True,
+            wins_on="completion",
         )
         session = played(with_quests(quest))
         session.execute(EnterDungeon(dungeon_id="delve"))

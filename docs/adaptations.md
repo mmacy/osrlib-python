@@ -448,9 +448,20 @@ When a command's events kill or petrify a member and nobody in the party is left
 - A statue isn't dead, so it still counts among `Party.living_members()` and keeps its rank.
 - The party has also lost when the last member who stands leaves by a play command or by their own choice. That happens when every player character is dead or turned to stone and the last retainer quits at a [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers]. `DismissRetainer`, `LeaveBehind`, and `LeaveParty` refuse to take out the last member standing, and a deserter stays while no player character stands.
 - The check runs only for a command whose events killed or petrified a member, or took one out of the party other than by a referee's `RemoveMember`, not whenever the party has nobody standing. So a stone party carried to town with `PlaceParty` stays in `town`.
-- The temple's services are clerical, and *stone to flesh* is a magic-user's spell. So the way back is a magic-user who joins with `AddMember` and casts it.
+- The temple's services are clerical. A magic-user who joins with `AddMember` can cast *stone to flesh* on a statue.
 
 Locked by `test_petrified_party.py`, and by `test_party_lifecycle.py::TestTheLastMemberStandingLeaves`.
+
+### A newcomer can rescue a fallen party but can't replace it
+
+When the last member standing falls, osrlib records the IDs of everyone in the party in [`PartyState.fallen`][osrlib.crawl.states.PartyState.fallen]. This is osrlib's ruling for a total party kill. Play can continue with that party only if someone on the list stands again. If the rescue fails, the players start a new game with new 1st-level characters.
+
+- A referee or trigger can bring the party to town with [`PlaceParty`][osrlib.crawl.commands.PlaceParty] for *raise dead* or *stone to flesh*. Even `ends_expedition=True` leaves the trip open while the party is fallen.
+- A newcomer can join and help. Adding a member, removing the dead, or saving and reloading doesn't change who fell. If a rescuer dies and rises again, the party still needs to restore one of the recorded members.
+- Until then the party can't win, set out, finish its trip, or return to a dungeon. In town, `EnterDungeon`, `EndExpedition`, and dungeon placements get `party.fallen`. A quest can still complete. Even a quest that would win on completion now waits for a [return to safety](#when-the-party-returns-to-safety).
+- Restoring a recorded member clears `fallen`. A referee who restores a member in `game_over` still has to place the party to resume play. In town the party can settle the trip, or the referee can put it back in the dungeon on the same trip.
+
+Locked by `test_expeditions.py::TestAFallenParty`, `test_add_member.py`, and `test_remove_member.py`.
 
 ### A battle ends in defeat when nobody in the party can act
 
@@ -474,7 +485,7 @@ The SRD doesn't say what a party does with a companion turned to stone. osrlib r
 - Nothing on the walk, at a trap, or in a haul harms, tests, or loads the statue, as nothing does a dead member's body. A cell's burning oil and *web* pass it by, and so does a room, door, or treasure trap that hits the whole party, so its saves don't count toward whether a chute takes the party.
 - A room trap that the party's step springs hits the first member in marching order who stands, so a statue at the head of the order doesn't take it. A door trap with no named opener does the same.
 - `TakeTreasure` gives the statue no share, as it gives a dead member none, and a party whose living members are all petrified is refused with `session.command.no_living_members`.
-- A party whose living members are all petrified has nobody to walk, so the four commands refuse it with `exploration.move.cannot_move` and the `character` param naming the first statue in marching order. The `reason` param `no_living_member` doesn't fit, because a statue isn't dead and counts among `Party.living_members()`.
+- `EnterDungeon` checks `party.fallen` before movement. If the command reaches the movement check, a party whose living members are all petrified has nobody to walk. All four commands then refuse it with `exploration.move.cannot_move` and the `character` param naming the first statue in marching order. The `reason` param `no_living_member` doesn't fit, because a statue isn't dead and counts among `Party.living_members()`.
 - The statue doesn't run either, so the party's run, its chase, and its battle formation move read only the members who stand, as the walk does. In a chase and in a formation move, *haste* doubles the party's rate when every member who stands is hasted, whether or not the statue is, and the formation moves at the encounter rate of its slowest member who stands. `Evade` and the chase's running rate count a *web* only on a member who stands, so a statue caught in a *web* doesn't stop the party, and `Evade` refuses a party as overloaded only for a member who stands, so a statue's load doesn't. A party whose living members are all petrified still can't run: `Evade` refuses it with `encounter.evade.nobody_able_to_act`, and its running rate in a chase that's already running is 0.
 - A statue's coins and rations stay with the statue: `Evade(drop="treasure")` and `Evade(drop="food")` still scatter them and still count them when they decide whether the party has anything to drop.
 
@@ -1482,7 +1493,7 @@ The SRD gives no rule for what a keyed room holds when a party comes back to it.
 - A party that evades the monsters, or escapes a chase after a failed evasion or a battle retreat, goes back to the cell it stepped into the area from. The SRD's Encounters page says that when the other side lets the party flee, "the evasion automatically succeeds; the encounter is avoided", and osrlib reads an avoided encounter as one the party has left. The move emits a `PartyMovedEvent`, takes no time, and runs no arrival checks: no trap roll, no treasure roll, and no encounter. A party that came into the area by a stair, a passage, or a slide, or whose encounter was saved by osrlib 2.16.0 or earlier, has no such cell and stays where it is. A party that fled through a door with `Evade.through` goes to the cell beyond that door instead, as [Evasion and pursuit](#evasion-and-pursuit) describes. A party the pursuers catch is in a battle on the same cell. A parley, a referee's `EndEncounter`, and a trigger that sends one leave the party where it is.
 - Once the party has met the area's monsters, and while any of them stand there, they guard every treasure cache in the area: one the author wrote, the treasure rolled for `AreaSpec.treasure`, and the lair hoard. The SRD's Designing a Dungeon page says "**Treasure:** If a monster is in the room, roll the treasure type indicated in its description. Otherwise, the treasure depends on the dungeon level", so unguarded treasure is treasure in a room with no monsters, and treasure in a room whose monsters are home is theirs. "Met" is a fact the session holds: the area's record in `DungeonState.keyed_groups` has a monster standing. The session refuses `TakeTreasure`, `InspectTreasure`, and `RemoveTreasureTrap` on a guarded cache with `exploration.feature.guarded`, and the player view lists the cache in `features_here` with `MapFeatureView.guarded` true and that code in its rejection maps, so a client can say the monsters are in the way. The party has seen the monsters, so this tells the players nothing hidden. The refusal holds whatever the monsters' stance, friendly included, and it holds while a calm group stands there with no encounter open, because the treasure is theirs. An author whose creatures give the party their treasure writes a `ResolveArea`, or an `EndEncounter` with `resolve_area=True`, as a trigger's consequence. An author frees a cache that isn't theirs, such as one the creatures never found, with `FeatureSpec.guarded=False`. Rolled area treasure has no such field, because the SRD's line makes it the monsters'. The lair hoard doesn't exist until the monsters are first met, and it stays out of the view until the area is resolved. The SRD is silent on taking treasure in front of the monsters that own it, so this is osrlib's reading. A referee who rules that the monsters gave their treasure up resolves the area.
 - A room whose monsters the party hasn't met guards nothing, so its caches look and answer as an empty room's would, and no view field or refusal tells the players the room holds monsters. Two kinds of room guard nothing. One is a room whose monsters the party has never met, which a referee's `PlaceParty` can put the party in without opening its encounter, because a placement runs no arrival checks. A party placed on a chest there can take it before its next step inside opens the encounter, and a referee who wants the chest guarded places the party outside the room. The other is a room whose entry check found the monsters away under `requires`, which holds for the party's stay, because nobody is home.
-- A party wiped out in the area ends the encounter with no rewards: no experience for the monsters it slew, no loot dropped, and no time passed, because nobody is left to earn or take them. The monsters' effects end, so a troll stops regenerating, and the area keeps its survivors with their treasure and the round, as any other ending does, so a referee who resumes play with `PlaceParty` and `AddMember` finds the same monsters there.
+- A party wiped out in the area ends the encounter with no rewards: no experience for the monsters it slew, no loot dropped, and no time passed, because nobody is left to earn or take them. The monsters' effects end, so a troll stops regenerating, and the area keeps its survivors with their treasure and the round, as any other ending does, so a [rescued party](#a-newcomer-can-rescue-a-fallen-party-but-cant-replace-it) finds the same monsters there.
 - A save from osrlib 2.16.0 or earlier has no record. The next time its party enters an unresolved area, the session spawns a new group and records it, and its party's first step inside an unresolved area it already stands in opens the encounter once.
 
 Locked by `test_keyed_areas.py`, `test_end_encounter.py::TestResolvingTheArea`, and, for the stance an area remembers and the approach, `test_calm_encounters.py`.
@@ -2334,19 +2345,28 @@ Locked by `test_dungeon_design_data.py` and `test_stock_level.py`.
 
 At the end of a battle, slain groups drop their carried treasure and group bundles into a pile on the party's cell. A routed group, one that fled, keeps everything and leaves with it. Defeated NPC adventurers drop their equipment and their share of the group's U + V treasure bundle the same way: one bundle of treasure types U and V for the whole group. Locked by `test_encounter.py` and the milestone golden.
 
-### The end-of-adventure award is the departure-snapshot valuation delta
+### When the party returns to safety
 
-When the party returns to town, it gets XP for the treasure it brought back: the change in its valuation since it entered the dungeon.
+The OSE SRD's Awarding XP page says “XP is awarded to all characters who survive an adventure and return to safety. Awarded XP is calculated from treasure recovered and monsters defeated.”
 
-- `EnterDungeon` records a snapshot of the party's valuation: coins plus carried valuables at their exact value, with magic and mundane gear at zero.
-- `TravelToTown` awards the difference, rounded down once from copper and never below zero, plus the XP in the record of defeated monsters.
-- The total divides evenly among the living members, rounded down, and the remainder is dropped. Each share goes through `apply_xp`, so class modifiers and the limit of one level at a time apply to each member.
-- Dead members' carried treasure counts toward the difference, but they get no share. A party with no survivors gets no award.
-- A member who joins during the delve raises the snapshot by what they carry, so nothing they bring counts as found. A member who leaves takes off the snapshot no more than they brought, as [What a departing member takes earns no experience](#what-a-departing-member-takes-earns-no-experience) describes.
-- The award clears the record of defeated monsters, the snapshot, and what each member brought.
-- Selling in town after the award changes nothing.
+For this award, osrlib treats each expedition as an adventure. A party can earn XP on several trips while pursuing one quest. [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] opens a trip, as does a [`PlaceParty`][osrlib.crawl.commands.PlaceParty] into a dungeon if there's no trip open. These are osrlib's rulings on what counts as a return to safety.
 
-For maintainers: there's no separate record of recovered treasure. Schema version 2 removed it, and the migration drops the field from version-1 saves. Locked by `test_award.py` and `test_persistence.py`.
+- A walk home with [`TravelToTown`][osrlib.crawl.commands.TravelToTown] settles the trip when the party reaches town alive.
+- A placement in town can be temporary, for example for a rescue. Set `ends_expedition=True` on the placement to settle on arrival, or send [`EndExpedition`][osrlib.crawl.commands.EndExpedition] in town when the players decide the trip is over. Until then the referee can put the party back in the dungeon on the same trip. `EnterDungeon` refuses to start another trip over the open one ([#1009](https://github.com/mmacy/osrlib-python/issues/1009)).
+- A concluding quest normally wins the adventure once the party is in town with the trip settled. By choosing [`wins_on="completion"`][osrlib.crawl.quests.QuestSpec.wins_on], the author declares the place where the quest ends safe. The party settles its trip there before winning ([#1004](https://github.com/mmacy/osrlib-python/issues/1004)). An open encounter ends as with `EndEncounter(outcome="departed")`. Defeated monsters count, the usual turn passes, and treasure still on the floor earns nothing.
+- If [the party falls](#a-newcomer-can-rescue-a-fallen-party-but-cant-replace-it) on the way home or during that last turn, the trip stays open. The quest stays complete, but the party hasn't won.
+
+### Who earns XP for a trip
+
+Under the default [`on_return` timing](#xp_award_timing-default-on_return), the engine calculates the award when the party settles its trip.
+
+1. At departure the engine records the value of all the party's coins, gems, and jewellery in copper pieces. Magic items and mundane gear count for zero. A member who joins raises this starting value by what they bring. [A member who leaves](#what-a-departing-member-takes-earns-no-experience) lowers it by at most what they brought.
+2. Subtract that adjusted starting value from what the party now carries and add back retainer wages paid during the trip. Each whole gp of gain earns 1 XP. A loss earns zero. For example, a party that finds 80 gp and spends 20 gp at the outfitter before `EndExpedition` earns 60 treasure XP. Spending after settlement doesn't change the award.
+3. Add XP for defeated monsters. Divide the total evenly among living members still in the party who took part in the trip, rounding down. The dead contribute what they carry but take no share. A member raised before settlement counts as a survivor. Each share goes through the retainer or companion adjustment where applicable, then `apply_xp` for class modifiers and the limit of one level per award.
+
+[`Expedition.members`][osrlib.crawl.states.Expedition.members] lists everyone who set out, joined in the dungeon, or went back in with the party. Someone recruited during a stop in town doesn't reduce anyone's share or receive XP for the trip unless they go back in. Settlement clears the trip record, including the defeated monsters, starting treasure, and wages.
+
+Locked by `test_expeditions.py`, `test_award.py`, and `test_persistence.py`.
 
 ### A retainer and a companion are party members with a record
 
@@ -2573,7 +2593,7 @@ Locked by `test_party_lifecycle.py::TestALoneDeserter`, `TestWhoSendsTheOrders`,
 
 ### What a departing member takes earns no experience
 
-[The award for an adventure](#the-end-of-adventure-award-is-the-departure-snapshot-valuation-delta) is the change in the party's valuation since it entered the dungeon. The SRD's Awarding XP page counts "Treasure that PCs bring back from an adventure", and doesn't say what happens to treasure a member takes away when they leave the party. osrlib's rulings:
+[The treasure award](#who-earns-xp-for-a-trip) depends on the gain since the party set out. The SRD's Awarding XP page counts "Treasure that PCs bring back from an adventure", and doesn't say what happens to treasure a member takes away when they leave the party. osrlib's rulings:
 
 - The session records what each member brought on the delve in [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], valued as the award values treasure: every member's coins and valuables when the party enters the dungeon, and for a member who joins during the delve, by `AddMember`, `JoinParty`, or any other way, what they carry as they join, which raises the snapshot by the same amount. A retainer's [`treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp] contains a copy of their entry for the referee.
 - A member's baseline doesn't grow with what they find, and it doesn't change when they become a retainer or a player character during the delve, so nothing a member found before they became a retainer counts as brought.
@@ -2604,15 +2624,14 @@ The Retainers page says retainers "will usually want a guaranteed fee (per day o
 
 Locked by `test_retainer_pay.py::TestWages`, `TestWagesAndTheAward`, and `TestOutOfService::test_a_statue_earns_no_wage`.
 
-### A retainer's share of treasure falls due on the return to town
+### A retainer's share of treasure falls due when the trip ends
 
-The Retainers page says "Fractional shares of treasure are calculated by dividing the treasure by the total number of shares", with the example of five PCs and a half-share retainer who split 2,750 gp into 500 gp each and 250 gp for the retainer. [`TravelToTown`][osrlib.crawl.commands.TravelToTown] applies it after the experience award:
+The SRD's Retainers page says “Fractional shares of treasure are calculated by dividing the treasure by the total number of shares”. Five PCs and a half-share retainer split 2,750 gp into 500 gp per PC and 250 gp for the retainer.
 
-- The treasure is the treasure gain that the return award counts: what the party's coins and valuables are worth now, less what they were worth when it entered the dungeon, plus the wages paid during the adventure, in copper pieces. The session works the gain out once, before the award, so the share is the same under both [`xp_award_timing`](#xp_award_timing-default-on_return) values. A gain of 0 or less owes no share.
-- Each living player character holds 100 shares and each retainer in service their [`treasure_share_pct`][osrlib.crawl.party.RetainerRecord.treasure_share_pct]. A companion holds none, because a companion isn't paid, and the dead and a retainer out of service hold none.
-- A retainer's share is `gain * treasure_share_pct // total shares`, rounded down to the copper piece. It's added to `owed_cp` and stored as the record's `adventure_share_cp`, and a [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent] states the gain, the total shares, and the share. The player characters' shares stay with the party, and the session doesn't divide them.
-- Every retainer in service comes back unsettled, with a share or without, so the settlement and its loyalty check follow every adventure. A retainer turned to stone is out of service, as for wages: they hold no share, the others' shares are worked out without them, and they don't come back unsettled.
-- A [`PlaceParty`][osrlib.crawl.commands.PlaceParty] into town isn't a return, so it owes no share.
+- When [the trip ends](#when-the-party-returns-to-safety), the engine uses the same treasure gain as for [the return award](#who-earns-xp-for-a-trip), in copper pieces before rounding. This applies under either XP timing, including when the party wins in a dungeon.
+- Only members who went on the trip count. Each living player character has 100 shares and each retainer in service has their [`treasure_share_pct`][osrlib.crawl.party.RetainerRecord.treasure_share_pct]. Companions, the dead, and retainers who are petrified or deserting have none.
+- After any XP award, the engine adds each retainer's `gain_cp * treasure_share_pct // total_shares` to `owed_cp` and records it in `adventure_share_cp`. A positive share produces a [`TreasureShareDueEvent`][osrlib.crawl.events.TreasureShareDueEvent]. The party decides how to divide the rest.
+- Each retainer in service who took part becomes unsettled even if the gain was zero. [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] pays what the party can afford and checks loyalty in town. An ordinary town placement leaves the trip open, so the shares aren't due yet.
 
 Locked by `test_retainer_pay.py::TestShares`, whose `test_the_srd_s_worked_example_five_player_characters_and_a_half_share_split_2750_gp` locks the SRD's example.
 
@@ -2665,7 +2684,7 @@ The SRD's Party Organisation page expects characters to join a game that has sta
 - The new member is a 1st-level player character with no experience, whatever the level of the others, at the back of the marching order. The session rolls their hit points and their 3d6 × 10 gold pieces. They buy their gear in town, or get it from other members where the town has no outfitter.
 - A magic-user or an elf arrives with their starting spell memorized, in its normal form, as a [generated character](#generated-parties-spells-already-memorized) does, so they can cast it on the first day. The SRD has a caster memorize spells after a night's sleep, and the recruit has spent at least a day in town.
 - An adventure's [`PartySpec.max_size`][osrlib.crawl.adventure.PartySpec.max_size] is the most player characters that enrolment can bring the party to. The session refuses both commands while the party has that many living ones. A character turned to stone counts as living, because a spell can bring them back. Retainers and companions don't count, and an adventure that gives no number sets no limit. The number limits no other command.
-- A party with no player character standing can enrol one in town, while a retainer or a companion stands. A party with nobody standing has lost the game, so it can enrol somebody only after a referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] brings it back into play in town.
+- A party with no player character standing can enrol one in town, while a retainer or a companion stands. A [fallen party](#a-newcomer-can-rescue-a-fallen-party-but-cant-replace-it) brought to town can enrol someone to help with a rescue. The recruit can't take over.
 - The [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent] has the new member's id. A [`MemberJoinedPattern`][osrlib.crawl.triggers.MemberJoinedPattern] hears the enrolment, as it hears a hire, so a trigger meant for one person names them in `character_ref`, and one meant for a kind of member gives the `kind`.
 - A refused command takes no time and draws nothing.
 
@@ -2695,7 +2714,7 @@ The SRD has rules for a retainer the party hires and none for anyone else who tr
 - The session rolls whatever the author doesn't state on the `"npc_party"` stream, in the order `generate_npc_adventurer` draws: a d6 for the alignment, 3d6 for each of the six ability scores, the hit dice, and a spell caster's spells. Stated scores and a stated alignment take the place of their draws. The session always rolls the hit dice and then replaces the total with stated hit points, so stating them changes no other draw.
 - A character with no gear stated has the basic kit of their class. Stated gear is one lot of each mundane item id in the list, and one item for each magic item id (see [Companions: magic items and authored consequences](#companions-magic-items-and-authored-consequences)). Going through the list in order, the character wears the first suit of armour and the first shield their class allows, and holds each weapon their class allows while their hands have room: a two-handed weapon takes both hands, any other weapon one, and a shield one. So a shield listed after a two-handed weapon goes in the pack, and a two-handed weapon listed after a shield does too. Everything else is in the pack. An empty list is a character who carries nothing.
 - A character joins once in a game. The session records the member id each character joined as, and refuses a second `JoinParty` for the same character with `party.join.already_joined`: while they're in the party, after they've left, after they've died, and after a referee has removed them. An adventure that wants the same person back writes a second character.
-- A character joins in town or while the party explores. An encounter's monsters aren't members, so an adventure that frees a prisoner written as a monster ends the encounter and then has the character join, as two consequences of one trigger. A `JoinParty` an adventure issues while an encounter is open waits for the encounter to close, as [Companions: joining or leaving during an encounter](#companions-joining-or-leaving-during-an-encounter) describes.
+- A character joins in town or while the party explores. An encounter's monsters aren't members, so an adventure that frees a prisoner written as a monster ends the encounter and then has the character join, as two consequences of one trigger. A `JoinParty` an adventure issues while an encounter is open waits for the encounter to close, as [Commands that wait for combat to end](#commands-that-wait-for-combat-to-end) describes.
 - A save's `joined_characters` can name only a current member or an id the session has already given out. `load_game` refuses a save that names any other id.
 - The new member's id is the next one the session issues, as for [`AddMember`][osrlib.crawl.commands.AddMember], and they join at the back of the marching order.
 - A refused `JoinParty` creates no stream, takes no draw, and changes nothing.
@@ -2721,24 +2740,23 @@ Locked by `test_companion_magic_items.py` and `test_companion_secrets_and_remova
 - A deserter (`deserted`) takes everything except an item the adventure depends on, which passes to another member who stands, as [A deserter leaves when no encounter is open](#a-deserter-leaves-when-no-encounter-is-open) describes. The event's `given_to` stays `None`. The same goes for a member the players leave behind (`left_behind`) or retire (`retired`) with `LeaveBehind`.
 - A referee's `RemoveMember` (`removed`) hands everything to the member its `give_to` names, or takes it all out of the game without one, as it always has.
 - Of what leaves the game with the member, only the part they brought on the delve comes off the treasure snapshot, as [What a departing member takes earns no experience](#what-a-departing-member-takes-earns-no-experience) describes, so treasure found in the dungeon that leaves with them earns nothing.
-- A companion leaves in town or while the party explores. A referee's `LeaveParty` during an encounter or a battle is refused with `session.command.wrong_mode`, so nobody leaves the field in the middle of a fight. One an adventure issues then waits for the encounter to close, as [Companions: joining or leaving during an encounter](#companions-joining-or-leaving-during-an-encounter) describes.
+- A companion leaves in town or while the party explores. A referee's `LeaveParty` during an encounter or a battle is refused with `session.command.wrong_mode`, so nobody leaves the field in the middle of a fight. One an adventure issues then waits for the encounter to close, as [Commands that wait for combat to end](#commands-that-wait-for-combat-to-end) describes.
 - The command is for a character who is still a companion. The session refuses it with `party.leave.not_in_party` for a character who never joined or has already gone, and with `party.leave.not_companion` for one a referee has since made a retainer or a player character.
 - The last member who can go on doesn't leave. The session refuses with `party.remove.last_standing`, as it does for `RemoveMember`.
 - A dead companion can leave. The body goes, and the same goods stay with the party.
 
 Locked by `test_companions.py::TestLeaveParty` and `test_desertion.py::TestWhatTheAdventureDependsOn`.
 
-### Companions: joining or leaving during an encounter
+### Commands that wait for combat to end
 
-A [`JoinParty`][osrlib.crawl.commands.JoinParty] or [`LeaveParty`][osrlib.crawl.commands.LeaveParty] that a trigger or a quest issues while an encounter or a battle is open doesn't run then, because the fight is set up for the party it started with. The session doesn't drop it either, because the author wrote it. osrlib's rulings:
+An encounter uses the party and location it started with. A trigger or quest can still call for someone to join or leave, or for the party to return home, during the fight.
 
-- The interpreter sends the command wrapped in a [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]. The session keeps it in [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands] and reports a referee-visible [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent]. The players learn nothing until the command runs.
-- The held commands run, in the order they were held, inside the command that closes the encounter: the encounter's own events come first, then each held command's, before the interpreter evaluates any trigger the close sets off. So a trigger on the encounter's end already sees the companion gone or arrived. A held command the session refuses then, such as a second `JoinParty` for a character who has joined, is dropped with a referee note, as a consequence the interpreter drops is.
-- When the party is wiped before the encounter ends, the session drops each held command with a note that says so.
-- A save includes the list while it isn't empty, and `load_game` refuses a save that lists held commands in a mode with no encounter open. A replay runs each held command again, because the log records the `HoldUntilEncounterEnds` the interpreter sent.
-- A referee who sends `JoinParty` or `LeaveParty` directly during an encounter is still refused with `session.command.wrong_mode`. A referee who wants the command to wait sends a `HoldUntilEncounterEnds` themselves.
+- The engine holds an authored [`JoinParty`][osrlib.crawl.commands.JoinParty], [`LeaveParty`][osrlib.crawl.commands.LeaveParty], or [`PlaceParty`][osrlib.crawl.commands.PlaceParty] with `ends_expedition=True`. An ordinary placement during combat still fails and the referee gets a note. A referee sending a command directly must wrap it in [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds] to defer it.
+- The referee sees [`CommandHeldEvent`][osrlib.crawl.events.CommandHeldEvent] and [`GameSession.held_commands`][osrlib.crawl.session.GameSession.held_commands]. A save preserves the list, and `load_game` refuses a nonempty list outside an encounter. Players see results only when the commands run.
+- Held commands wait until no encounter is open. Escaping one group straight into another fight postpones them again. The command that ends the last encounter runs them in order before listeners see the events. If a quest reward ends the encounter, the held commands run before the next reward.
+- The engine checks each held command when it runs and drops refusals with a referee note. If the party falls first, the engine drops the whole list with a note for each command.
 
-Locked by `test_held_companion_commands.py`.
+Locked by `test_expeditions.py` and `test_held_companion_commands.py`.
 
 ### Companions: the patterns that match a member
 
@@ -3766,15 +3784,15 @@ Items that survive go to the drop pile, a [`DropPile`][osrlib.crawl.dungeon.Drop
 
 ### `xp_award_timing` (default `on_return`)
 
-`on_return` is RAW: monsters and treasure pay out when the adventure ends, as the change in the party's valuation since it left town, divided among the survivors.
+The default, `on_return`, pays survivors for defeated monsters and recovered treasure when [the trip ends](#when-the-party-returns-to-safety). The author can make the concluding quest's location safe.
 
 `immediate` is the convention of computer role-playing games, offered as an adaptation:
 
-- Monster XP is paid when the encounter ends, and treasure XP when the party gets the treasure, by taking it or as a quest grant.
+- The party earns monster XP when the encounter ends and treasure XP when it picks up treasure.
 - Each award divides among the members living at that moment.
-- Dropping treasure never refunds its XP, so the return to town then awards nothing.
+- Dropping treasure doesn't take back XP. Settling the trip adds no more XP.
 
-Neither timing pays twice. Locked by `test_award.py::TestImmediateTiming`.
+Both timings leave retainer shares due at settlement. Locked by `test_award.py::TestImmediateTiming`.
 
 ### `retainer_xp_pct` (default 50)
 

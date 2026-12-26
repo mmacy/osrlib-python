@@ -4,7 +4,7 @@ The OSE SRD's Retainers page has a character pay a retainer "a fee of 1gp per da
 has the retainer check loyalty "After an adventure". This module holds what the session does about both:
 
 - `_pay_wages`, which the session calls at each day boundary, where it uses up food and water.
-- `_shares_come_due`, which `TravelToTown` calls after the experience award.
+- `_shares_come_due`, which runs after the experience award when a trip is settled.
 - The handlers of `SettleRetainers`, `DismissRetainer`, and `PromoteRetainer`, and the checks they share with the
   player view.
 
@@ -17,6 +17,8 @@ purse.
 The player view imports the checks, and the session module imports the view, so this module imports nothing from
 the session module at its top: what needs the session's helpers imports them when it runs.
 """
+
+from collections.abc import Collection
 
 from osrlib.core.character import Character
 from osrlib.core.effects import Condition, has_condition
@@ -109,7 +111,7 @@ def _pay(session, employer_id: str, amount_cp: int) -> list[tuple[Character, int
     change as the fewest coins, as a referee's `RemoveCoins` with `value_cp` does. A purse that pays nothing isn't
     listed. What the purses can't cover is left unpaid, and the caller works it out from the payments.
 
-    The coin leaves the party. While the party is away from town, the payment is added to the session's
+    The coin leaves the party. While a trip is open, add the payment to
     `adventure_wages_cp`, which the return award and the shares add back to the treasure gain, so a payment isn't
     treasure lost. Each purse that pays lowers its member's treasure baseline by its payment too, through
     `_peril._lower_treasure_baseline`, because the coin they brought has left with the payment, and a member who
@@ -183,7 +185,7 @@ def _pay_wages(session) -> list[Event]:
 
 
 def _treasure_gain_cp(session) -> int:
-    """What the party's treasure gained since it left town, in copper pieces, and 0 for a loss or no delve.
+    """What the party's treasure gained since it left town, in copper pieces, and 0 for a loss or with no trip open.
 
     It's the gain the return award counts, before the award rounds it down to gold pieces: what the party's coins
     and valuables are worth now, less the snapshot, plus the wages paid during the adventure. The caller asks before
@@ -195,22 +197,17 @@ def _treasure_gain_cp(session) -> int:
     return max(0, session.party_valuation_cp() - baseline + session.adventure_wages_cp)
 
 
-def _shares_come_due(session, gain_cp: int) -> list[Event]:
-    """Mark every retainer in service unsettled, and add each one's share of `gain_cp` to what they're owed.
+def _shares_come_due(session, gain_cp: int, along: Collection[str]) -> list[Event]:
+    """Mark participating retainers unsettled and add their shares to what the party owes.
 
-    `TravelToTown` calls this once per return, after the experience award, with the gain `_treasure_gain_cp` read
-    before the award, so the share is the same under both award timings. The treasure divides into shares: 100 for
-    each living player character and each retainer in service's `treasure_share_pct`. A companion holds no share, and
-    a retainer out of service, turned to stone or deserting, earns none, as they earn no wage, so they hold none,
-    count for none, and aren't marked. A retainer's
-    share is `gain_cp * treasure_share_pct // total_shares`, rounded down to the copper piece. A share of nothing
-    still marks the retainer unsettled, because the loyalty check after the adventure comes whatever it brought
-    home. A party with no retainers gets no event and no change.
+    Only living party members listed in `along` count. Each player character contributes 100 shares
+    and each retainer in service contributes `treasure_share_pct`. Companions have no share.
+    Round down to copper pieces. A zero share still requires a loyalty check but produces no event.
     """
     party: Party = session.party
     if not party.retainers:
         return []
-    living = [member for member in party.members if not _dead(member)]
+    living = [member for member in party.members if _id(member) in along and not _dead(member)]
     holders: list[tuple[Character, RetainerRecord]] = []
     total = 0
     for member in living:
@@ -643,24 +640,6 @@ def _promote_rejections_by_member(session) -> dict[str, tuple[Rejection, ...]]:
     if session.mode not in PromoteRetainer.allowed_modes:
         return {}
     return {_id(member): tuple(_promote_rejections(session, _id(member))) for member in session.party.members}
-
-
-def _town_enter_dungeon_rejections(session) -> tuple[Rejection, ...]:
-    """The view's `town_enter_dungeon_rejections`: what any `EnterDungeon` would get now, whatever dungeon it names.
-
-    These are the checks the handler makes before it looks up the dungeon: the party's ability to move, then an
-    unsettled retainer.
-    """
-    from osrlib.crawl._arrival import _cannot_move_rejection
-    from osrlib.crawl.commands import EnterDungeon
-
-    if session.mode not in EnterDungeon.allowed_modes:
-        return ()
-    stuck = _cannot_move_rejection(session)
-    if stuck is not None:
-        return (stuck,)
-    refusal = _unsettled_refusal(session)
-    return () if refusal is None else (refusal,)
 
 
 _HANDLERS = {

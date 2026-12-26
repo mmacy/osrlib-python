@@ -639,14 +639,14 @@ class TestTheNewMemberPlays:
         holds = tuple(BattleDeclaration(character_id=member_id, action="hold") for member_id in declarers)
         assert session.execute(ResolveBattleRound(declarations=holds)).accepted
 
-    def test_a_wiped_party_is_replaced_in_town_and_plays_on(self):
+    def test_a_newcomer_to_a_wiped_party_cant_play_on_in_its_place(self):
         session = session_in("game_over")
         assert session.execute(PlaceParty(location={"kind": "town"})).accepted
         assert session.mode is SessionMode.TOWN
         add(session, recruit("Ylva"))
         assert [member.id for member in session.party.living_members()] == [NEW]
-        enter(session)
-        assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+        result = session.execute(EnterDungeon(dungeon_id="delve"))
+        assert [rejection.code for rejection in result.rejections] == ["party.fallen"]
 
 
 # ---------------------------------------------------------------------- the fuzz contract

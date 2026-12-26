@@ -141,6 +141,7 @@ from osrlib.crawl import (
     _companions,
     _control,
     _doors,
+    _expeditions,
     _hidden,
     _lasting_modifiers,
     _party_location,
@@ -239,7 +240,6 @@ from osrlib.crawl.dungeon import (
 )
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
-    AdventureCompletedEvent,
     AreaResolvedEvent,
     BattleEndedEvent,
     CarryingTreasureSetEvent,
@@ -661,9 +661,7 @@ class GameSession:
     The return award counts the gain since departure plus
     [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp].
 
-    This reads as `None` between trips and on a trip that counts only defeated monsters. Check
-    [`PartyState.expedition`][osrlib.crawl.states.PartyState.expedition] to tell the two apart.
-    Assignment raises `ValueError` when no trip is open.
+    This reads as `None` when no trip is open, and then assignment raises `ValueError`.
 
     A member who joins during the trip raises the snapshot by what they carry, and a member who leaves lowers it by the
     smaller of what they carry then and their entry in
@@ -965,14 +963,11 @@ class GameSession:
         # The `turns` and `since_flag` pairs the adventure's time-elapsed patterns name, each once, in the order they
         # first appear, with whether one of them repeats: the counts whose marks `advance_rounds` reports. A save
         # doesn't include them, because the adventure does.
-        self.held_commands: list[JoinParty | LeaveParty] = []
-        """The `JoinParty` and `LeaveParty` commands that wait for the open encounter to close, in the order the
-        session took them, each with the `source` it runs with. A trigger or a quest's reward that brings a companion
-        in or takes one away during a fight puts its command here through
-        [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds], and the command that closes the
-        encounter runs them and empties the list. A save writes the list while it isn't empty. It's for the referee,
-        who reads it in [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands]. Empty while no
-        encounter is open."""
+        self.held_commands: list[JoinParty | LeaveParty | PlaceParty] = []
+        """Commands queued by [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds].
+        Companion changes and returns to town wait in order until no encounter is open. A save preserves the
+        list and each command's `source`. Only the referee sees pending commands, in
+        [`RefereeView.held_commands`][osrlib.crawl.views.RefereeView.held_commands]."""
         self.listeners: list[Listener] = []
         """The registered listeners, in the order they run. Listeners are code, so they aren't
         saved: register them again after a load."""
@@ -1486,6 +1481,7 @@ class GameSession:
                 **_REFEREE_HANDLERS,
                 **_hiring._HANDLERS,
                 **_companions._HANDLERS,
+                **_expeditions._HANDLERS,
                 **_pay._HANDLERS,
                 **_class_choice._HANDLERS,
                 **_lifecycle._HANDLERS,
@@ -1519,8 +1515,8 @@ class GameSession:
         events for each one. Then the session records each party member's death with what
         killed them. If the command's events killed or petrified a member, or a retainer quit, and that
         left no member standing, which means neither dead nor turned to stone, the session ends in `game_over`,
-        and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] closes the result. A session
-        that has already ended stays in its mode.
+        and the engine emits a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent]. A later reward or trigger
+        can bring the party to town for a rescue, so check the final mode after the command returns.
 
         A [`Rest`][osrlib.crawl.commands.Rest] of several days and a [`Wait`][osrlib.crawl.commands.Wait] with
         `until_pursuit_ends` run as the one-day rests or the one-round waits they stand for, each with every step
@@ -1610,21 +1606,13 @@ class GameSession:
             if outermost:
                 self._executing = False
 
-    def _execute_one(self, command: Command) -> CommandResult:
-        """Carry out one short command, with everything `execute` does for it.
+    def _carry_out(self, command: Command, handler: Callable) -> tuple[list[Rejection], list[Event]]:
+        """Run a command's handler, settle everything it set off, and return its rejections or its events.
 
-        `execute` calls this once for most commands, and `_long_commands` calls it once for each day of a long rest and
-        each round of a wait for a pursuit's end.
+        Each reward granted by `CompleteQuest` also passes through here. Handle deaths and release held
+        commands before the next reward, as between interpreter commands.
         """
-        handler = self._handler_table().get(type(command))
-        if handler is None:
-            raise ValueError(
-                f"no handler for command type {getattr(command, 'command_type', type(command).__name__)!r}"
-            )
-        if (refused := _wrong_mode(self, command)) is not None:
-            return refused
-        if (refused := _service_refused(self, command)) is not None:
-            return refused
+        begun = self.clock.rounds
         # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
         between_rounds = (
             self.battle is not None
@@ -1654,8 +1642,7 @@ class GameSession:
             fallen_before = _tactical_monsters._fallen(self, self.battle.grid)
         rejections, events = handler(self, command)
         if rejections:
-            return CommandResult(accepted=False, rejections=tuple(rejections))
-        self.command_log.append(command)
+            return rejections, []
         if self._slew_a_monster(events):
             # The close comes first, as a battle's victory closes inside its handler, so every step below sees what
             # the closing advance of the clock did, such as a poison that runs out and fells a member.
@@ -1698,20 +1685,47 @@ class GameSession:
         self._record_deaths(events)
         if self._party_lost_a_member(events):
             events.extend(self._end_on_party_wipe())
+        if isinstance(command, CompleteQuest):
+            # The win counts the fight's casualties and deserters, and comes before anything held for the fight's end:
+            # a held trip home would win by another quest, and a held companion would take a share of the trip.
+            events.extend(_expeditions._win_by_completion(self, command, begun))
         # A held `LeaveParty` can take out a companion the referee controls, and everything this command did before it
         # ran still happened while the players couldn't see that companion's sheet, so their events are withheld too.
         hidden_before = _referee_companion_ids(self)
         if self.held_commands and self.mode not in _companions._HOLDING_MODES:
-            # The encounter closed, or the party was wiped: the held commands run, or are dropped, inside this command,
-            # before any listener sees its events.
+            # Escaping straight into another encounter postpones the list until that encounter ends too.
             events.extend(_companions._run_held_commands(self))
+        if self.party_state.fallen:
+            events.extend(_expeditions._lift_fall(self))
         # At a table with no referee, a member nobody controls goes to a player as soon as the party has one to take
         # them.
         events.extend(_control._settle_control(self))
         events = battle_module._withhold_unseen(self, events, unseen_before)
         events = _show_stated_hit_points(self, events)
         events = _companions._withhold_hidden_sheets(self, events, hidden_before)
-        events = _stamp_player_effect_ids(self, events)
+        return [], _stamp_player_effect_ids(self, events)
+
+    def _execute_one(self, command: Command) -> CommandResult:
+        """Carry out one short command, with everything `execute` does for it.
+
+        `execute` calls this once for most commands, and `_long_commands` calls it once for each day of a long rest and
+        each round of a wait for a pursuit's end.
+        """
+        handler = self._handler_table().get(type(command))
+        if handler is None:
+            raise ValueError(
+                f"no handler for command type {getattr(command, 'command_type', type(command).__name__)!r}"
+            )
+        if (refused := _wrong_mode(self, command)) is not None:
+            return refused
+        if (refused := _service_refused(self, command)) is not None:
+            return refused
+        rejections, events = self._carry_out(command, handler)
+        if rejections:
+            return CommandResult(accepted=False, rejections=tuple(rejections))
+        self.command_log.append(command)
+        if isinstance(command, CompleteQuest) and command.grant_rewards:
+            events.extend(_pay_rewards_inline(self, self.adventure.quest(command.quest_id)))
         self.event_log.extend(events)
         # The two lists do different things. `accumulated` is what the listeners are dispatched
         # over: this command's events plus what earlier listeners authored. A
@@ -3031,39 +3045,40 @@ class GameSession:
         return sum(_member_valuation_cp(member) for member in self.party.members)
 
     def snapshot_treasure(self) -> None:
-        """Open a trip and record the party's starting treasure for the return award.
+        """Open a trip for the whole party and record its starting treasure for the return award.
 
         The engine stores the value in
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp].
-        The [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] handler calls this method, so you
-        don't have to. Call it yourself only when you start a delve some other way.
+        The [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
+        [`PlaceParty`][osrlib.crawl.commands.PlaceParty] handlers call this method when the party goes into a
+        dungeon with no trip open, so you don't have to.
 
         It also records what each member carries at that moment in
         [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], replacing any entries
         from an earlier trip. Taking a new snapshot resets the wage total and preserves any unawarded defeats.
         """
         trip = Expedition(
+            members=[_member_id(member) for member in self.party.members],
             treasure_snapshot_cp=self.party_valuation_cp(),
             treasure_baselines_cp={
                 member.id: _member_valuation_cp(member) for member in self.party.members if member.id is not None
             },
-            # What the party defeated before it set out hasn't been awarded yet, and the next award pays for it.
             defeated_monsters=self.defeated_monsters,
         )
         self.party_state.expedition = trip
         _peril._sync_treasure_baselines(self)
 
     def award_adventure_xp(self) -> list[Event]:
-        """Pay the end-of-adventure experience award and return its events.
+        """Award XP for the open trip, close it, and return the events.
 
-        [`TravelToTown`][osrlib.crawl.commands.TravelToTown] calls it under the default ruleset,
-        where experience is awarded for making it back alive, so you don't call it yourself.
+        The engine calls this during settlement under the default rules. Use the commands listed on
+        [`Expedition`][osrlib.crawl.states.Expedition] to settle a trip, so that retainer shares also come
+        due and the party can win the adventure.
 
-        The award is what the defeated creatures were worth, plus one experience point for each
-        gold piece of treasure the party gained since it left town. A loss of treasure counts as
-        zero. The total divides evenly among the survivors, rounded down, and each survivor gets
-        one share. The dead count toward the treasure that came home and take no share, and a
-        party that lost everyone is awarded nothing.
+        Add the XP for defeated creatures to 1 XP per whole gp of treasure gained since departure. A loss
+        counts as zero. Living party members in [`Expedition.members`][osrlib.crawl.states.Expedition.members]
+        split the total evenly, rounding down. A recruit who stayed in town has no share. Treasure carried
+        by the dead counts, but the dead take no share.
 
         Retainers and companions count as survivors, so they make each share smaller. A player character keeps the
         whole share. A retainer or a companion keeps the percentage in their record, which
@@ -3074,14 +3089,13 @@ class GameSession:
 
         The treasure gain adds back
         [`adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp], the retainers' wages paid
-        during the adventure, so wages don't make the award smaller. Without a snapshot, only defeats count
-        toward the award.
+        during the adventure, so wages don't make the award smaller.
 
         The method closes the trip even if nobody earns XP. This clears
         [`defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters] and resets
         [`treasure_snapshot_cp`][osrlib.crawl.session.GameSession.treasure_snapshot_cp],
         [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp], and
-        `adventure_wages_cp`, so the next delve starts from zero.
+        `adventure_wages_cp`. With no trip open, the method returns an empty list.
 
         Returns:
             The [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent], then each
@@ -3091,16 +3105,13 @@ class GameSession:
         """
         from osrlib.crawl.events import AdventureXpAwardEvent
 
-        survivors = self.party.living_members()
+        trip = self.party_state.expedition
         events: list[Event] = []
-        monster_xp = sum(record.xp for record in self.defeated_monsters)
-        current = self.party_valuation_cp()
-        # The wages paid during the adventure left the party as pay, not as treasure lost, so they count as found.
-        # With no snapshot there's no adventure to count them against, and the award pays no treasure.
-        if self.treasure_snapshot_cp is None:
-            treasure_xp = 0
-        else:
-            treasure_xp = max(0, (current - self.treasure_snapshot_cp + self.adventure_wages_cp) // 100)
+        if trip is None:
+            return events
+        survivors = [member for member in self.party.living_members() if member.id in trip.members]
+        monster_xp = sum(record.xp for record in trip.defeated_monsters)
+        treasure_xp = _pay._treasure_gain_cp(self) // 100
         _end_expedition(self)
         if not survivors:
             return events
@@ -3394,8 +3405,8 @@ class GameSession:
         step of a revival, never re-enters game over. That holds for statues as it does for the dead,
         so a stone party placed in town stays in `town`, where *stone to flesh* from a magic-user who
         joins with [`AddMember`][osrlib.crawl.commands.AddMember] can bring it back. A session already
-        in a terminal mode is left alone, so a party that dies after the adventure concluded stays in `victory`, and a
-        later death in a session that has already ended changes nothing.
+        in a terminal mode stays in it, so a party that dies after winning stays in `victory`. A later death in
+        `game_over` only records the fall, when a member brought back there had lifted it.
 
         Returns:
             The ending events, or nothing when a member still stands. When a battle was open, as when a referee's
@@ -3403,7 +3414,10 @@ class GameSession:
                 [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code `battle.ended.defeat` comes
                 before the `GameOverEvent`, as it does when the party falls in a round.
         """
-        if self.mode.terminal or _anyone_standing(self.party):
+        if self.mode is SessionMode.VICTORY or _anyone_standing(self.party):
+            return []
+        _expeditions._record_fall(self)
+        if self.mode is SessionMode.GAME_OVER:
             return []
         from osrlib.crawl import encounter as encounter_module
 
@@ -3988,6 +4002,8 @@ def _join_party(session: GameSession, member: Character) -> Character:
     while member.id in taken:
         member.id = session.allocator.allocate("character")
     session.party.members.append(member)
+    if session.dungeon_state.location.kind == "dungeon":
+        _expeditions._join_expedition(session)
     if session.treasure_snapshot_cp is not None:
         # What a member carries in from outside the dungeon isn't treasure the party found: the snapshot counts it
         # as brought, and so does the member's baseline, which is the most of it they can take off when they leave.
@@ -4178,13 +4194,11 @@ def _end_expedition(session: GameSession) -> None:
 def _record_defeat(session: GameSession, record: DefeatedMonsterRecord) -> None:
     """Add a defeated creature to the trip under way.
 
-    If a referee placed the party in a dungeon without opening a trip, the first defeat opens one without
-    a treasure snapshot. This preserves monster XP without awarding treasure XP.
+    If a caller closed the trip early with `GameSession.award_adventure_xp`, start another at the current value.
     """
-    trip = session.party_state.expedition
-    if trip is None:
-        trip = session.party_state.expedition = Expedition()
-    trip.defeated_monsters.append(record)
+    if session.party_state.expedition is None:
+        session.snapshot_treasure()
+    session.defeated_monsters.append(record)
 
 
 def _take_defeats(session: GameSession) -> list[DefeatedMonsterRecord]:
@@ -4192,11 +4206,7 @@ def _take_defeats(session: GameSession) -> list[DefeatedMonsterRecord]:
     trip = session.party_state.expedition
     if trip is None:
         return []
-    defeated = trip.defeated_monsters
-    trip.defeated_monsters = []
-    if trip.treasure_snapshot_cp is None:
-        # `_record_defeat` opened this trip for the defeats alone.
-        session.party_state.expedition = None
+    defeated, trip.defeated_monsters = trip.defeated_monsters, []
     return defeated
 
 
@@ -4249,7 +4259,7 @@ def _remove_one_member(
     elif reason is not MemberLeaveReason.REMOVED:
         events.extend(_hand_over_needed(session, member))
     trip = session.party_state.expedition
-    if trip is not None and trip.treasure_snapshot_cp is not None:
+    if trip is not None:
         # What the member brought and still carries was never treasure the party found, so it comes off the
         # snapshot and changes no award. Whatever else they carry off is treasure the party lost, like treasure it
         # dropped. A member's baseline went into the snapshot when it was recorded, so no more than that comes off.
@@ -4813,15 +4823,18 @@ def _issue_authored(
     `CompleteQuest` with `grant_rewards` passes one that applies it inside the completion. `actor_id` is the member the
     actor selector stands for: the one named by the event that fired the trigger, or `None` for a quest's rewards.
 
-    A `JoinParty` or a `LeaveParty` during an encounter or a battle is issued inside a `HoldUntilEncounterEnds`, with
-    the stamp of `label` as its source, so the session runs it when the encounter closes instead of refusing it.
+    A `JoinParty`, a `LeaveParty`, or a `PlaceParty` with `ends_expedition` during an encounter or a battle is issued
+    inside a `HoldUntilEncounterEnds`, with the stamp of `label` as its source, so the session runs it when the
+    encounter closes instead of refusing it.
     """
     for position, command in enumerate(authored):
         site = f"{slot} {position}"
         for expanded in _expand_selectors(session, command, label, site, issue, actor_id):
-            if isinstance(expanded, JoinParty | LeaveParty) and session.mode in _companions._HOLDING_MODES:
-                # A companion joins and leaves only out of a fight, so the session holds the command until the fight
-                # is over instead of dropping it. It runs later with the stamp of whoever authored it.
+            if session.mode in _companions._HOLDING_MODES and (
+                isinstance(expanded, JoinParty | LeaveParty)
+                or (isinstance(expanded, PlaceParty) and expanded.ends_expedition)
+            ):
+                # Preserve the trigger or quest as the source when the command eventually runs.
                 stamped = expanded.model_copy(update={"source": label.replace(" ", ":", 1)})
                 expanded = HoldUntilEncounterEnds(command=stamped)
             result = issue(expanded)
@@ -5041,11 +5054,9 @@ def _service_refused(session: GameSession, command: Command) -> CommandResult | 
 def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
     """Apply a quest's rewards inside the command that completed it, and return their events.
 
-    Each reward goes through the mode check and the handler that `execute` would run for it, without being logged as
-    a command of its own, because the completion in the log already stands for it. A replay runs the completion
-    again and pays the same rewards with the same draws. A reward the session refuses is dropped with the note the
-    interpreter records. After each accepted reward, the session marks what the party sees and identifies a bag of
-    holding that the reward filled, as `execute` does after a command, so the bag's event follows that reward.
+    Check each reward's mode and run it through `GameSession._carry_out` before trying the next.
+    This lets a reward that ends combat release a held return before a later reward grants coins.
+    Record a note for a refusal. Only the completion goes in the log, so replay pays each reward once.
 
     The listeners run once, on the events of the whole completion, after the last reward, and not after each reward
     as they do for the commands the interpreter issues. Running them inside the handler would put their commands in
@@ -5056,11 +5067,9 @@ def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
     def apply(command: Command) -> CommandResult:
         if (refused := _wrong_mode(session, command)) is not None:
             return refused
-        rejections, applied = session._handler_table()[type(command)](session, command)
+        rejections, applied = session._carry_out(command, session._handler_table()[type(command)])
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
-        applied.extend(session._settle_lantern_lights())
-        applied.extend(session._identify_filled_bags())
         session._persist_sight()
         events.extend(applied)
         return CommandResult(accepted=True, events=tuple(applied))
@@ -5093,20 +5102,8 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
     events: list[Event] = [
         QuestCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)
     ]
-    if spec.concludes_adventure and not session.mode.terminal:
-        # This is the only path into victory. A concluded session has no live play state,
-        # the same as after a party wipe. In a session that has already ended, the handler
-        # advances the quest and leaves the mode unchanged.
-        session.encounter = None
-        from osrlib.crawl import _tactical_monsters
-
-        _tactical_monsters._close_battle(session)
-        session.mode = SessionMode.VICTORY
-        events.append(
-            AdventureCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)
-        )
-    if command.grant_rewards:
-        events.extend(_pay_rewards_inline(session, spec))
+    if spec.concludes_adventure:
+        events.extend(_expeditions._conclude_adventure(session, spec))
     return [], events
 
 
@@ -5457,12 +5454,18 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
         if dungeon_id is None or level_number is None or position is None or location.facing is None:
             # Unreachable: the location model validates that the dungeon fields are set together.
             raise ValueError("a dungeon location carries dungeon_id, level_number, position, and facing")
+        if (fallen := _expeditions._fallen_refusal(session)) is not None:
+            return [fallen], []
         try:
             level = session.adventure.dungeon(dungeon_id).level(level_number)
         except ValueError:
             return [Rejection(code="session.command.unknown_location", params={"dungeon": dungeon_id})], []
         if not level.in_bounds(position):
             return [Rejection(code="session.command.out_of_bounds")], []
+        if session.party_state.expedition is None:
+            session.snapshot_treasure()
+        else:
+            _expeditions._join_expedition(session)
         session.mode = SessionMode.EXPLORING
         # The placement reports what changed, as a walk would: a dungeon entry for another dungeon, a level entry
         # for another level of this one, and a step for another cell of this level.
@@ -5481,6 +5484,7 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
             )
         )
     session.mode = SessionMode.TOWN
+    events.extend(_expeditions._come_home(session, settle=command.ends_expedition))
     return [], events
 
 
