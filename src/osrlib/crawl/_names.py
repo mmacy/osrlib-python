@@ -22,6 +22,7 @@ from osrlib.core.items import (
     ValuableInstance,
     _EquipmentTemplate,
 )
+from osrlib.core.monsters import MonsterAbility
 from osrlib.core.spells import MemorizedSpell, SpellEffect, SpellMode, SpellTemplate
 from osrlib.crawl.dungeon import DroppedItem
 from osrlib.crawl.gates import _LASTING_MODIFIER_PREFIX
@@ -58,6 +59,7 @@ _PLACES: dict[tuple[type, str], _Kind | dict[str, _Kind]] = {
     (SpellTemplate, "id"): "spell",
     (SpellEffect, "cures_effect_kinds"): "effect",
     (SpellEffect, "params"): {"effect_kind": "effect"},
+    (MonsterAbility, "params"): {"kind": "effect"},
     (EffectDefinition, "kind"): "effect",
 }
 """Each field that holds an adventure's names. In a mapping only the listed keys hold names."""
@@ -91,6 +93,8 @@ def _walk(value: Any, change: _Change, kind: _Kind | dict[str, _Kind] | None = N
         places = _places(type(value))
         updates = {}
         for field in _walk_fields(type(value)):
+            if field == "params" and isinstance(value, MonsterAbility) and value.tag != "disease":
+                continue
             old = getattr(value, field)
             new = _walk(old, change, places.get(field))
             if new is not old:
@@ -202,8 +206,8 @@ def _restore_names[T: (PartyState, TownState, AdventureState)](state: T, key: st
 class _AdventureNames:
     """Map an adventure's local IDs to their qualified forms.
 
-    Work on copies of the blocks. Call `qualify` on the party and town, then `collect_definitions` on all
-    three together. The adventure's own state stays local.
+    Call `qualify` on the party and town, then `collect_definitions` on the two results and a
+    copy of the adventure state. The adventure's own state stays local.
     """
 
     def __init__(self, adventure: Adventure, key: str) -> None:
@@ -213,7 +217,8 @@ class _AdventureNames:
         self.key = key
         self._items = {item.id for item in adventure.items}
         self._spells = {spell.id for spell in adventure.spells}
-        effect_names = {name for role, name in _names_in(adventure.spells) if role == "effect"}
+        effects = _names_in((adventure.spells, adventure.monsters))
+        effect_names = {name for role, name in effects if role == "effect"}
         self._kinds = (self._spells | effect_names) - _shared_kinds()
         self._definitions = (adventure.items, adventure.spells)
 
@@ -230,9 +235,9 @@ class _AdventureNames:
                 return text
         return prefix + (text if _qualified_id(text) else f"@{self.key}/{text}")
 
-    def qualify[T](self, state: T) -> T:
-        """Return the state with its local names qualified. Unchanged parts are shared."""
-        return _walk(state, self.qualify_name)
+    def qualify[T: (PartyState, TownState, AdventureState)](self, state: T) -> T:
+        """Return an independent copy, even when the block has no local names to qualify."""
+        return _walk(state.model_copy(deep=True), self.qualify_name)
 
     def collect_definitions(self, *states: PartyState | TownState | AdventureState) -> None:
         """Replace each state's definitions in place with those it needs, sorted by ID.
@@ -241,7 +246,7 @@ class _AdventureNames:
         outside the definitions, then follow dependencies. Include a bow's ammunition even when
         the party has none, since `fired_by` determines whether the bow needs ammunition.
         """
-        own_items, own_spells = self.qualify(self._definitions)
+        own_items, own_spells = _walk(self._definitions, self.qualify_name)
         items = {item.id: item for item in own_items}
         spells = {spell.id: spell for spell in own_spells}
         for state in states:

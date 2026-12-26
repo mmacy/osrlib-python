@@ -1286,7 +1286,9 @@ class GameSession:
         self._spell_mode_views.clear()
 
     def _member_spells(self, member: Character) -> SpellCatalog:
-        """Return the public catalog plus the spells already written in this member's book."""
+        """Return the public catalog plus the spells already written in this member's visible book."""
+        if member.id in _referee_companion_ids(self):
+            return self.effective_spells
         own = tuple(self._carried_spells[i] for i in dict.fromkeys(member.spell_book) if i in self._carried_spells)
         return SpellCatalog(spells=(*self.effective_spells.spells, *own)) if own else self.effective_spells
 
@@ -1354,8 +1356,9 @@ class GameSession:
         spell. [`load_spells`][osrlib.data.load_spells] includes only the built-in spells.
 
         Spells from other adventures are absent from this catalog. A caster can still prepare a
-        spell from their book or cast a memorized copy if the game has its definition. Use the
-        full ID, such as `@mines/glow`, when sending a command.
+        spell from a visible book or cast a memorized copy if the game has its definition and
+        the player view shows the spell. Use the full ID, such as `@mines/glow`, when sending
+        a command.
 
         Build menus from [`MemberView.preparable_spells`][osrlib.crawl.views.MemberView.preparable_spells]
         and [`MemberView.learnable_spells`][osrlib.crawl.views.MemberView.learnable_spells]. These lists

@@ -2821,7 +2821,8 @@ class PrepareSpells(Command):
         - `magic.memorize.needs_sleep` - the party hasn't slept since this caster's last
           preparation.
         - `magic.memorize.unknown_spell` - the game lacks a definition for a selection, or the
-          selection is a spell from another adventure outside this caster's book.
+          selection is a spell from another adventure outside this caster's book or in a book
+          hidden from the players.
         - `magic.memorize.wrong_list` - a selection isn't on the caster's spell list.
         - `magic.memorize.divine_reverses_at_cast` - a selection for a divine caster is
           reversed. A divine caster chooses the reversed form when casting instead.

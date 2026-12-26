@@ -1,20 +1,23 @@
 """Authored names, carried definitions, and what the player can learn about them."""
 
+import ast
 import re
 import typing
+from importlib import import_module
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
-from crawl_fixtures import build_party
+from crawl_fixtures import build_party, schema_five_delve
 from osrlib.core.effects import EffectDefinition, ModifierSpec
 from osrlib.core.items import GearTemplate
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell, SpellTemplate
 from osrlib.crawl._limits import _reserved_id
-from osrlib.crawl._names import _AdventureNames, _places, _qualified_id, _restore_names
+from osrlib.crawl._names import _AdventureNames, _places, _qualified_id, _restore_names, _shared_kinds
 from osrlib.crawl.adventure import Adventure, RetainerCandidate, TownRetainers, TownSpec, validate_adventure
-from osrlib.crawl.battle import _needs_ammunition
+from osrlib.crawl.battle import _apply_hit_effects, _needs_ammunition
 from osrlib.crawl.commands import (
     ApplyHazard,
     BattleDeclaration,
@@ -120,13 +123,19 @@ def _cast(spell=GLOW):
     return CastSpell(character_id=MAGE, spell_id=spell, mode="cast", targets=(LEAD,))
 
 
+def _beast(kind):
+    mummy = load_monsters().get("mummy")
+    disease = mummy.ability("disease").model_copy(update={"params": {"kind": kind}})
+    return mummy.model_copy(update={"id": "zq-beast", "abilities": (disease,)})
+
+
 def test_every_authored_name_is_qualified_and_returns_to_its_original_spelling():
     adventure = _adventure()
     candidate = RetainerCandidate(id="zq-guide", name="Arlo", class_id="fighter", item_ids=("zq-bow",))
     town = adventure.town.model_copy(
         update={"retainers": TownRetainers(applicants_dice="1d4-4", candidates=(candidate,))}
     )
-    adventure = adventure.model_copy(update={"town": town})
+    adventure = adventure.model_copy(update={"town": town, "monsters": (_beast("zq-rot"),)})
     game = GameSession.new(build_party(), adventure, seed=1)
     mage = game.member(MAGE)
     mage.spell_book = ("sleep", "zq-dispel")
@@ -146,6 +155,9 @@ def test_every_authored_name_is_qualified_and_returns_to_its_original_spelling()
         _cast("zq-ward"),
         DropItems(character_id=LEAD, item_ids=("zq-key",)),
     )
+    (beast,) = game.spawn("zq-beast", 1)
+    _apply_hit_effects(game, beast, game.member(LEAD), beast.template.attacks[0].attacks[0])
+    assert game.ledger.active_on(LEAD, "zq-rot")
     names = _AdventureNames(adventure, "mines")
     before = [state.model_dump_json() for state in (game.party_state, game._town_state, game.adventure_state)]
     party, town, floor = (names.qualify(state) for state in (game.party_state, game._town_state, game.adventure_state))
@@ -154,10 +166,11 @@ def test_every_authored_name_is_qualified_and_returns_to_its_original_spelling()
     assert [t.id for t in town.items] == ["@mines/zq-arrows", "@mines/zq-bow"]
     assert [t.id for t in floor.items] == ["@mines/zq-key"]
     assert "lasting_modifier:@mines/zq-hex" in party.model_dump_json()
+    assert party.ledger.active_on(LEAD, "@mines/zq-rot")
     for state, original in zip((party, town, floor), before, strict=True):
         text = state.model_dump_json()
-        # Dungeon coordinates and the town's candidate id are local to their respective blocks.
-        portable = text.replace("zq-vault", "vault").replace("zq-guide", "guide")
+        # Dungeon coordinates, monster template IDs and the town's candidate ID stay local.
+        portable = text.replace("zq-vault", "vault").replace("zq-guide", "guide").replace("zq-beast", "beast")
         assert "zq-" in portable and not re.search(r"(?<!@mines/)zq-", portable)
         assert _restore_names(type(state).model_validate_json(text), "mines").model_dump_json() == original
         assert _restore_names(state, "tomb") == state
@@ -202,11 +215,26 @@ def test_the_reserved_form_is_checked_only_on_ids():
     adventure = _adventure().model_copy(update={"name": GLOW, "description": GLOW})
     validate_adventure(adventure, load_monsters(), load_equipment())
     forged = _spell("local", kind="modifiers", params={"effect_kind": GLOW})
-    for spell in (forged, forged.model_copy(update={"id": GLOW})):
-        bad = adventure.model_copy(update={"spells": (spell,)})
+    for fields in ({"spells": (forged,)}, {"spells": (_spell(GLOW, kind="modifiers"),)}, {"monsters": (_beast(GLOW),)}):
+        bad = adventure.model_copy(update=fields)
         assert _reserved_id(bad) == GLOW
         with pytest.raises(ContentValidationError, match="reserved"):
             validate_adventure(bad, load_monsters(), load_equipment())
+
+
+def test_a_long_effect_kind_still_loads_from_schema_five_and_travels():
+    kind = "k" * 250
+    spell = _spell("glow", kind="modifiers", params={"effect_kind": kind})
+    saved = schema_five_delve()
+    saved["payload"]["adventure"]["spells"] = [spell.model_dump(mode="json")]
+    game = load_game(saved)
+    validate_adventure(game.adventure, load_monsters(), load_equipment())
+    game.member(MAGE).spell_book = ("glow",)
+    names = _AdventureNames(game.adventure, "mines")
+    party = names.qualify(game.party_state)
+    names.collect_definitions(party)
+    other = load_game(save_game(_attach(party)))
+    assert other.party_state.spells[0].modes[0].effect.params["effect_kind"] == "@mines/" + kind
 
 
 def test_a_qualifier_costs_no_characters_and_cannot_hide_an_overlong_id():
@@ -247,6 +275,29 @@ def test_shared_kinds_survive_both_an_override_and_a_spell_named_for_an_engine_k
     assert [e.definition.kind for e in other.ledger.effects] == ["fatigue", "silence"]
 
 
+def test_the_engines_literal_and_constant_effect_kinds_are_shared():
+    src = Path(__file__).resolve().parents[1] / "src"
+    kinds = set()
+    for path in (src / "osrlib").rglob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if "EffectDefinition" not in source:
+            continue
+        for call in ast.walk(ast.parse(source)):
+            if (
+                not isinstance(call, ast.Call)
+                or not isinstance(call.func, ast.Name)
+                or call.func.id != "EffectDefinition"
+            ):
+                continue
+            kind = next((arg.value for arg in call.keywords if arg.arg == "kind"), None)
+            if isinstance(kind, ast.Constant):
+                kinds.add(kind.value)
+            elif isinstance(kind, ast.Name) and kind.id.isupper():
+                module = import_module(".".join(path.relative_to(src).with_suffix("").parts))
+                kinds.add(getattr(module, kind.id))
+    assert {"deprivation", "splash_douse"} <= kinds <= _shared_kinds()
+
+
 def test_a_foreign_bow_keeps_its_ammunition_through_a_pile_and_takes_no_place_in_the_shop():
     game = GameSession.new(build_party(), _adventure(), seed=1)
     _play(game, GrantItem(character_id=LEAD, item_id="zq-bow"))
@@ -274,13 +325,19 @@ def test_a_foreign_bow_keeps_its_ammunition_through_a_pile_and_takes_no_place_in
     assert other.party_state.items == party.items
 
 
-def _secret_game(secret, *, companion=False, tactical=False):
+def _secret_game(secret, *, companion=None, tactical=False):
     game = GameSession.new(build_party(), _adventure(), seed=1)
-    if companion:
-        game.party.companions = [CompanionRecord(member_id=LEAD)]
-        game.member(LEAD).spell_book = (secret,)
+    if companion is not None:
+        game.party.companions = [CompanionRecord(member_id=companion)]
+        game.member(companion).spell_book = (secret,)
+        if companion == MAGE:
+            game.member(MAGE).memorized_spells = (MemorizedSpell(spell_id=secret),)
         game.ledger.attach(
-            EffectDefinition(kind=secret), LEAD, clock=game.clock, registry=game.registry(), allocator=game.allocator
+            EffectDefinition(kind=secret),
+            companion,
+            clock=game.clock,
+            registry=game.registry(),
+            allocator=game.allocator,
         )
     else:
         _play(game, GrantItem(character_id=MAGE, item_id="spell_scroll_1", spell_ids=(secret,)))
@@ -291,12 +348,11 @@ def _secret_game(secret, *, companion=False, tactical=False):
     return load_game(save_game(_attach(party, tactical=tactical)))
 
 
-@pytest.mark.parametrize("source", ["scroll", "companion", "tactical"])
+@pytest.mark.parametrize("source", ["scroll", "fighter", "magic-user", "tactical"])
 def test_no_guess_reveals_a_hidden_spell(source):
     tactical = source == "tactical"
-    left, right = (
-        _secret_game(secret, companion=source == "companion", tactical=tactical) for secret in ("zq-glow", "sleep")
-    )
+    companion = {"fighter": LEAD, "magic-user": MAGE}.get(source)
+    left, right = (_secret_game(secret, companion=companion, tactical=tactical) for secret in ("zq-glow", "sleep"))
     assert GLOW in left._carried_spells and GLOW not in right._carried_spells
     assert GLOW not in player_view(left)["spell_names"]
     assert player_view(left) == player_view(right)
@@ -309,12 +365,16 @@ def test_no_guess_reveals_a_hidden_spell(source):
 
     assert compare(_cast()).rejections[0].code == "magic.cast.unknown_spell"
     assert compare(Rest(kind="night")).accepted
-    assert not compare(PrepareSpells(character_id=MAGE, selections=(MemorizedSpell(spell_id=GLOW),))).accepted
-    assert not compare(LearnSpell(character_id=MAGE, spell_id=GLOW)).accepted
+    prepare = PrepareSpells(character_id=MAGE, selections=(MemorizedSpell(spell_id=GLOW),))
+    assert compare(prepare).rejections[0].code == "magic.memorize.unknown_spell"
+    for guess in (GLOW, "@mines/nope"):
+        result = compare(LearnSpell(character_id=MAGE, spell_id=guess))
+        assert result.rejections[0].code == "magic.book.unknown_spell"
+        assert result.rejections[0].params == {"spell": guess}
     assert not compare(GrantItem(character_id=MAGE, item_id="spell_scroll_1", spell_ids=(GLOW,))).accepted
     assert compare(RollRecruit()).accepted
     assert compare(EnterDungeon(dungeon_id="other-vault")).accepted
-    if source == "companion":
+    if companion is not None:
         return
     assert compare(SpawnMonsters(template_id="ogre", count_fixed=1, distance_feet=30)).accepted
     if tactical:
@@ -354,6 +414,17 @@ def test_a_read_without_a_guess_uses_the_hidden_inscription_then_the_effect_name
     game.ledger.release(game.ledger.active_on(LEAD, GLOW)[0].effect_id, game.registry())
     tomb.collect_definitions(game.party_state)
     assert not game.party_state.spells
+
+
+def test_collecting_after_a_departure_with_no_local_names_leaves_the_live_state_alone():
+    game = _secret_game("zq-glow")
+    game.member(MAGE).inventory.items.clear()
+    names = _AdventureNames(game.adventure, "tomb")
+    party = names.qualify(game.party_state)
+    names.collect_definitions(party)
+    assert not party.spells
+    assert [spell.id for spell in game.party_state.spells] == [GLOW]
+    assert party.party is not game.party
 
 
 def test_a_shown_spell_can_be_named_but_only_its_owner_can_prepare_it():
@@ -398,7 +469,7 @@ _OTHER = {
     "XpNote": "role",
     "NumberAppearingValue": "dice",
     "TreasureRef": "letters parenthetical special",
-    "MonsterAbility": "tag name prose params",
+    "MonsterAbility": "tag name prose",
     "DamageReduction": "keys",
     "EnergyDefense": "immunity",
     "Defenses": "harmed_only_by energy condition_immunities",

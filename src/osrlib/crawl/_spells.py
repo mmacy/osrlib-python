@@ -40,6 +40,7 @@ from osrlib.crawl._doors import _dispel_doors, _door_spell_outcome, _door_spell_
 from osrlib.crawl._lasting_modifiers import _is_curse, _lift_effect
 from osrlib.crawl._party_location import _cell_ref, _location
 from osrlib.crawl._party_members import _living_member, _member_able, _named_spell_target
+from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl.commands import CastSpell, LearnSpell, PrepareSpells
 from osrlib.crawl.events import DoorEvent
 
@@ -114,7 +115,8 @@ def _handle_learn_spell(session, command: LearnSpell) -> tuple[list[Rejection], 
     catalog = session._member_spells(member)
     unknown = _unknown_book_spell(catalog, member)
     if unknown is not None:
-        return [Rejection(code="magic.book.unknown_spell", params={"spell": unknown})], []
+        spell_id = command.spell_id if member.id in _referee_companion_ids(session) else unknown
+        return [Rejection(code="magic.book.unknown_spell", params={"spell": spell_id})], []
     result = add_spell_to_book(member, member.definition, catalog, command.spell_id)
     return list(result.rejections), list(result.events)
 

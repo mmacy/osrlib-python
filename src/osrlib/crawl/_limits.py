@@ -13,7 +13,7 @@ from typing import NamedTuple
 from pydantic import BaseModel
 
 from osrlib.core.items import _EquipmentTemplate, _item_plural
-from osrlib.core.monsters import MonsterTemplate, _regular_plural
+from osrlib.core.monsters import MonsterAbility, MonsterTemplate, _regular_plural
 from osrlib.core.spells import SpellEffect, SpellTemplate
 from osrlib.crawl._names import _local_template, _models, _names_in, _qualified_id
 from osrlib.crawl._unknown_fields import _location
@@ -132,6 +132,9 @@ def _refuse_overlong_names(*blocks: BaseModel) -> None:
     """Check qualified references even when the save supplies no corresponding template."""
     for role, name in _names_in(blocks):
         if role == "effect":
+            # A spell or disease can supply a free-form kind. Only a lasting modifier embeds an ID here.
+            if not name.startswith(_LASTING_MODIFIER_PREFIX):
+                continue
             name = name.removeprefix(_LASTING_MODIFIER_PREFIX)
         if len(name) > _ID.most and (parts := _qualified_id(name)) and len(parts[1]) > _ID.most:
             raise ContentValidationError(f"save has an overlong qualified reference, {_ID.has} characters")
@@ -140,8 +143,10 @@ def _refuse_overlong_names(*blocks: BaseModel) -> None:
 def _authored_ids(value: object, name: str = "", limit: _Limit | None = None) -> Iterator[str]:
     """Visit the ids and references checked by the adventure limits, leaving display text alone."""
     if isinstance(value, BaseModel):
-        if isinstance(value, SpellEffect) and "effect_kind" in value.params:
-            yield _measured("kind", str(value.params["effect_kind"]))
+        if isinstance(value, SpellEffect | MonsterAbility):
+            for role, kind in sorted(_names_in(value)):
+                if role == "effect":
+                    yield _measured("kind", kind)
         for field, own in _plan(type(value)):
             if own is None or own is _ID:
                 yield from _authored_ids(getattr(value, field), field, own)
@@ -173,9 +178,6 @@ def _derived_plural(model: BaseModel, name: str) -> bool:
 def _excesses(value: object, name: str = "", limit: _Limit | None = None) -> Iterator[_Excess]:
     """Yield what is over a limit in a model or in the value of its field `name`, in the order of the document."""
     if isinstance(value, BaseModel):
-        if isinstance(value, SpellEffect) and "effect_kind" in value.params:
-            for excess in _excesses(str(value.params["effect_kind"]), "kind", _ID):
-                yield excess.under("effect_kind").under("params")
         for kind, size in _SIZED.items():
             if isinstance(value, kind) and len(text := value.model_dump_json()) > size.most:
                 yield _Excess((), text, size, "json")
