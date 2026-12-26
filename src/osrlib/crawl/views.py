@@ -360,6 +360,7 @@ __all__ = [
     "EncounterGroupView",
     "EncounterMemberView",
     "EncounterView",
+    "EntranceView",
     "ExplorationCounters",
     "ExploredLevelView",
     "HexView",
@@ -5502,7 +5503,10 @@ class ChartView(_Model):
 
 
 class LandmarkView(_Model):
-    """A landmark in sight. Seeing it restores bearings and walking toward it prevents a wrong turn."""
+    """A landmark in sight.
+
+    Walking toward it prevents a wrong turn. Seeing it restores bearings, unless another landmark has the same name.
+    """
 
     model_config = ConfigDict(frozen=True)
 

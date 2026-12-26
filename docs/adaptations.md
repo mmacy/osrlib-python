@@ -1054,14 +1054,14 @@ See `crawl/_chart.py`, `crawl/_journey.py`, `crawl/_travel.py`, and `test_losing
 
 Hazards and Challenges says "It may take some time for a lost party to realise that it is moving in the wrong direction."
 
-The players chart what they see at the address they believe they've reached. Even walking back onto the intended course by chance doesn't tell them where they are. The game checks for evidence on arrival and after accepted commands, before offering the next move. Looking at the map or attempting a refused move never corrects it.
+The players chart what they see at the address they believe they've reached. Even walking back onto the intended course by chance doesn't tell them where they are. The game checks for evidence on arrival, each time the clock stops outdoors, and after accepted commands, before offering the next move. A guide who waits for nightfall finds the party even in the middle of a long rest. Looking at the map or attempting a refused move never corrects it.
 
-- Reaching a town hex, seeing a landmark, or gaining a guide fixes the party's position. A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] also gives the party its bearings.
-- The party recognizes a named place or dungeon entrance it charted elsewhere.
-- The surroundings contradict the chart, including notes made while lost. Compare terrain, route names and directions, shores, named places, and visible entrances. The players know the map's dimensions, so the edge counts even where the chart is blank.
+- Reaching a town hex, seeing a landmark whose name no other landmark has, or gaining a guide fixes the party's position. A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] also gives the party its bearings.
+- The party recognizes a named place, dungeon entrance, or pile of goods it charted elsewhere. Two places with the same name and description don't count, because the players can't tell them apart. What the party drops or picks up without leaving the hex tells it nothing.
+- The surroundings contradict the chart, including notes made while lost. Compare terrain, route names and directions, shores, named places, visible entrances, and piles. An entrance or a pile on the chart shows that its hex is dry land. The players know the map's dimensions, so the edge counts even where the chart is blank.
 - A charted landmark missing from its expected range contradicts the chart. An entrance hidden because `shown_when` fails tells the party nothing by its absence.
 
-When the party gets its bearings, move its discoveries to their true addresses. [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] reports the correction even if only an earlier entry was wrong. A correction when a game opens appears in the first view without an event.
+When the party gets its bearings, move its discoveries to their true addresses. [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] reports the correction even if only an earlier entry was wrong. A correction when a game opens appears in the first view without an event. If a lost party falls and [others carry on](#a-newcomer-can-rescue-a-fallen-party-but-cant-replace-it), the players learn where it fell, or where it went underground.
 
 See `crawl/_chart.py`, `crawl/_journey.py`, `crawl/_start.py`, and `test_losing_the_way.py`, especially `test_what_tells_a_lost_party_where_it_is` and `test_the_edge_of_the_map_tells_a_party_where_its_chart_is_blank`.
 
@@ -1075,7 +1075,7 @@ See `crawl/interpreter.py`, `crawl/_journey.py`, and `test_losing_the_way.py::te
 
 ### Where to draw the party during a tunnel crossing
 
-Dungeon Adventuring accounts for "mapping their progress" when characters explore a dungeon. The SRD gives no rule for discovering a change of hex underground. A tunnel to another placed dungeon changes the true position, but the party's marker stays where it went underground. The party gets its bearings when it emerges on the new hex. Coming back out through the same entrance doesn't by itself restore bearings.
+Dungeon Adventuring accounts for "mapping their progress" when characters explore a dungeon. The SRD gives no rule for discovering a change of hex underground. A tunnel to another placed dungeon changes the true position, but the party's marker stays where it went underground. The party gets its bearings when it emerges on a hex other than the one where it went in. Coming back out through the same entrance doesn't by itself restore bearings.
 
 See `crawl/_journey.py` and `test_travel.py::test_a_tunnel_leads_to_the_other_dungeons_hex`.
 

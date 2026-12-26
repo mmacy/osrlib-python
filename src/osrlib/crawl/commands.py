@@ -5092,7 +5092,7 @@ class CarryOn(Command):
 
     Events:
         In a dungeon or on the road, [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] for each member who
-        drops required items. If the party was lost when it fell on the road, a
+        drops required items. If the party was lost when it fell, a
         [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] with reason `fall` tells the players where.
         Then [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with
         reason `left_behind` for each departing member, followed by the events of `Rejoin` for each

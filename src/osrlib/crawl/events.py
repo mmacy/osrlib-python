@@ -5999,14 +5999,15 @@ class BearingsFoundEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Players learn where they are."""
     at: str
-    """The true address of the hex the party is on, or where it fell."""
+    """The true address of the hex the party is on, or where it fell. For a fall in a dungeon, it's the hex where the
+    party went in."""
     reckoned: str
     """Where the party believed it was. It can equal `at` when only the chart was wrong."""
     reason: Literal["town", "landmark", "guide", "place", "chart", "arrival", "fall"]
     """What helped the party get its bearings.
 
     - `town` means the party reached a town hex.
-    - `landmark` means a landmark came into sight.
+    - `landmark` means a landmark came into sight, and no other has its name.
     - `guide` means the conditions for a reliable guide hold.
     - `place` means the party recognizes a named place, an entrance, or a pile of goods charted elsewhere.
     - `chart` means the surroundings contradict the chart.

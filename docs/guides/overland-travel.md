@@ -75,9 +75,9 @@ In `traveling` mode, [`travel.moves`][osrlib.crawl.views.TravelView.moves] lists
 | --- | --- |
 | Where would we go? | `to` gives the intended address, even for water. It's `None` off the map. `open` means the way leads to dry land. `follows` identifies a road, trail, or river along the way. |
 | Can we start? | Offer `Travel(direction=move.direction)` when `rejections` is empty. Check `forced_rejections` separately for `forced=True`. |
-| Can we finish today? | `rounds` estimates the remaining time at the current pace. Check `arrives_today` or `arrives_today_forced`. A party can start a march and finish it tomorrow. |
+| Can we finish today? | `rounds` estimates the remaining time at the current pace. Check `arrives_today` or `arrives_today_forced`. A meal or a missed one on the way can change the pace, so read [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] for what really happened. A party can start a march and finish it tomorrow. |
 
-Check `travel.town_id` and `travel.dungeon_ids` for the town and visible entrances to this adventure's dungeons here. Use `travel.crossed_percent` for progress across the current hex. [`travel.day`][osrlib.crawl.views.MarchDayView] shows the time spent marching, time left on a normal or forced march, and whether the party owes rest. Divide rounds by 360 for hours.
+`travel.town_id` names the town here, and `travel.entrances` lists the visible entrances to this adventure's dungeons. Offer `EnterDungeon` for an entrance whose `rejections` is empty. In the same way, `travel.set_out_rejections`, `enter_town_rejections`, `leave_dungeon_rejections`, and `rest_rejections` say when to offer `SetOut`, `EnterTown`, `LeaveDungeon`, and `Rest`, in every mode. Use `travel.crossed_percent` for progress across the current hex. [`travel.day`][osrlib.crawl.views.MarchDayView] shows the time spent marching, time left on a normal or forced march, and whether the party owes rest. Divide rounds by 360 for hours.
 
 ## Start a game on a map
 
@@ -216,9 +216,9 @@ Following a road, trail, or river prevents a wrong turn. So does leaving a city 
 
 A lost party gets its bearings when any of these things happens.
 
-- It reaches a town hex, sees a landmark, or gains a guide.
+- It reaches a town hex, sees a landmark, or gains a guide. A landmark that shares its name with another doesn't count.
 - The land contradicts the chart. A road ends unexpectedly, a shore appears too soon, or a landmark that should be in sight is missing. Even on a blank chart, the players know where the map ends.
-- It recognizes a named place or dungeon entrance marked elsewhere on the chart.
+- It recognizes a named place, dungeon entrance, or pile of goods marked elsewhere on the chart. A place that shares its name and description with another doesn't count.
 - It reaches a hex named in a [trigger or quest](gates-triggers-quests.md#reaching-a-hex).
 
 When [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] arrives, **redraw the whole chart** from the next player view. In the forest example, both discoveries move to their true addresses, along with any sites the party found there. Moving only the party marker would leave the old trail on the map. If the party gets its bearings as a game opens, the first view already shows the correction and there's no event.
@@ -227,7 +227,7 @@ When [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] arrives, **r
 
 To give players a reliable way through a forest, draw a trail they can follow. To let them choose their route, give them a guide. For example, set `guided_when` on the adventure's placement to require a flag that an informant sets when they give the party a surveyor's map. The guide works as long as all the conditions hold.
 
-To help the party find one destination, give a named place a `landmark_range`. In the Ashvale, the party can see Crow Tor from two hexes away. Seeing it restores the party's bearings. Only steps that bring the party closer to the tor get its protection. Read `travel.landmarks` for each visible landmark's name and directions, then check the corresponding moves before offering them. See [how to set up the chart and guides](settings-and-hex-maps.md#choose-what-the-players-know).
+To help the party find one destination, give a named place a `landmark_range`. In the Ashvale, the party can see Crow Tor from two hexes away. Seeing it restores the party's bearings, as long as no other landmark has the same name. Only steps that bring the party closer to the tor get its protection. Read `travel.landmarks` for each visible landmark's name and directions, then check the corresponding moves before offering them. See [how to set up the chart and guides](settings-and-hex-maps.md#choose-what-the-players-know).
 
 ## Camp or force the march
 
@@ -247,9 +247,9 @@ Read [`ForagingEvent`][osrlib.crawl.events.ForagingEvent] for the result before 
 
 If the party needs to travel light, use [`DropItems`][osrlib.crawl.commands.DropItems] to leave gear or treasure on the current hex. Anything the party drops joins the same pile as treasure left by slain monsters. A pile outside the mine at Crow Tor stays outside, even when the party steps into the entrance.
 
-While traveling, check `game.view("player").piles.get("pile")` for the pile here. Dropping goods takes no time. [`TakeTreasure(feature_id="pile")`][osrlib.crawl.commands.TakeTreasure] takes one turn and leaves behind anything that won't fit. The party can come back for the rest on another trip. [Treasure earns XP only once](../adaptations.md#what-the-party-picks-up-again). With awards on return, a find left here still counts when the party brings it home.
+While traveling, check `game.view("player").piles.get("pile")` for the pile here. Dropping goods takes no time. [`TakeTreasure(feature_id="pile")`][osrlib.crawl.commands.TakeTreasure] takes one turn and leaves behind anything that won't fit. The party can come back for the rest on another trip. `travel.chart.piles` has the address of every pile the players know about, so mark them on the map. A lost party's piles are where it believes it left them. [Treasure earns XP only once](../adaptations.md#what-the-party-picks-up-again). With awards on return, a find left here still counts when the party brings it home.
 
-If everyone falls on the road, [`CarryOn`][osrlib.crawl.commands.CarryOn] adds any items an unfinished adventure needs to the pile where the party fell. The rest of what the fallen carried is lost. The new party [starts in town](carrying-a-party.md#decide-when-to-hand-off) and can return for them.
+If everyone falls on the road, [`CarryOn`][osrlib.crawl.commands.CarryOn] adds any items an unfinished adventure needs to the pile where the party fell. The rest of what the fallen carried is lost. If the party was lost, a `BearingsFoundEvent` with the reason `fall` corrects the chart. The new party [starts in town](carrying-a-party.md#decide-when-to-hand-off) and can return for them.
 
 ## Enter a dungeon or a town
 
