@@ -557,17 +557,33 @@ def _open_state_problems(session: GameSession) -> list[str]:
         problems.append(f"mode is {session.mode.value!r}, and the save has an open encounter")
     if session.mode not in _BATTLE_MODES and session.battle is not None:
         problems.append(f"mode is {session.mode.value!r}, and the save has an open battle")
+    location = session.dungeon_state.location.kind
+    outdoors = location == "wilderness"
     if session.battle is not None:
+        if (session.battle.range_scale == 3) != outdoors:
+            problems.append("the battle's range_scale disagrees with the party location")
         if session.mode is SessionMode.TACTICAL and session.battle.grid is None:
             problems.append("mode is 'tactical', and the save's battle has no grid")
         if session.mode is SessionMode.BATTLE and session.battle.grid is not None:
             problems.append("mode is 'battle', and the save's battle has a grid, which only a tactical battle has")
         if session.battle.grid is not None and session.encounter is not None:
             problems.extend(_grid_problems(session, session.encounter, session.battle.grid))
-    if session.mode in _DUNGEON_MODES and session.dungeon_state.location.kind != "dungeon":
+    if session.mode in (SessionMode.EXPLORING, SessionMode.TACTICAL) and location != "dungeon":
         problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE) and location == "town":
+        problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    if session.encounter is not None:
+        if session.encounter.campfire and not outdoors:
+            problems.append("a campfire needs a wilderness encounter")
+        if outdoors and (
+            session.encounter.area_ref is not None
+            or session.encounter.entered_from is not None
+            or session.encounter.fled_through is not None
+            or session.encounter.supplied_field is not None
+        ):
+            problems.append("a wilderness encounter cannot have a dungeon area, door or battlefield")
     problems.extend(_journey._session_place_problems(session))
-    if session.mode is SessionMode.TRAVELING and session.dungeon_state.location.kind != "wilderness":
+    if session.mode is SessionMode.TRAVELING and not outdoors:
         problems.append("mode is 'traveling', and the party location isn't on the road")
     if session.mode is SessionMode.TOWN and session.dungeon_state.location.kind == "wilderness":
         problems.append("mode is 'town', and the party location is on the road")
@@ -831,9 +847,6 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
 _BATTLE_MODES = (SessionMode.BATTLE, SessionMode.TACTICAL)
 """The modes the session is in only while a battle is open."""
 
-_DUNGEON_MODES = (SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL)
-"""The modes the session is in only while the party stands in a dungeon."""
-
 _STANCES = frozenset(ReactionResult)
 """The stances an open encounter can have. The session gives it one as it opens, before any command ends."""
 
@@ -907,6 +920,8 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
 
 
 _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
+    EncounterState: frozenset({"campfire"}),
+    BattleState: frozenset({"range_scale"}),
     _Opening: frozenset({"campaign_id", "run_number"}),
     Campaign: frozenset({"setting", "from_party_state"}),
     CampaignAdventure: frozenset({"placement"}),

@@ -66,7 +66,7 @@ Mark dungeon entrances independently with [`SitePlacement.charted`][osrlib.crawl
 
 ### Choose how the party finds its way
 
-- Set [`HexSpec.landmark_range`][osrlib.crawl.region.HexSpec.landmark_range] to the greatest distance in hexes at which the party recognizes a place. Use `0` for a milestone visible only on its hex, `2` for Crow Tor, or up to `99`. Omit it for an ordinary named place. A landmark restores bearings on sight, even on a blank chart. Give each one a name of its own, because two with the same name tell a lost party nothing.
+- Set [`HexSpec.landmark_range`][osrlib.crawl.region.HexSpec.landmark_range] to the greatest distance in hexes at which the party can see a landmark, from `0` to `99`. Use `0` for a milestone visible only on its hex and `2` for Crow Tor. Omit the field for an ordinary named place. Give each landmark a unique name if you want it to restore bearings on sight. Players can still follow a landmark that shares its name with another.
 - Set [`AdventurePlacement.guided_when`][osrlib.crawl.adventure.AdventurePlacement.guided_when] to one or more conditions on the adventure's flags, items, or characters. All must hold and none can consume an item. An empty sequence gives the party no guide. A guide restores bearings and prevents wrong turns in any direction.
 
 For example, an informant can reveal the mine and give the party a reliable map at the same time. Have a [trigger](gates-triggers-quests.md#patterns-and-conditions) set `map_found` to `True`.

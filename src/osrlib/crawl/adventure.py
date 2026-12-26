@@ -2873,13 +2873,13 @@ def _validate_hazard_modes(
 ) -> None:
     """Refuse a hazard that moves the party at a place in a list of consequences where the session can't rely on it.
 
-    The session drops such a hazard in town and on the road, and in an encounter unless the monsters are calm, which an
-    author can't count on. So this walks a trigger's consequences or a quest's rewards in order and tracks the mode the
-    party is in, from `mode`, the one the list starts in. `None` is a mode nothing settles, which accepts the hazard.
-    The walk follows what the session does with each consequence: a `PlaceParty` is refused in an encounter, or held
-    until the encounter ends when it ends the expedition, a spawn is refused in town and on the road, and an
-    `EndEncounter` does nothing with no encounter open. `site` is what an error calls a consequence, before its
-    position.
+    A transition requires a dungeon. During an encounter it also requires calm monsters, which an author can't
+    count on. Track the mode through a trigger's consequences or a quest's rewards. Accept the hazard when
+    the mode is unknown (`None`).
+
+    A spawn on the road opens an encounter that returns to `traveling`. Reinforcements don't change where
+    play resumes. During an encounter, the game refuses `PlaceParty` unless it ends the expedition, in which
+    case the party returns to town when the encounter ends. Errors identify the consequence by `site` and position.
     """
     reasons = {
         SessionMode.TOWN: "in town, where no hazard moves it; put a place_party into a dungeon before it",
@@ -2896,8 +2896,10 @@ def _validate_hazard_modes(
             mode = _PLACED_MODES[consequence.location.kind]
         elif isinstance(consequence, SpawnMonsters | SpawnNpcParty) and mode not in (
             SessionMode.TOWN,
-            SessionMode.TRAVELING,
+            SessionMode.ENCOUNTER,
         ):
+            if mode is SessionMode.TRAVELING:
+                after_encounter = mode
             mode = SessionMode.ENCOUNTER
         elif isinstance(consequence, EndEncounter) and mode is SessionMode.ENCOUNTER:
             mode, after_encounter = after_encounter, SessionMode.EXPLORING

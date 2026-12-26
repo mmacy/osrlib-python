@@ -317,6 +317,7 @@ def test_award_immediate_xp_refuses_a_negative_amount():
 def test_spawn_monsters_lists_the_modes_it_can_be_accepted_in():
     assert SpawnMonsters.allowed_modes == {
         SessionMode.EXPLORING,
+        SessionMode.TRAVELING,
         SessionMode.ENCOUNTER,
         SessionMode.BATTLE,
         SessionMode.TACTICAL,
@@ -331,7 +332,7 @@ def test_spawn_monsters_lists_the_modes_it_can_be_accepted_in():
 
 
 def test_spawn_npc_party_lists_the_modes_it_can_be_accepted_in():
-    assert SpawnNpcParty.allowed_modes == {SessionMode.EXPLORING}
+    assert SpawnNpcParty.allowed_modes == {SessionMode.EXPLORING, SessionMode.TRAVELING}
     spawn = SpawnNpcParty(party_kind="basic", distance_feet=FAR)
     assert session().execute(spawn).accepted
     for setup in (friendly_encounter, battle):

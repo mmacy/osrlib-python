@@ -54,11 +54,10 @@ These commands have additional restrictions.
 - [`PlaceParty`][osrlib.crawl.commands.PlaceParty] is legal only in `town`, `traveling`, `exploring`, and
   `game_over`. It can't move the party out of an open encounter, and in `victory` or `left` it would
   restart play.
-- [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] is legal only in `exploring`,
-  `encounter`, `battle`, and `tactical`, because an encounter needs the party on a dungeon cell.
-  [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] is legal only in `exploring`, because
-  it opens a new encounter. Neither is legal once the session has ended, because it would
-  restart play.
+- [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] and
+  [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] open encounters in `exploring` and `traveling`.
+  Only `SpawnMonsters` can add a group in `encounter`, `battle`, or `tactical`. Neither works in town
+  or after play ends.
 - [`EndEncounter`][osrlib.crawl.commands.EndEncounter] is legal only in `encounter`,
   `battle`, and `tactical`, because it closes the open encounter.
 - [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] is legal only in `encounter`,
@@ -174,7 +173,7 @@ The commands, grouped by what the party is doing:
   with one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] per member. It's
   the only play command that gives the party an order in `battle`. Most referee commands, including
   [`EndEncounter`][osrlib.crawl.commands.EndEncounter], work in `battle` too.
-- Fighting on a grid (`tactical`): [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+- Fighting on a dungeon grid (`tactical`): [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
   [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
   [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn], when the ruleset's
   [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. The referee command
@@ -1127,13 +1126,18 @@ class SetPartyColumns(Command):
     The SRD leaves the party's formation to the players: "players may decide to move in a two-column
     formation, with well-armoured characters in front, weaker characters in the middle, and a rear guard. The
     group may define different standard marching orders for common situations (e.g. standard exploration,
-    combat, ...)". Without this command, the party stands as many abreast as the space allows, so in an open
+    combat, opening doors, searching, etc.)." In a dungeon the default is as many abreast as fit, so in an open
     room every member of a small party is in the front rank. Send `columns=2` and the party keeps two abreast
     wherever the space is wider, so its back ranks stay out of melee until a member in front falls or moves.
-    Send `columns=None` to stand as wide as the space allows again.
+    Send `columns=None` to restore the default.
+
+    On a wilderness hex, the default is three abreast. With
+    [`formation_width_limit`][osrlib.core.ruleset.Ruleset.formation_width_limit] on, enemies in melee
+    share four more places than there are members in the row facing them. A row of two gives six enemies
+    room to strike. A member who advances alone faces five.
 
     The setting is [`Party.columns`][osrlib.crawl.party.Party.columns]. It lasts across battles, until you send
-    this command again, and it's saved with the party. Each rank of the party holds the smaller of `columns` and
+    this command again, and it's saved with the party. In a dungeon each rank holds the smaller of `columns` and
     the space's width, [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]. The
     monsters' front rank and an area's footprint keep the space's width, so the monsters that can reach a narrow
     line are as many as before, and each member in front faces more of them.
@@ -1210,7 +1214,7 @@ class SetPartyColumns(Command):
     command_type: Literal["set_party_columns"] = "set_party_columns"
     columns: int | None = None
     """How many members stand side by side at most, from 1 to the number of members in the party, or `None` to
-    stand as many abreast as the space allows, which is how a party stands until it sends this command. The bound
+    restore the default (three abreast on a hex, as many as fit in a dungeon). The bound
     counts the dead, because a dead member keeps a place in the party until a
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes them out, and can be raised. So a setting sent while
     every member lived can be sent again after a death. The setting in force is always accepted, even after a
@@ -5092,8 +5096,9 @@ class CarryOn(Command):
 
     Events:
         In a dungeon or on the road, [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] for each member who
-        drops required items. If the party was lost when it fell, a
-        [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] with reason `fall` tells the players where.
+        drops required items. If the fallen party's chart needs correction,
+        [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] follows with `reason="fall"`.
+        It reports the hex where the party fell outdoors or where it went underground.
         Then [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] with
         reason `left_behind` for each departing member, followed by the events of `Rejoin` for each
         returning character. In town, [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] reports
@@ -5581,9 +5586,9 @@ class EngageBattle(Command):
     surprised at the start of the encounter, the party gets a free first round. During a
     pursuit, the party turns and fights, and each group stands where the chase has left it, as
     its [`EncounterGroup.distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet] shows,
-    and no nearer than 5'. Once the battle has
-    started, send one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for
-    each round.
+    and no nearer than 5'. In `battle` mode, send one
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] per round. A fight on a hex always uses
+    this mode. In a tactical dungeon battle, use [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound].
 
     Modes:
         `encounter`
@@ -6118,7 +6123,7 @@ class BattleDeclaration(_Model):
       charge, and a strike is a melee attack, so only a member in the group's `front_rank` can
       strike with one. A staff is slow, so the strike comes after both sides' blocks, as an
       `attack` with the staff does, and it spends the charge then. A strike can name a living monster
-      of the group's front rank in `targets`, on the terms of an `attack` that names one, and a
+      within melee reach in `targets`, on the terms of an `attack` that names one, and a
       strike that names a fallen creature is refused with `battle.declaration.unknown_target` and the
       reason `"fallen"`. A use of the staff of power
       or wizardry with no `target_group_id` is one of their other powers instead, like the cone
@@ -6252,7 +6257,8 @@ class BattleDeclaration(_Model):
     that strikes or covers an area. A use of the staff of power or wizardry without it is one of the
     staff's other powers, not a strike. An area spell aimed at a group isn't placed at a point,
     because an abstract battle has no positions inside a group. It covers the group's living members
-    in the order they were spawned, as many as its size and the party's rank width allow. An area
+    in the order they were spawned. In a dungeon the formation width limits how many fit across the area.
+    On a hex each five feet across the area covers one creature, whatever the party's formation. An area
     that deals damage also covers each of the group's fallen creatures that the damage still counts
     against, such as a troll's body under a *fire ball*, and never an ordinary corpse.
 
@@ -6262,9 +6268,10 @@ class BattleDeclaration(_Model):
     spell's range is checked against the caster's distance to that member. A spell whose area is
     the caster's own, such as *protection from evil 10' radius*, whose range is "10’ around the
     caster", is always centred on the caster, and the session refuses another member's id with
-    `battle.declaration.area_around_caster`. The area reaches each living member whose rank, among
-    the rows that [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] lists, lies within
-    half the area's extent of the centre's rank: a sphere's radius, or half a square's side. The
+    `battle.declaration.area_around_caster`. In a dungeon use the rows that
+    [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] lists. On a hex count rows as wide as
+    the area. The area reaches each living member whose row lies within half the area's extent of
+    the centre's row, a sphere's radius or half a square's side. The
     rows count as 10' apart, as a cell is deep, and a row that stands farther back starts at its
     own distance. So a 10' radius centred on a member in the second row of a 10' corridor reaches
     the first three rows, and one centred on the third row reaches the second and third. An area
@@ -6453,10 +6460,11 @@ class BattleDeclaration(_Model):
     spell on a monster follows the rule for melee, because the OSE SRD's touch needs a melee
     attack roll. The caster has to stand in the party's front rank toward the monster's group, or
     the session refuses the cast with `battle.declaration.not_in_front_rank`. The monster has to
-    be one of its group's first living monsters, as many as
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], or the
-    session refuses the cast with `combat.attack.out_of_reach`, whose `target` param is the
-    monster's id.
+    be within melee reach. Each group presents its own first living members, up to
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]. On a hex the
+    party can also reach every enemy with a place to strike it. For a monster beyond that reach,
+    the game refuses the cast with `combat.attack.out_of_reach`.
+    The `target` parameter is the monster's id.
 
     An `attack` or a thrown flask can name one creature of the group in `target_group_id` here,
     from the group's [`members`][osrlib.crawl.views.EncounterGroupView.members], to choose what the
@@ -6464,14 +6472,13 @@ class BattleDeclaration(_Model):
     member can see in its reachable rank, as it always has.
 
     - An `"alive"` entry is the target when the member can see it and reach it. A melee blow reaches
-      the group's front rank, its first living members as many as
-      [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], and a
-      shot or a thrown flask reaches any member of the group at the group's range. The entry's
+      the group's front rank and, on a hex, every enemy with a place to strike the party. A shot or
+      a thrown flask reaches any member of the group at the group's range. The entry's
       [`helpless`][osrlib.crawl.views.EncounterMemberView.helpless] says when the players can see
       that it's asleep, paralysed, or turned to stone, and a melee blow at such a creature hits
       without a roll. A thief's back-stab, in the free round or from hiding, can name one too. When
       the blow comes up and the creature has died, left the group, turned invisible, or, for a
-      melee blow, left the front rank, the blow goes to the first living, visible monster of the
+      melee blow, moved out of reach, the blow goes to the first living, visible monster of the
       front rank, as a blow that names nobody does, because the SRD's Combat page says "Other
       actions need not be declared". The `AttackRolledEvent` names the monster actually struck.
       The blow fizzles only when the group has no such monster either. A second blow under *haste*
@@ -6493,7 +6500,7 @@ class BattleDeclaration(_Model):
     The session refuses an `attack` or a flask with `battle.declaration.unknown_target`, whose
     `reason` param is `"count"` for more than one id, `"not_in_group"` for an id that isn't a
     creature of the group, `"back_stab"` for a back-stab at a fallen creature, and `"out_of_reach"`
-    for a melee blow at a living creature behind its group's front rank. An invisible living
+    for a melee blow at a living creature beyond melee reach. An invisible living
     creature gets `battle.declaration.invisible_target`, as a spell aimed at it does. To learn which
     creatures a member can strike, judge the attack in
     [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] with a
@@ -6881,7 +6888,7 @@ class ResolveBattleRound(Command):
     [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers]. Construct a
     [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] for each of them, and
     send them all in one command. Repeat until the session leaves `battle`. It moves to
-    `exploring` when the battle and its encounter end, to `encounter` when a retreat turns
+    `traveling` on a hex or `exploring` in a dungeon when the party wins, to `encounter` when a retreat turns
     into a pursuit, and to `game_over` when every party member is dead or turned to stone.
     When no member can act, `declarers` is empty: send the round with no declarations, and the
     monsters take their turns.
@@ -6995,7 +7002,7 @@ class ResolveBattleRound(Command):
           once the round's moves are made, and a touch spell reaches 5'. A touch spell on a
           monster also gets `battle.declaration.not_in_front_rank` when the caster isn't in the
           party's front rank toward the monster's group, and `combat.attack.out_of_reach` when the
-          monster isn't in its group's front rank.
+          monster is beyond melee reach.
         - Turn-undead declarations: `magic.turning.not_a_turner` and
           `magic.turning.caster_incapacitated`. A turning also gets
           `battle.declaration.no_target` when no living monster is left in any group that
@@ -7840,7 +7847,7 @@ class SetBattlefield(Command):
     [`derive_field`][osrlib.crawl.tactical.derive_field] and places combatants deterministically via
     [`place_combatants`][osrlib.crawl.tactical.place_combatants] with zero RNG draws:
 
-    - In `encounter` mode (when [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`):
+    - In a dungeon encounter with [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] set to `"tactical"`:
       stores the map on the encounter for the upcoming battle.
     - In `tactical` mode before round 1 is declared (and before any monster surprise round): replaces the derived map
       and re-places all combatants immediately.
@@ -7853,7 +7860,7 @@ class SetBattlefield(Command):
 
     Rejections:
         - `session.command.wrong_mode` - session is in neither `encounter` nor `tactical` mode.
-        - `tactical.field.abstract` - submitted in `encounter` mode while `Ruleset.combat_mode` is `"abstract"`.
+        - `tactical.field.abstract` - the encounter is on a hex or `Ruleset.combat_mode` is `"abstract"`.
         - `tactical.field.round_declared` - submitted in `tactical` mode after `DeclareTacticalRound` opened round 1 or
           a monster surprise round ran.
         - `tactical.field.bad_anchor` - `party_anchor` or `monster_anchor` is out of bounds or blocked (`anchor` param
@@ -8609,13 +8616,12 @@ class ApplyHazard(Command):
 
     An effect with a [`transition`][osrlib.crawl.dungeon.TrapEffect.transition] moves the whole party when a member
     fails the save, or always when there is no save, and then the arrival's own checks run, as after a trap's chute. The
-    session accepts one while the party explores a dungeon, and in an encounter with calm monsters, ones that are
+    game accepts one only in a dungeon, while exploring or in an encounter with calm monsters, ones that are
     `indifferent` or `friendly`. That encounter ends as `departed` before the party moves, as when a trap's chute moves
     it. An [`EndEncounter`][osrlib.crawl.commands.EndEncounter] later in the same trigger then ends the encounter the
     party landed in, or is dropped with a note when it landed in none. For a move with no save and no harm, use
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty]. As a quest's reward, one that moves the party is dropped with a
-    note when the quest completes in town, in front of monsters that aren't calm, or in a victory, so use it only for a
-    quest that can complete nowhere but in the dungeon.
+    note when the quest completes in town, on a hex, in front of monsters that aren't calm, or in a victory.
 
     In a trigger's consequence, an entry of `character_ids` is a selector:
     [`ACTOR_SELECTOR`][osrlib.crawl.triggers.ACTOR_SELECTOR], `"@actor"`, for the member who did what the trigger
@@ -8627,11 +8633,11 @@ class ApplyHazard(Command):
 
     Modes:
         `town`, `traveling`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`, `left`. An effect
-        that moves the party is accepted in `exploring`, and in `encounter` in front of calm monsters.
+        that moves the party requires a dungeon and either `exploring` or `encounter` with calm monsters.
 
     Rejections:
         - `session.command.wrong_mode` - the effect has a `transition`, and the party is neither exploring a dungeon nor
-          in an encounter with calm monsters.
+          in a dungeon encounter with calm monsters.
         - `session.command.unknown_member` - an entry of `character_ids` matches no party member.
         - `party.member.dead` - a member it names is dead.
         - `party.member.petrified` - a member it names is turned to stone, which no trap harms.
@@ -10278,12 +10284,13 @@ class RollFlag(Command):
 class SpawnMonsters(Command):
     """Referee: create monsters at a distance from the party, in a new encounter or the open one.
 
-    Use it for an encounter you decide on, like monsters an LLM referee brings in or
-    a scripted ambush. Use it also for monsters that arrive during a fight, like the
-    animals a lycanthrope summons. The party must be standing in a dungeon, because
-    encounters take place on the dungeon grid, so the command isn't legal in `town`. It isn't
-    legal once the session has ended either, because it would start new play. Set exactly one of
-    `count_dice` and `count_fixed`, or constructing the command fails validation.
+    Use this command for a scripted ambush or for reinforcements, such as the animals a lycanthrope
+    summons. The party must be in a dungeon or on the road. Set exactly one of `count_dice` and
+    `count_fixed`, or constructing the command fails validation.
+
+    On a wilderness hex, give the actual distance in feet. A fight there always uses
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound]. When the party wins, play
+    resumes in `traveling` on the same hex. Slain monsters leave their treasure in the pile there.
 
     The monsters roll their hit points. For a creature the adventure states hit points for, such as
     a named villain who comes to a noise, set `hit_points` as well as `count_fixed`.
@@ -10305,7 +10312,7 @@ class SpawnMonsters(Command):
       started.
 
     Modes:
-        `exploring`, `encounter`, `battle`, `tactical`
+        `exploring`, `traveling`, `encounter`, `battle`, `tactical`
 
     Rejections:
         - `session.command.wrong_mode` - the party is in town, or the session has ended.
@@ -10337,7 +10344,7 @@ class SpawnMonsters(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+        {SessionMode.EXPLORING, SessionMode.TRAVELING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
     )
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
@@ -10364,14 +10371,15 @@ class SpawnMonsters(Command):
     command again while the encounter is open, and the new group joins it. The session refuses
     that second command during a pursuit."""
     distance_feet: int = Field(ge=0)
-    """The farthest away the monsters appear, in feet. A new encounter opens at this distance, and
+    """How far away the monsters appear, in feet. On a hex, 450 puts them 150 yards away.
+    In a dungeon, a new encounter opens at this distance, and
     a group that joins an open encounter starts at it, unless the space around the party is
     smaller. The session caps the distance at that space, as it caps a rolled one: a keyed
     area's extent from the party's cell when the encounter is the area's, and otherwise the
     party's longest straight line of sight. So 60 feet in a room 20 feet across puts the
     monsters 20 feet away, and the encounter reports 20. The cap draws nothing. The distance
     determines whether missiles reach, how long closing in takes, and whether the party can
-    outrun the monsters. B/X uses 2d6 times 10 feet for a wandering encounter, so a number in
+    outrun the monsters. B/X uses 2d6 times 10 feet for a wandering dungeon encounter, so a number in
     that range is typical. `0` puts them right next to the party."""
     stance: ReactionResult | None = None
     """The monsters' reaction, used instead of a reaction roll, as
@@ -10434,17 +10442,16 @@ class SpawnMonsters(Command):
 class SpawnNpcParty(Command):
     """Referee: generate a party of NPC adventurers and open an encounter with them.
 
-    An NPC adventurer is a character the engine generates, with a class, a level, and gear,
-    rather than a monster from the catalog. The party must be standing in a dungeon with no
-    encounter already open, so the command is legal only in `exploring`. Unlike
-    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters], it can't add a group to an open
-    encounter.
+    Use this command in a dungeon or on the road when there's no open encounter. The game
+    generates characters with classes, levels and gear. On a hex, give `distance_feet` in feet,
+    just as you would in a dungeon. Only [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]
+    can add a group to an open encounter.
 
     Set `count_fixed` for a band of an exact size, `count_dice` to roll the size, or neither
     to roll the B/X number for `party_kind`. Setting both fails validation.
 
     Modes:
-        `exploring`
+        `exploring`, `traveling`
 
     Rejections:
         - `session.command.wrong_mode` - the party is in town, an encounter or a battle is
@@ -10456,7 +10463,7 @@ class SpawnNpcParty(Command):
         [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters].
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.TRAVELING})
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
 
@@ -10501,7 +10508,7 @@ class EndEncounter(Command):
 
     Use it when the party pays a toll, bluffs the guards, or walks away from monsters that let
     it go. The session closes the encounter the same way it does when the party wins or gets
-    away, and then switches to `exploring`:
+    away. Play resumes in `traveling` on the same hex or `exploring` in a dungeon.
 
     - Monsters that were slain earlier in the encounter, or that fled, are still fleeing, or
       were turned, count as defeated and are worth experience. So does each afraid member of a

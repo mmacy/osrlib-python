@@ -278,9 +278,9 @@ class HexSpec(_Model):
     """The place's [`HexAddress`][osrlib.crawl.region.HexAddress] on the map. Only one place can occupy a hex, but it
     can share the hex with a town or a dungeon entrance."""
     name: str = Field(min_length=1)
-    """Name for players, from 1 to 200 characters, such as `"Crow Tor"`. It can't be blank. Seeing one of two places
-    with the same name and description doesn't tell a lost party where it is, and neither does seeing one of two
-    landmarks with the same name from afar."""
+    """A nonblank name for players, such as `"Crow Tor"`. Setting validation limits it to 200 characters.
+    To recognize a place on arrival, the party needs a unique combination of name and description.
+    From a distance, only the landmark's name identifies it."""
     description: str = ""
     """Text for players who have the hex on their chart, whether they've been there or the map charts it from the
     start. Leave it empty to supply only a name."""
@@ -288,8 +288,8 @@ class HexSpec(_Model):
     """Optional text for the referee alone. Put secrets here and leave this field off player maps."""
     landmark_range: StrictInt | None = Field(default=None, ge=0, le=99)
     """Maximum distance in hexes at which travellers recognize the landmark, from 0 to 99 inclusive. Use 0 for a
-    landmark recognizable only in its own hex. Seeing a landmark restores bearings. Moving closer to one in sight
-    prevents a wrong turn. The default, `None`, marks an ordinary place."""
+    landmark visible only on its hex. Seeing a landmark with a unique name restores bearings. Moving closer to
+    any visible landmark prevents a wrong turn. The default, `None`, marks an ordinary place."""
 
     @field_validator("name")
     @classmethod

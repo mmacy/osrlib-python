@@ -84,13 +84,15 @@ _BETWEEN_ENCOUNTERS = frozenset({SessionMode.TOWN, SessionMode.TRAVELING, Sessio
 # where the session can accept it. A terminal session withholds all three, because each
 # would resume play, except that `PlaceParty` stays legal in `game_over`, where carrying
 # the fallen to town is the first step of the revival flow. `PlaceParty` can't move the
-# party out of an open encounter. `SpawnMonsters` needs the party on a dungeon cell, and
-# `SpawnNpcParty` opens a new encounter, so it needs one with no encounter open.
+# party out of an open encounter. Both spawns work in a dungeon or on the road.
+# Only `SpawnMonsters` can add a group to an open encounter.
 SPAWN_AND_PLACE_CARVE_OUTS = {
     "place_party": frozenset(SessionMode) - _BETWEEN_ENCOUNTERS - {SessionMode.GAME_OVER},
     "spawn_monsters": frozenset(SessionMode)
-    - frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}),
-    "spawn_npc_party": frozenset(SessionMode) - frozenset({SessionMode.EXPLORING}),
+    - frozenset(
+        {SessionMode.EXPLORING, SessionMode.TRAVELING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+    ),
+    "spawn_npc_party": frozenset(SessionMode) - frozenset({SessionMode.EXPLORING, SessionMode.TRAVELING}),
 }
 
 # The referee commands that act on an open encounter, so only the three modes that have

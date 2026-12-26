@@ -40,6 +40,8 @@ Nothing in the level describes a battlefield. The app walks the party in with th
 
 ## Draw the field from the player view
 
+If you add [overland travel](../guides/overland-travel.md#fight-in-the-open), open the grid only when `view.mode == "tactical"`. On a hex, even a game with tactical combat enabled uses `"battle"`. Show groups and distances in feet and submit one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for the whole party. `view.encounter.tactical` is then `None`.
+
 Members and monsters need short names a player can type. A member goes by a number in marching order, and a monster by a letter taken from its id, which the session numbers in the order it spawns monsters, so the letter never changes during the battle:
 
 ```{.python .no-run}

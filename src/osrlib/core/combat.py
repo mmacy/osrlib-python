@@ -132,7 +132,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic import ConfigDict, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from osrlib.core._arguments import (
     _require_bool,
@@ -400,6 +400,13 @@ class AttackContext(_Model):
     dagger is. The OSE SRD gives such an attack one limit and no bands, so a missile takes no
     range modifier, and `validate_attack` rejects it past the limit.
     """
+
+    range_scale: Literal[1, 3] = Field(default=1, exclude_if=lambda scale: scale == 1)
+    """Multiplier for the missile's range limits. Use 1 in a dungeon (the default) or 3 on a wilderness hex.
+
+    Pass the original attack and the actual distance in feet. For example,
+    `AttackContext(distance_feet=450, range_scale=3)` puts a target at the long range limit of a short bow.
+    Melee reach stays at 5 feet."""
 
     situational_modifier: int = 0
     """The referee's adjustment to the attack roll, like −1 to −4 for cover, or +2 against a sleeping dragon."""
@@ -1229,6 +1236,11 @@ def _is_missile_use(attack: Attack, context: AttackContext) -> bool:
     return True
 
 
+def _scaled_feet(feet: int, range_scale: Literal[1, 3]) -> int:
+    """Convert a movement rate or range to feet where the encounter takes place."""
+    return feet * range_scale
+
+
 def _range_band_modifier(attack: Attack, context: AttackContext) -> int | None:
     """Return +1/0/−1 for short/medium/long range, or `None` beyond long range.
 
@@ -1237,16 +1249,16 @@ def _range_band_modifier(attack: Attack, context: AttackContext) -> int | None:
     if isinstance(attack, MonsterAttack):
         if attack.range_feet is None or context.distance_feet is None:
             return 0
-        return 0 if context.distance_feet <= attack.range_feet else None
+        return 0 if context.distance_feet <= _scaled_feet(attack.range_feet, context.range_scale) else None
     ranges = _missile_ranges(attack)
     if ranges is None or context.distance_feet is None:
         return 0
     distance = context.distance_feet
-    if distance <= ranges.short.max_feet:
+    if distance <= _scaled_feet(ranges.short.max_feet, context.range_scale):
         return 1
-    if distance <= ranges.medium.max_feet:
+    if distance <= _scaled_feet(ranges.medium.max_feet, context.range_scale):
         return 0
-    if distance <= ranges.long.max_feet:
+    if distance <= _scaled_feet(ranges.long.max_feet, context.range_scale):
         return -1
     return None
 

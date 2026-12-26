@@ -180,6 +180,8 @@ except SaveVersionError:
 
 If you add a [setting](../guides/overland-travel.md) to the server's adventure, handle `"traveling"` when you switch on `view.mode`. Offer `Travel` and `Rest` on the road, `EnterTown` on a town hex, and `EnterDungeon` at a site. A successful `Travel` can stop short. Read `march_ended` for the outcome and `hex_entered` for the arrival. Refresh the view after entering town because the party may have won.
 
+Return the [movement rates and ranges](../guides/views-and-visibility.md#distances-on-a-hex) from the current view with each response. The server and client can both use feet throughout. A client that caches a bow's range by item ID alone would still show 450 feet for a short bow after the party enters a dungeon, where it reaches 150.
+
 Authored narrative also reaches web clients through `POST /sessions/{session_id}/commands` responses in two places:
 
 - **Quest and journal events**: Player-visible quest activations, objective completions, quest completions and failures, and journal entries appear in `events`, allowing incremental clients to display story updates without re-fetching `GET /sessions/{session_id}/view`.
