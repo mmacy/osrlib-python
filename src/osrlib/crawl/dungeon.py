@@ -79,7 +79,7 @@ print(crypt.level(1).edge((0, 0), Direction.NORTH).kind)
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from operator import not_
+from operator import is_none, not_
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import ConfigDict, Field, PrivateAttr, StrictInt, field_validator, model_validator
@@ -91,7 +91,7 @@ from osrlib.core.combat import _MAX_FALL_FEET, SaveCategory
 from osrlib.core.dice import _highest_total, _lowest_total, parse
 from osrlib.core.effects import Condition, ModifierSpec
 from osrlib.core.frozen import FrozenMap, _Model
-from osrlib.core.items import Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
+from osrlib.core.items import COIN_VALUES_CP, Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
 from osrlib.core.monsters import Element
 from osrlib.core.spells import SaveSpec
 from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, EncounterTableRow, ReactionResult, _spawn_count_dice
@@ -3352,6 +3352,17 @@ class DroppedItem(_Model):
     out."""
 
 
+class _PartyDrop(_Model):
+    """Treasure the party left here, grouped by trip for the return award."""
+
+    model_config = ConfigDict(frozen=True)
+
+    trip_id: str | None = Field(default=None, exclude_if=is_none)
+    coins: Coins = Field(default=Coins(), exclude_if=lambda amount: not amount.total_coins)
+    valuable_ids: tuple[str, ...] = Field(default=(), exclude_if=not_)
+    brought_cp: int = Field(default=0, ge=0, exclude_if=not_)
+
+
 class DropPile(_Model):
     """What lies on one cell's floor, waiting to be picked up.
 
@@ -3383,6 +3394,26 @@ class DropPile(_Model):
     """The gems and jewellery lying here, each with the id it had before it was dropped."""
     magic_items: list[MagicItemInstance] = []
     """The magic items lying here, each with the charges or quantity it had before it was dropped."""
+    party_drops: tuple[_PartyDrop, ...] = Field(default=(), max_length=2, exclude_if=not_)
+    """The party's share of the coins and valuables, from earlier trips and the current trip.
+    An older save has no record of drops. Treat its pile as unclaimed treasure."""
+
+    @model_validator(mode="after")
+    def _drops_in_pile(self) -> Self:
+        if self.party_drops:
+            for kind in COIN_VALUES_CP:
+                if sum(getattr(drop.coins, kind) for drop in self.party_drops) > getattr(self.coins, kind):
+                    raise ValueError(f"the party dropped more {kind} than the pile holds")
+            pieces = {piece.instance_id: piece.value_gp * 100 for piece in self.valuables}
+            for drop in self.party_drops:
+                value = drop.coins.value_cp
+                for name in drop.valuable_ids:
+                    if name not in pieces:
+                        raise ValueError("a dropped valuable is missing from the pile or counted twice")
+                    value += pieces.pop(name)
+                if value < drop.brought_cp:
+                    raise ValueError("the party brought more than it dropped")
+        return self
 
 
 class KeyedGroupState(_Model):

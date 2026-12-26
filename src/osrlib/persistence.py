@@ -115,7 +115,7 @@ from osrlib.crawl.adventure import MAX_ID_LENGTH, Adventure, Setting, _disguise_
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
-from osrlib.crawl.dungeon import DroppedItem
+from osrlib.crawl.dungeon import DroppedItem, DropPile, _PartyDrop
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import _refuse_oversized_hiring
@@ -899,6 +899,9 @@ _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
     SettingState: frozenset({"regions"}),
     RegionState: frozenset({"items", "spells", "piles"}),
+    Expedition: frozenset({"drop_id"}),
+    DropPile: frozenset({"party_drops"}),
+    _PartyDrop: frozenset({"trip_id", "coins", "valuable_ids", "brought_cp"}),
     TownState: frozenset({"items", "spells"}),
     AdventureState: frozenset(
         {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
@@ -956,6 +959,7 @@ def _check_party_state(state: PartyState) -> int:
         )
     if state.expedition is not None:
         _check_expedition(state.expedition, state.party)
+        _check_issued_ids(state.allocator, {"trip": (state.expedition.drop_id,)})
     return items
 
 
@@ -1199,13 +1203,15 @@ def _check_party_references(session: GameSession) -> None:
     party, state = session.party_state, session.adventure_state
     clock = party.clock.rounds if state.left_round is None else state.left_round
     parked = [effect.effect_id for effect in state.parked_effects]
-    on_map: dict[str, list[str]] = {"magic-item": [], "valuable": []}
+    piles: dict[str, list[str]] = {"magic-item": [], "valuable": [], "trip": []}
     for prefix, instance_id in _region_instances(session.setting_state):
-        on_map[prefix].append(instance_id)
+        piles[prefix].append(instance_id)
+    for pile in state.dungeon.piles.values():
+        piles["trip"].extend(drop.trip_id for drop in pile.party_drops if drop.trip_id)
     _check_issued_ids(
         party.allocator,
         {
-            **on_map,
+            **piles,
             "monster": state.monsters,
             "npc": state.npcs,
             "effect": parked,

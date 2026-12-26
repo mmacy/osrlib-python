@@ -77,7 +77,7 @@ print(session.flags is session.adventure_state.flags, session.flags)
 import copy
 import re
 import unicodedata
-from operator import not_
+from operator import is_none, not_
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
@@ -472,6 +472,8 @@ class Expedition(_Model):
     treasure_baselines_cp: dict[str, Annotated[int, Field(ge=0)]] = {}
     """What each member brought on the trip, in copper pieces, keyed by member id. See
     [`GameSession.treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]."""
+    drop_id: str | None = Field(default=None, exclude_if=is_none)
+    """ID allocated when the party first drops treasure on this trip. It links the drops to the current snapshot."""
     wages_cp: int = Field(default=0, ge=0)
     """The retainers' wages the party has paid on the trip, in copper pieces. See
     [`GameSession.adventure_wages_cp`][osrlib.crawl.session.GameSession.adventure_wages_cp]."""

@@ -7,7 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from crawl_fixtures import build_party
-from osrlib.core.effects import EffectDefinition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
+from osrlib.core.items import Coins, ValuableInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import (
     Adventure,
@@ -59,7 +60,9 @@ from osrlib.crawl.dungeon import (
     LevelSpec,
     PartyLocation,
     TransitionSpec,
+    TreasureBundle,
 )
+from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
@@ -406,6 +409,39 @@ def test_two_adventures_put_keys_in_one_pile_and_only_the_returning_adventures_k
     assert [item.item_id for item in region.piles["0103"].items] == ["silver-key", "@tomb/silver-key"]
     play(back, TakeTreasure(feature_id="pile", recipient_id=LEAD))
     survives_a_save_and_a_replay(back)
+
+
+@pytest.mark.parametrize("outdoors", [True, False], ids=["hex", "cell"])
+@pytest.mark.parametrize("timing", ["immediate", "on_return"])
+def test_only_new_treasure_in_a_mixed_pile_earns_experience(outdoors, timing):
+    game = start(crypt() if outdoors else adventure(), ruleset=Ruleset(xp_award_timing=timing))
+    leave, home = (SetOut(), EnterTown()) if outdoors else (CRYPT, TravelToTown())
+    take = TakeTreasure(feature_id="pile", recipient_id=LEAD)
+    play(game, GrantCoins(character_id=LEAD, coins={"gp": 8, "sp": 10}))
+    play(game, GrantValuable(character_id=LEAD, kind="gem", value_gp=12, weight_coins=1))
+    drop = DropItems(character_id=LEAD, coins={"gp": 16, "sp": 10}, item_ids=("valuable-0001",))
+    play(game, leave, GrantCoins(coins={"gp": 8}), take, drop, take, home)
+    assert game.member(LEAD).xp == 2, "the eight gold pieces earned one award even after dropping and recovering them"
+    play(game, leave, drop, home)
+    play(game, GrantCoins(character_id=SECOND, coins={"cp": 1590}), leave)
+    survives_a_save_and_a_replay(game)
+
+    # The slain goblin adds 44 gp to the old pile. The first carrier has room for just ten coins of weight.
+    (goblin,) = game.spawn("goblin", 1)
+    goblin.conditions = (ActiveCondition(condition=Condition.DEAD, effect_id=None),)
+    gem = ValuableInstance(instance_id=game.allocator.allocate("valuable"), kind="gem", value_gp=16, weight_coins=1)
+    spoils = TreasureBundle(coins=Coins(pp=4, gp=4, sp=40), valuables=[gem])
+    group = EncounterGroup(
+        id="group-0001", label="goblin", monster_ids=[goblin.id], distance_feet=0, group_treasure=spoils
+    )
+    assert _drop_loot(game, EncounterState(kind="wandering", groups=[group], started_round=game.clock.rounds))
+    play(game, TakeTreasure(feature_id="pile", recipient_id=SECOND))
+    (remaining,) = game.view("player").piles.values()
+    assert remaining.coins == Coins(gp=16, sp=50)
+    assert game.member(LEAD).xp == (11 if timing == "immediate" else 2)
+    game = load_game(save_game(game))
+    play(game, take, home)
+    assert game.member(LEAD).xp == 13, "only the goblin's treasure adds another 11 XP per survivor"
 
 
 # ---------------------------------------------------------------------- several towns

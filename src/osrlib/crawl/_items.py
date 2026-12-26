@@ -23,7 +23,7 @@ from osrlib.core.items import (
     validate_unequip,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl._hauling import _DENOMINATIONS, _add_to_pile
+from osrlib.crawl._hauling import _DENOMINATIONS, _add_to_pile, _record_drop
 from osrlib.crawl._light import _burning_torches, _carry_lantern_lights, _douse_dropped_lanterns, _lanterns_carried
 from osrlib.crawl._magic_items import _attach_worn_item_effects, _release_instance_effects
 from osrlib.crawl._party_members import _consume_item, _find_item, _grant_mundane, _member_able, _remove_instance
@@ -317,6 +317,7 @@ def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[E
     for denomination in _DENOMINATIONS:
         setattr(purse, denomination, getattr(purse, denomination) - getattr(command.coins, denomination))
     if to_pile:
+        _record_drop(session, member.id, goods)
         _add_to_pile(session, goods)
     return [
         ItemsDroppedEvent(

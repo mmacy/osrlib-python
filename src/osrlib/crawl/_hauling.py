@@ -33,7 +33,7 @@ from osrlib.crawl._party_members import _load_limit_coins, _member_able
 from osrlib.crawl._stated_hit_points import _referee_companion_ids
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.commands import TakeTreasure
-from osrlib.crawl.dungeon import DroppedItem, DropPile, _pile_goods
+from osrlib.crawl.dungeon import DroppedItem, DropPile, _PartyDrop, _pile_goods
 from osrlib.crawl.events import ItemAcquiredEvent, ItemsLeftBehindEvent, LootDroppedEvent
 
 
@@ -378,7 +378,97 @@ def _spread_coins(session, carriers, coins: Coins) -> tuple[list[dict[str, int]]
     return takes, Coins(**left)
 
 
-def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], DropPile, int, list]:
+def _record_drop(session, member_id: str, goods: DropPile) -> None:
+    """Leave the trip's snapshot alone and move the member's share of it to the ground with their goods."""
+    from osrlib.crawl.session import _set_treasure_baseline
+
+    if not goods.coins.total_coins and not goods.valuables:
+        return
+    trip = session.party_state.expedition
+    brought = 0
+    if trip is not None:
+        if trip.drop_id is None:
+            trip.drop_id = session.allocator.allocate("trip")
+        value = goods.coins.value_cp + sum(piece.value_gp * 100 for piece in goods.valuables)
+        baseline = trip.treasure_baselines_cp.get(member_id, 0)
+        brought = min(value, baseline)
+        _set_treasure_baseline(session, member_id, baseline - brought)
+    goods.party_drops = (
+        _PartyDrop(
+            trip_id=trip.drop_id if trip is not None else None,
+            coins=goods.coins,
+            valuable_ids=tuple(piece.instance_id for piece in goods.valuables),
+            brought_cp=brought,
+        ),
+    )
+
+
+def _merge_drops(session, pile: DropPile, goods: DropPile) -> None:
+    """Keep at most two lots, older drops first. Only the current trip still has a snapshot."""
+    trip = session.party_state.expedition
+    current = trip.drop_id if trip is not None else None
+    lots: dict[str | None, _PartyDrop] = {}
+    for drop in (*pile.party_drops, *goods.party_drops):
+        key = current if drop.trip_id == current else None
+        prior = lots.get(key, _PartyDrop())
+        lots[key] = _PartyDrop(
+            trip_id=key,
+            coins=Coins(**{d: getattr(prior.coins, d) + getattr(drop.coins, d) for d in _DENOMINATIONS}),
+            valuable_ids=prior.valuable_ids + drop.valuable_ids,
+            brought_cp=prior.brought_cp + drop.brought_cp if key is not None else 0,
+        )
+    pile.party_drops = tuple(lots.values())
+
+
+def _recover_drops(session, haul: DropPile, leftovers: DropPile, carriers, takes, taken_goods) -> int:
+    """Return the value recovered from party drops, retaining the record for whatever stays behind.
+
+    Within each denomination the party takes its own coins first. For the immediate award exclude every
+    recovery. The return award already compares against this trip's starting value, so increase the snapshot
+    only for recoveries from earlier trips. Restore each carrier's baseline in case they leave with the goods.
+    """
+    from osrlib.crawl.session import _set_treasure_baseline
+
+    trip = session.party_state.expedition
+    recovered = 0
+    for drop in haul.party_drops:
+        same_trip = trip is not None and trip.drop_id is not None and drop.trip_id == trip.drop_id
+        remaining = drop.coins.model_dump()
+        pieces = set(drop.valuable_ids)
+        brought = drop.brought_cp
+        for member, coins, goods in zip(carriers, takes, taken_goods, strict=True):
+            value = 0
+            for kind, price in COIN_VALUES_CP.items():
+                count = min(coins[kind], remaining[kind])
+                coins[kind] -= count
+                remaining[kind] -= count
+                value += count * price
+            for piece in goods:
+                if isinstance(piece, ValuableInstance) and piece.instance_id in pieces:
+                    pieces.remove(piece.instance_id)
+                    value += piece.value_gp * 100
+            recovered += value
+            if value and trip is not None:
+                if same_trip:
+                    restored = min(value, brought)
+                    brought -= restored
+                else:
+                    restored = value
+                    trip.treasure_snapshot_cp += value
+                _set_treasure_baseline(session, member.id, trip.treasure_baselines_cp.get(member.id, 0) + restored)
+        if pieces or any(remaining.values()):
+            leftovers.party_drops += (
+                _PartyDrop(
+                    trip_id=drop.trip_id if same_trip else None,
+                    coins=Coins(**remaining),
+                    valuable_ids=tuple(name for name in drop.valuable_ids if name in pieces),
+                    brought_cp=brought if same_trip else 0,
+                ),
+            )
+    return recovered
+
+
+def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], DropPile, int]:
     """Pack a haul into the carriers' packs: items where they are useful, wealth evenly.
 
     The order is items, then valuables, then coins: items, which only some
@@ -396,13 +486,12 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
 
     Returns:
         The per-carrier [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent]s
-        in marching order, the remainder nobody could carry, the coin value taken in
-        copper pieces, and the valuables taken (the XP award's exact inputs).
+        in marching order, the remainder nobody could carry, and the new treasure taken in copper pieces.
     """
     equipment = session._all_equipment
     taken_ids: list[list[str]] = [[] for _ in carriers]
     taken_goods: list[list] = [[] for _ in carriers]
-    taken_valuables: list = []
+    taken_cp = 0
     leftovers = DropPile()
     packs = [_Carrier(session, member) for member in carriers]
 
@@ -437,11 +526,10 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
             continue
         taken_ids[holder].append(valuable.instance_id)
         taken_goods[holder].append(valuable)
-        taken_valuables.append(valuable)
+        taken_cp += valuable.value_gp * 100
     takes, leftovers.coins = _spread_coins(session, carriers, haul.coins)
 
     events: list[Event] = []
-    taken_cp = 0
     for index, member in enumerate(carriers):
         taken_coins = Coins(**takes[index])
         if not taken_ids[index] and not taken_coins.total_coins:
@@ -463,7 +551,8 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
                 **_goods_name_fields(taken_goods[index]),
             )
         )
-    return events, leftovers, taken_cp, taken_valuables
+    taken_cp -= _recover_drops(session, haul, leftovers, carriers, takes, taken_goods)
+    return events, leftovers, taken_cp
 
 
 def _add_to_pile(session, goods: DropPile) -> tuple[str, ...]:
@@ -496,6 +585,8 @@ def _add_to_pile(session, goods: DropPile) -> tuple[str, ...]:
             for denomination in _DENOMINATIONS
         }
     )
+    if goods.party_drops:
+        _merge_drops(session, pile, goods)
     return tuple(item_ids)
 
 
@@ -544,17 +635,10 @@ def _unnamed_carriers(session) -> list:
 
 def _take_haul(session, carriers, haul: DropPile) -> list[Event]:
     """Distribute one haul, park the remainder, and award the immediate-timing XP."""
-    events, leftovers, taken_cp, taken_valuables = _distribute_haul(session, carriers, haul)
-    events.extend(_leave_behind(session, leftovers))
-    events.extend(_immediate_treasure_award(session, taken_cp, taken_valuables))
-    return events
-
-
-def _immediate_treasure_award(session, coins_cp: int, valuables) -> list:
-    """The `immediate` timing's treasure XP: the acquisition's value as the delta."""
     from osrlib.core.ruleset import XpAwardTiming
 
-    if session.ruleset.xp_award_timing is not XpAwardTiming.IMMEDIATE:
-        return []
-    total_cp = coins_cp + sum(valuable.value_gp * 100 for valuable in valuables)
-    return session.award_immediate_xp(total_cp // 100)
+    events, leftovers, new_cp = _distribute_haul(session, carriers, haul)
+    events.extend(_leave_behind(session, leftovers))
+    if session.ruleset.xp_award_timing is XpAwardTiming.IMMEDIATE:
+        events.extend(session.award_immediate_xp(new_cp // 100))
+    return events
