@@ -311,6 +311,7 @@ from osrlib.crawl.states import (
     SettingState,
     TownState,
     _adventure_key,
+    _adventure_state_data,
     _Opening,
 )
 from osrlib.crawl.states import DeathRecord as DeathRecord
@@ -1027,8 +1028,9 @@ class GameSession:
         player_handle_key: bytes | None = None,
         key: str | None = None,
         setting_state: SettingState | None = None,
+        adventure_state: AdventureState | None = None,
     ) -> GameSession:
-        """Start an adventure in town with a new or returning party.
+        """Start an adventure in town with a new party or one that has played before, or return to one it left.
 
         To continue with the same party, pass the [`PartyState`][osrlib.crawl.states.PartyState] from
         [`hand_off`][osrlib.crawl.session.GameSession.hand_off] or
@@ -1036,6 +1038,13 @@ class GameSession:
         The new [`GameSession`][osrlib.crawl.session.GameSession] copies the state, including the clock, ID counters,
         and effects on members. A curse with 20 days left still has 20 days left. To resume the same game where
         you saved it, use [`load_game`][osrlib.persistence.load_game].
+
+        To return the party to an adventure it left, pass that adventure with the
+        [`AdventureState`][osrlib.crawl.states.AdventureState] from its hand-off as `adventure_state`. Doors, piles,
+        maps, quests, and dead monsters are as the party left them, and items from that adventure have their own IDs
+        again, such as `silver-key`. The game starts in the mode `returning`. Register your listeners, and then
+        execute [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] to settle what happened during the time
+        away. The game refuses every other command until then.
 
         For a fresh start at round zero, put characters from
         [`create_character`][osrlib.core.character.create_character] in a [`Party`][osrlib.crawl.party.Party].
@@ -1067,7 +1076,8 @@ class GameSession:
         Args:
             party: A `Party` in marching order or a `PartyState` from a hand-off. Each member without an ID
                 gets the next `character-NNNN` ID. Existing member IDs stay the same.
-            adventure: The [`Adventure`][osrlib.crawl.adventure.Adventure] to play from the beginning.
+            adventure: The [`Adventure`][osrlib.crawl.adventure.Adventure] to play. It starts from the beginning
+                unless you pass `adventure_state`.
             seed: The master seed for this run's random streams.
             ruleset: The ruleset options in play. Defaults to a stock
                 [`Ruleset`][osrlib.core.ruleset.Ruleset].
@@ -1076,19 +1086,26 @@ class GameSession:
                 directly.
             key: The [`adventure key`][osrlib.crawl.states.AdventureState.key] identifies the town and
                 distinguishes content from different adventures. Omit it to derive a free key from the name.
-                Every town in `setting_state` reserves its key, even after victory.
+                Every town in `setting_state` reserves its key, even after victory. A return uses the key of
+                `adventure_state`, so omit it there or pass the same one.
             setting_state: The [`SettingState`][osrlib.crawl.states.SettingState] to copy from the hand-off.
-                Omit it to start with only the new adventure's town.
+                Omit it to start with only this adventure's town.
+            adventure_state: The [`AdventureState`][osrlib.crawl.states.AdventureState] to copy for a return, as the
+                hand-off gave it. It needs a `PartyState` whose clock is at or past
+                [`left_round`][osrlib.crawl.states.AdventureState.left_round]. Omit it for a fresh start.
 
         Returns:
-            A game in `town` with an empty command log, ready for [`execute`][osrlib.crawl.session.GameSession.execute].
+            A game with an empty command log, ready for [`execute`][osrlib.crawl.session.GameSession.execute]. It's in
+                `town`, or in `returning` if you passed `adventure_state`.
 
         Raises:
-            StartRefused: The adventure, party, or setting failed validation, the party fell or has an open
-                trip, or the requested key is in use. Read [`StartRefused`][osrlib.errors.StartRefused] for
-                details and `check_new` for the codes. A refusal leaves member IDs unchanged.
-            ValueError: The player-handle key is shorter than 32 bytes, the supplied adventure key isn't a string
-                or has an invalid format, or the ruleset combines `referee="absent"` with `companion_control="referee"`.
+            StartRefused: The adventure, party, setting, or adventure state failed validation, the party fell or has
+                an open trip, the requested key is in use, or the adventure state belongs to another adventure or
+                party. Read [`StartRefused`][osrlib.errors.StartRefused] for details and `check_new` for the codes. A
+                refusal leaves member IDs unchanged.
+            ValueError: The player-handle key is shorter than 32 bytes, the supplied adventure key isn't a string,
+                has an invalid format, or isn't the key of `adventure_state`, or the ruleset combines
+                `referee="absent"` with `companion_control="referee"`.
 
         Examples:
             ```python
@@ -1128,6 +1145,7 @@ class GameSession:
             player_handle_key=player_handle_key,
             key=key,
             setting_state=setting_state,
+            adventure_state=adventure_state,
         )
         session.opening = _take_opening(session)
         return session
@@ -1143,6 +1161,7 @@ class GameSession:
         player_handle_key: bytes | None = None,
         key: str | None = None,
         setting_state: SettingState | None = None,
+        adventure_state: AdventureState | None = None,
     ) -> tuple[Rejection, ...]:
         """Check whether [`new`][osrlib.crawl.session.GameSession.new] can start this game without changing the inputs.
 
@@ -1164,7 +1183,16 @@ class GameSession:
         - `session.start.key_in_use` identifies the conflicting `key` in `params`. A town in `setting_state`
           already has that key, the party or a town refers to content from that adventure, or
           [`PartyState.needed`][osrlib.crawl.states.PartyState.needed] includes the key. Omit `key` to let the game
-          choose a free one.
+          choose a free one. A return never gets this code.
+
+        A return, with `adventure_state`, can also get one of these:
+
+        - `session.start.adventure_state_invalid` means the state fails the checks of a save's `adventure_state`, or
+          has no [`left_round`][osrlib.crawl.states.AdventureState.left_round] because it didn't come from a hand-off.
+        - `session.start.wrong_adventure` means the state has quests, characters, or places that `adventure` doesn't
+          have. Pass the adventure the party left, unedited.
+        - `session.start.wrong_party` means the party isn't a `PartyState`, its clock is before `left_round`, or its
+          ID counters or effects don't fit the state. Pass the party as the latest hand-off gave it.
 
         Args:
             party: A [`Party`][osrlib.crawl.party.Party] for a fresh start or a
@@ -1175,13 +1203,14 @@ class GameSession:
             player_handle_key: Optional server key of at least 32 bytes for feature handles.
             key: An explicit [`key`][osrlib.crawl.states.AdventureState.key] or `None` for automatic selection.
             setting_state: Towns to include when checking the start and choosing a key.
+            adventure_state: The adventure's state for a return, or `None` for a fresh start.
 
         Returns:
             An empty tuple if the game can start. Otherwise, the tuple contains the refusals.
 
         Raises:
-            ValueError: The supplied adventure key isn't a string or has an invalid format, the player-handle
-                key is too short, or the ruleset is incompatible, as for `new`.
+            ValueError: The supplied adventure key isn't a string, has an invalid format, or isn't the key of
+                `adventure_state`, the player-handle key is too short, or the ruleset is incompatible, as for `new`.
 
         Examples:
             ```python
@@ -1213,6 +1242,7 @@ class GameSession:
                 player_handle_key=player_handle_key,
                 key=key,
                 setting_state=setting_state,
+                adventure_state=adventure_state,
             )
         except StartRefused as refused:
             return refused.rejections
@@ -3585,6 +3615,8 @@ class GameSession:
           use the reserved form `@<key>/<id>` for local content. You can still play that save.
         - `session.hand_off.key_in_use` includes the conflicting `key` in `params`. Another town, a qualified
           ID, or an unfinished adventure already uses that key. Omit the override or choose an unused key.
+        - `session.hand_off.key_fixed` includes the adventure's `key` in `params`. This game began with a return, so
+          items the party left in other adventures can already be named with that key. Omit the override.
 
         Args:
             key: An optional replacement for [`AdventureState.key`][osrlib.crawl.states.AdventureState.key].
@@ -3796,7 +3828,7 @@ def _take_opening(session: GameSession) -> dict[str, object]:
     return _Opening(
         party_state=session.party_state.model_dump(mode="json"),
         setting_state=session.setting_state.model_dump(mode="json"),
-        adventure_state=session.adventure_state.model_dump(mode="json"),
+        adventure_state=_adventure_state_data(session.adventure_state),
         key=session.adventure_state.key,
         seed=session.master_seed,
         ruleset=session.ruleset.model_dump(mode="json"),
