@@ -25,6 +25,7 @@ default_rules = Ruleset()
 assert default_rules.encumbrance is EncumbranceMode.BASIC
 assert default_rules.variable_weapon_damage is True
 assert default_rules.xp_award_timing is XpAwardTiming.ON_RETURN
+assert default_rules.winning_town == "home"
 
 creation = RngStreams(master_seed=3).get(CHARACTER_CREATION_STREAM)
 fighter = create_character(
@@ -75,6 +76,7 @@ Every `Ruleset` field falls into one of three categories: optional rules printed
 | `weapon_reload` | Optional rule | `bool`, `False` | Prevent `reload`-quality weapons from firing in two consecutive rounds. |
 | `hd5_counts_as_magical` | Optional rule | `bool`, `False` | Allow monsters of 5+ HD (or with silver/magic immunity) to harm silver/magic-immune targets. |
 | `magic_item_death_save` | Adaptation | `bool`, `True` | Roll saving throws for a dead character's magic items against equipment-destroying deaths. |
+| [`winning_town`][osrlib.core.ruleset.Ruleset.winning_town] | Adaptation | `"home"` (default) or `"any"` | Choose which town counts for a victory on return. |
 | `xp_award_timing` | Adaptation | `XpAwardTiming`, `ON_RETURN` | Award XP when the trip ends (`ON_RETURN`) or immediately when earned (`IMMEDIATE`). |
 | `deprivation_penalties` | Adaptation | `bool`, `False` | Apply attack, fatigue, movement, and hit-point penalties for going without food or water. |
 | `aoe_friendly_fire` | Adaptation | `bool`, `True` | Include engaged front-rank party members in area effects targeted at melee range. |
@@ -109,6 +111,7 @@ These options toggle between standard and optional procedures printed in the OSE
 These options govern rules where tabletop B/X leaves the outcome to referee judgment (see [the adaptations register](../adaptations.md) for the rationale behind each default):
 
 - **`magic_item_death_save`** (`True` by default): When `True` and a character dies to an equipment-destroying effect (such as lightning or disintegration), each carried magic item rolls a saving throw using the owner's save target for that category improved by the item's best combat bonus. Surviving items drop into a pile on the character's cell. When `False`, destructive deaths destroy all carried magic items automatically.
+- **`winning_town`** applies when a [concluding quest](gates-triggers-quests.md#the-completion-rule-and-the-ending) requires a return to town. By default (`"home"`), the party must return to the town in [`AdventurePlacement.town`][osrlib.crawl.adventure.AdventurePlacement.town]. Pass `Ruleset(winning_town="any")` to let the party win in any town on the map. Either way, [entering a town](overland-travel.md#enter-a-dungeon-or-a-town) settles the trip. This option leaves quest objectives and triggers unchanged. Without a map there's only one town.
 - **`xp_award_timing`** ([`XpAwardTiming.ON_RETURN`][osrlib.core.ruleset.XpAwardTiming] by default): With `ON_RETURN`, survivors earn XP for defeated monsters and recovered treasure when [the trip ends](sessions-commands-events.md#settle-a-trip). A quest can end the trip in a dungeon by winning on completion. A temporary visit to town leaves the trip open. With `IMMEDIATE` (designed for continuous delves without town trips), monster XP pays out when an encounter ends and treasure XP pays out on acquisition. Returning to town awards nothing extra, and losing treasure later does not revoke earned XP.
 - **`deprivation_penalties`** (`False` by default): osrlib tracks daily food and water consumption regardless of this setting. When `True`, going one full day without food or water applies `-1` to attack rolls and halves the rest interval before fatigue sets in (from 6 turns to 3). A second day also halves movement rate, and from the third day onward, the character also loses `1d4` hit points per day. Hunger and thirst do not stack, so only the further-advanced track applies.
 - **`aoe_friendly_fire`** (`True` by default): When `True`, an area effect (such as *fireball* or dragon breath) aimed at a monster group engaged in melee with the party can also hit party members in that group's front rank. When `False`, area effects aimed at monsters never target party members. In a tactical battle, an area catches the creatures on its squares, and with `False` an area that harms catches only the monsters.

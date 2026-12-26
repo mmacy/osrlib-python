@@ -160,7 +160,7 @@ def _take_road(session, at: HexAddress | None = None) -> list[Event]:
 def _go_underground(session, dungeon_id: str) -> None:
     """Note on the journey that the party is in a dungeon, on the dungeon's hex if it's placed on the map.
 
-    The party stays on its hex in a dungeon that isn't, because it can only have come from one that is.
+    Entering an unplaced dungeon leaves the party's hex unchanged.
     """
     if session._placed is None:
         return
@@ -172,7 +172,7 @@ def _go_underground(session, dungeon_id: str) -> None:
 
 
 def _move(journey: Journey, at: HexAddress) -> bool:
-    """Put the journey on a hex, and return whether it's another one. What the party had crossed of the last is lost."""
+    """Return whether the party changed hexes. Reset progress only when it does."""
     if journey.at == at:
         return False
     journey.at, journey.crossed = at, 0
@@ -183,7 +183,7 @@ def _move(journey: Journey, at: HexAddress) -> bool:
 
 
 def _site_here(session, dungeon_id: str) -> bool:
-    """Whether the entrance of a dungeon is on the party's hex, and there for the players."""
+    """Return whether the party can see an entrance to this dungeon on its current hex."""
     site = session.adventure.placement.dungeons.get(dungeon_id)
     return site is not None and site.at == _journey(session).at and _shown(session, site)
 

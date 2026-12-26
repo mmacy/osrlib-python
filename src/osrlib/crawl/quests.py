@@ -339,7 +339,8 @@ class QuestSpec(_Model):
     rejects `"completion"` unless [`concludes_adventure`][osrlib.crawl.quests.QuestSpec.concludes_adventure] is true.
 
     Choose `"return"` (default) if the party must make it home alive. Once the quest is complete, the party
-    wins in town with no trip open. To bring it home from a sealed room, use a
+    wins in a town that counts under [`Ruleset.winning_town`][osrlib.core.ruleset.Ruleset.winning_town]
+    with no trip open. To bring it home from a sealed room, use a
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty] reward with `ends_expedition=True`.
 
     Choose `"completion"` if the party reaches safety by completing the quest. An open encounter ends as with

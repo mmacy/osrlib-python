@@ -1,6 +1,6 @@
 """What happens when the party arrives on a cell, and how a trap springs and what it does.
 
-After a step, a stair, a passage, the way in from town, or a trap's slide puts the party on a cell, the engine checks
+After a step, a stair, a passage, a dungeon entry, or a trap's slide puts the party on a cell, the engine checks
 the cell for a new area, the effects on it, the area's treasure, the area's trap, and its keyed encounter, in that
 order. A slide can drop the party into another trapped area, so the trap functions and `_relocate` call each other.
 Opening a door, opening a treasure cache, and working a feature spring their traps through the same `_spring_check`.
@@ -280,9 +280,8 @@ def _walkers(session) -> list:
 def _cannot_move_rejection(session) -> Rejection | None:
     """Why the party can't walk now, or `None` when it can: no one is living, or it's overloaded, or a member is stuck.
 
-    `MoveParty`, `UseStairs`, and every command that travels refuse with it, and a leave trap whose spring leaves
-    the party unable to walk cancels the step it interrupted, so the commands and the trap agree on when a party can
-    move. A member who is paralysed, asleep, or held can't move, as `cannot_move` reads the conditions. The OSE SRD's
+    Movement and travel commands use this check. If a trap prevents the party from walking as it leaves an area,
+    the step stops there. A member who is paralysed, asleep, or held can't move. The OSE SRD's
     Confusion page says its subjects "become unable to control their actions", so a party whose walking members are
     all confused goes nowhere, with the `reason` param `confused`. A party with one member who isn't confused leads the
     others along. A party with no living member goes nowhere, with the `reason` param `no_living_member`, which the

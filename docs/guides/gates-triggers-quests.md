@@ -92,9 +92,9 @@ When multiple triggers in `Adventure.triggers` match the same event, `Interprete
 Set `TriggerSpec.when` to one of the event patterns:
 
 - [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern]: matches when the party enters a keyed area (`dungeon_id`, `level_number`, and `area_id`).
-- [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs or from town.
-- [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry (no fields required).
-- [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]: matches when the party works a feature (`dungeon_id`, `level_number`, and `feature_id`) with [`UseFeature`][osrlib.crawl.commands.UseFeature], with an optional `use_id` for one act of a feature that offers several. Leave out `dungeon_id` and `level_number` for a feature of the town. See [Pulling a lever](#pulling-a-lever), [Offering several acts](#offering-several-acts), and [An act in town](#an-act-in-town).
+- [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs, from town, or from the road.
+- [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry. On a map, `TownEnteredPattern()` matches the home town. Use `TownEnteredPattern(town_id="bell")` for Bell.
+- [`FeatureUsedPattern`][osrlib.crawl.triggers.FeatureUsedPattern]: matches when the party works a feature (`dungeon_id`, `level_number`, and `feature_id`) with [`UseFeature`][osrlib.crawl.commands.UseFeature], with an optional `use_id` for one act of a feature that offers several. Leave out `dungeon_id` and `level_number` for a town feature. Set `town_id` for another town or omit it for home. See [Pulling a lever](#pulling-a-lever), [Offering several acts](#offering-several-acts), and [An act in town](#an-act-in-town).
 - [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, a pile, a purchase, or `GrantItem`, or takes or is granted the valuable whose authored id (`ValuableSpec.id` or `GrantValuable.id`) is `item_id`. An item one member gives another doesn't match.
 - [`TreasureSoldPattern`][osrlib.crawl.triggers.TreasureSoldPattern]: matches when the party sells the valuable whose authored id (`ValuableSpec.id` or `GrantValuable.id`) is `item_id` in town. See [Selling a quest object](#selling-a-quest-object).
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
@@ -1407,7 +1407,7 @@ An `ApplyHazard` without a `transition` works in every mode except `returning`. 
 
 - In a trigger on an `EncounterStartedPattern`, a `StanceChangedPattern`, or a `ParleyAnsweredPattern`, put an `EndEncounter` before it. Without one, the hazard would run only when the monsters happen to be calm.
 - After a `SpawnMonsters` or a `SpawnNpcParty` in the same trigger, put an `EndEncounter` between the two.
-- In a trigger on a `TownEnteredPattern`, a `TreasureSoldPattern`, or a `FeatureUsedPattern` for a feature of the town, or after a `PlaceParty` to town, put a `PlaceParty` into a dungeon before it.
+- In a trigger on a `TownEnteredPattern`, a `TreasureSoldPattern`, or a `FeatureUsedPattern` for a feature of the town, or after a `PlaceParty` to town or a hex, put a `PlaceParty` into a dungeon before it.
 
 A quest can complete anywhere, so validation accepts such a hazard as a quest's reward, unless an earlier reward puts the party in town or in an encounter. If the quest completes in town, in front of monsters that aren't calm, or in a victory, the interpreter drops the hazard with a note.
 
@@ -1631,7 +1631,7 @@ Use `completion` to decide which objectives the party must meet. The default, `"
 
 Set `concludes_adventure=True` on a quest that can win the adventure. Choose [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] by deciding where the party reaches safety. For example, suppose the party has to find a chapel in the barrow.
 
-- Choose `"return"` (the default) if getting out alive is part of the adventure. Finding the chapel completes the quest. The party can still fight, collect treasure, or die on the way out. It wins once it's in town with the trip settled. A quest completed in town with no trip open wins immediately.
+- Choose `"return"` (the default) if getting out alive is part of the adventure. Finding the chapel completes the quest. The party can still fight, collect treasure, or die on the way out. The party wins when the quest is complete and it's in the home town with no open trip. [`winning_town="any"`](ruleset-options.md#documented-adaptations) lets it win in any town on the map. An objective that requires `TownEnteredPattern()` still requires entry into the home town.
 - Choose `"completion"` if the chapel itself is a sanctuary. Finding it ends any open encounter as [`EndEncounter(outcome="departed")`][osrlib.crawl.commands.EndEncounter] would. The usual turn passes and defeated monsters count toward the award. If the party survives, it settles the trip and wins right there. Players have no further chance to pick up treasure. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] rejects this setting on a quest without `concludes_adventure=True`.
 
 These are alternative endings for the same objective. Put one of the quests in `Adventure.quests` and register the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] to run it.
