@@ -127,7 +127,6 @@ def _enter_town(session, town_id: str | None) -> list[Event]:
         _move(journey, session._placed.setting.town(town_id).at)
         journey.town = town_id
         _open_town(session.setting_state, session._town_key)
-        _survey(session)
     if arrives:
         events.append(
             LocationEnteredEvent(
@@ -140,8 +139,11 @@ def _enter_town(session, town_id: str | None) -> list[Event]:
 def _take_road(session, at: HexAddress | None = None) -> list[Event]:
     """Put the party outdoors, on the hex `at` or on the one it's in, and return the events of its arrival.
 
-    A march calls this too, to put the party on the next hex.
+    A march calls this too, to put the party on the next hex. The fatigue of a party that hasn't rested in a dungeon
+    ends in the open.
     """
+    from osrlib.crawl.exploration import _clear_fatigue
+
     state = session.dungeon_state
     journey = _journey(session)
     left = state.location.kind
@@ -152,20 +154,20 @@ def _take_road(session, at: HexAddress | None = None) -> list[Event]:
     session.mode = SessionMode.TRAVELING
     setting = session._placed.setting
     if left != "wilderness":
+        events.extend(_clear_fatigue(session))
         events.append(
             LocationEnteredEvent(location_kind="wilderness", location_id=setting.id, display_name=setting.name.strip())
         )
     if moved or left == "dungeon":
         place = next((place.name.strip() for place in setting.region.places if place.at == journey.at), "")
         events.append(HexEnteredEvent(at=journey.at, terrain=setting.region.terrain(journey.at).value, name=place))
-    _survey(session)
     return events
 
 
 def _go_underground(session, dungeon_id: str) -> None:
     """Note on the journey that the party is in a dungeon, on the dungeon's hex if it's placed on the map.
 
-    The party stays on its hex in a dungeon that isn't, because it can only have come from one that is.
+    Entering an unplaced dungeon leaves the party's hex unchanged.
     """
     if session._placed is None:
         return
@@ -177,7 +179,7 @@ def _go_underground(session, dungeon_id: str) -> None:
 
 
 def _move(journey: Journey, at: HexAddress) -> bool:
-    """Put the journey on a hex, and return whether it's another one. What the party had crossed of the last is lost."""
+    """Return whether the party changed hexes. Reset progress only when it does."""
     if journey.at == at:
         return False
     journey.at, journey.crossed = at, 0
@@ -188,7 +190,7 @@ def _move(journey: Journey, at: HexAddress) -> bool:
 
 
 def _site_here(session, dungeon_id: str) -> bool:
-    """Whether the entrance of a dungeon is on the party's hex, and there for the players."""
+    """Return whether the party can see an entrance to this dungeon on its current hex."""
     site = session.adventure.placement.dungeons.get(dungeon_id)
     return site is not None and site.at == _journey(session).at and _shown(session, site)
 
@@ -198,7 +200,13 @@ def _shown(session, site) -> bool:
 
 
 def _survey(session) -> None:
-    """Record the party's hex, and each site that the players now know of: a charted one, or one on this hex."""
+    """Record the party's hex, and each site that the players now know of: a charted one, or one on this hex.
+
+    A game calls it when it starts and after every command, because any command can move the party or change what a
+    `shown_when` reads. A party in a dungeon sees nothing of the map.
+    """
+    if session._placed is None or session.dungeon_state.location.kind == "dungeon":
+        return
     journey = _journey(session)
     region: RegionState = session.setting_state.regions[journey.setting]
     if journey.at not in region.charted:
@@ -216,7 +224,7 @@ def _survey(session) -> None:
 
 
 def _map_state_problems(party: PartyState, setting_state: SettingState, placed: _Placed) -> list[str]:
-    """Return a line for each hex and town that the party's journey or the map's state names and the map lacks."""
+    """Return a line for each hex and town that the party, someone away, or the map's state names and the map lacks."""
     problems: list[str] = []
     region = placed.setting.region
     journey = party.journey
@@ -233,6 +241,11 @@ def _map_state_problems(party: PartyState, setting_state: SettingState, placed: 
     named = dict.fromkeys((*state.charted, *(site.at for sites in state.sites.values() for site in sites)))
     if strangers := [address for address in named if not region.in_bounds(address)]:
         problems.append(f"the map's state has hexes that aren't on the map: {', '.join(strangers)}")
+    prefix = _town_key(placed.setting.id, "")
+    keys = dict.fromkeys((*setting_state.towns, *(record.town for record in party.away)))
+    lost = [key for key in keys if key.startswith(prefix) and key.removeprefix(prefix) not in placed.towns]
+    if lost:
+        problems.append(f"the party or the setting's state has towns that aren't on the map: {', '.join(lost)}")
     return problems
 
 

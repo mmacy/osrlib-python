@@ -388,7 +388,8 @@ class RetainerRecord(_Model):
     adventure_share_cp: int = Field(default=0, ge=0)
     """The retainer's share of treasure in copper pieces from the last trip they took.
     The engine adds it to `owed_cp` when the trip ends. The share is zero before the first trip
-    and after a trip that earned nothing.
+    and after a trip that earned nothing. In a game on a setting's map, a share that the party hasn't paid when its
+    next trip ends is added to that trip's.
 
     A bonus in [`SettleRetainers`][osrlib.crawl.commands.SettleRetainers] of more than nothing and at least the
     larger of this and `wage_cp_per_day` raises the retainer's loyalty by 1 before the check, as the OSE SRD's

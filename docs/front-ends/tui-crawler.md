@@ -88,6 +88,8 @@ Neither `status` nor `journal` calls `session.execute`, consumes RNG draws, or w
 
 ## Author the barrow adventure and fetch quest
 
+To adapt the crawler for [overland travel](../guides/overland-travel.md), offer `SetOut` in town and `LeaveDungeon` at the entrance. When `view.mode == "traveling"`, read a [hex direction][osrlib.crawl.region.HexDirection] for `Travel`. Keep `move` for dungeon cells. Let the players rest, enter a dungeon, or enter town as separate commands.
+
 `examples/tui_crawler/content.py` defines the town (`Startingdale`), a two-level barrow dungeon, a bundled quest item, and the concluding fetch quest using the models from [Building an adventure](../getting-started/building-an-adventure.md) and [Gates, triggers, and quests](../guides/gates-triggers-quests.md).
 
 ### Dungeon levels and wandering rivals

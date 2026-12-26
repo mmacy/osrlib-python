@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from crawl_fixtures import build_party
-from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec
 from osrlib.core.items import Coins, MagicItemInstance, ValuableInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl._away import _carry_on_options
@@ -23,7 +23,9 @@ from osrlib.crawl.adventure import (
 )
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
+    AdvanceTime,
     CarryOn,
+    CompleteQuest,
     DamageMember,
     DropItems,
     EndExpedition,
@@ -38,6 +40,7 @@ from osrlib.crawl.commands import (
     MoveParty,
     OpenDoor,
     PlaceParty,
+    PrepareSpells,
     Rejoin,
     Rest,
     ResumeAdventure,
@@ -64,11 +67,12 @@ from osrlib.crawl.dungeon import (
     TreasureBundle,
 )
 from osrlib.crawl.encounter import EncounterGroup, EncounterState, _drop_loot
+from osrlib.crawl.gates import HasItemCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import Handoff, Journey
-from osrlib.crawl.triggers import FeatureUsedPattern, TownEnteredPattern, TriggerSpec
+from osrlib.crawl.triggers import DawnDuskPattern, FeatureUsedPattern, TownEnteredPattern, TriggerSpec
 from osrlib.errors import ContentValidationError, StartRefused
 from osrlib.persistence import load_game, replay_session, save_game, session_state
 from test_commands import sample_command
@@ -77,6 +81,7 @@ from test_returning import attach
 from test_setting import ASHVALE, MAP_FOUND
 
 HOUR = 360
+RICH = {"gp": 300}
 CRYPT = EnterDungeon(dungeon_id="vault")
 TO_THE_CRYPT = tuple(Travel(direction=way) for way in ("northeast", "northeast", "southeast", "north"))
 """The way from Alder, at 0103, to Crow Tor, at 0401: eight hours over open country."""
@@ -114,10 +119,14 @@ def refused(game: GameSession, command) -> str:
     return code
 
 
-def survives_a_save_and_a_replay(game: GameSession) -> None:
+def survives_a_save(game: GameSession) -> dict:
     document = json.loads(json.dumps(save_game(game)))
-    state = session_state(game)
-    assert session_state(load_game(document)) == state
+    assert session_state(load_game(document)) == session_state(game)
+    return document
+
+
+def survives_a_save_and_a_replay(game: GameSession) -> None:
+    document, state = survives_a_save(game), session_state(game)
     # A replay runs the commands the listeners sent, and doesn't restore what the listeners keep for themselves.
     replayed = session_state(replay_session(document))
     for played in (state, replayed):
@@ -272,6 +281,82 @@ def test_a_death_on_the_march_stops_it_on_its_round():
     assert march.rounds == 220, "the rest of the two hours"
 
 
+def poisoned(game: GameSession, member_id: str, rounds: int) -> None:
+    definition = EffectDefinition(kind="poison", duration_unit="round", duration_amount=rounds, expiry="death")
+    attach(game, definition, member_id)
+
+
+@pytest.mark.parametrize("command", [PrepareSpells(character_id=MAGE), AdvanceTime(n=720, unit="round")])
+def test_a_death_on_the_road_has_its_own_round_whatever_passes_the_time(command):
+    game = start()
+    play(game, SetOut(), Rest(kind="night"))
+    began = game.clock.rounds
+    poisoned(game, SECOND, 10)
+    play(game, command)
+    assert game.party_state.death_records[SECOND].round == began + 10
+    assert game.clock.rounds >= began + HOUR
+
+
+def test_a_party_that_misses_a_meal_on_the_march_slows_down_from_there():
+    game = start(ruleset=Ruleset(deprivation_penalties=True))
+    play(game, SetOut(), AdvanceTime(n=17_100, unit="round"))
+    march = play(game, Travel(direction="northeast"))[-2]
+    # The meal is due after 180 rounds, a quarter of the way, and the rest takes twice as long.
+    assert (march.code, march.rounds) == ("travel.march.arrived", 180 + 2 * 540)
+
+
+class TestTheMarchsPenalty:
+    def penalized(self, game: GameSession) -> list[str]:
+        return [effect.target_ref for effect in game.ledger.effects if effect.rule == "march"]
+
+    def test_an_authored_effect_of_the_same_kind_is_another_thing(self):
+        bold = EffectDefinition(
+            kind="march_fatigue",
+            stacking="refresh",
+            duration_unit="day",
+            duration_amount=5,
+            modifiers=(ModifierSpec(kind="attack_bonus", value=1),),
+        )
+        home = GameSession.new(build_party(), adventure("The mines"), seed=3)
+        theirs = attach(home, bold, LEAD)
+        assert "travel.rest.taken" not in codes(play(home, Rest(kind="day")))
+        assert home.ledger.effects == [theirs]
+
+        game = start()
+        play(game, SetOut(), *[Travel(direction="northeast", forced=True)] * 2, Travel(direction="south", forced=True))
+        play(game, *[Travel(direction="south", forced=True)] * 2)
+        play(game, Travel(direction="southeast", forced=True))
+        assert LEAD in self.penalized(game)
+        theirs = attach(game, bold, LEAD)
+        assert theirs.rule is None and len(game.ledger.active_on(LEAD, "march_fatigue")) == 2
+        play(game, LeaveAdventure())
+        party = game.hand_off().party_state
+        assert [effect.definition.kind for effect in party.ledger.effects if effect.rule] == ["march_fatigue"] * 4
+        play(game := follow(game.hand_off(), crypt("The tomb")), Rest(kind="day"))
+        assert self.penalized(game) == [] and len(game.ledger.active_on(LEAD, "march_fatigue")) == 1
+
+    def test_it_follows_what_the_party_owes(self):
+        game = start()
+        play(game, LeaveBehind(character_id=MAGE), SetOut())
+        game.party_state.journey.overmarched = True
+        play(game, Travel(direction="north"))
+        assert self.penalized(game) == [LEAD, SECOND, THIRD]
+        play(game, PlaceParty(location=PartyLocation(kind="town"), ends_expedition=False), Rejoin(character_id=MAGE))
+        play(game, PlaceParty(location=PartyLocation(kind="wilderness"), hex="0103"))
+        assert MAGE not in self.penalized(game)
+        play(game, Travel(direction="north"))
+        assert set(self.penalized(game)) == {LEAD, SECOND, THIRD, MAGE}
+        survives_a_save(game)
+
+    def test_a_dungeons_fatigue_ends_in_the_open(self):
+        game = start()
+        play(game, SetOut(), *TO_THE_CRYPT, CRYPT, AdvanceTime(n=1, unit="turn"))
+        game.advance_turns(6)
+        assert len(game.ledger.active_on(LEAD, "fatigue")) == 1
+        assert "exploration.fatigue.recovered" in codes(play(game, LeaveDungeon()))
+        assert game.ledger.effects == [] and game.turns_since_rest == 0
+
+
 class TestTrips:
     def test_another_town_settles_the_trip_and_wins_only_if_the_ruleset_says_so(self):
         for winning_town, mode in (("home", SessionMode.TOWN), ("any", SessionMode.VICTORY)):
@@ -323,6 +408,27 @@ class TestTrips:
         assert tomb.party_state.expedition is not None
         assert refused(tomb, Travel(direction="south")) == "town.retainers.unsettled"
         play(tomb, SettleRetainers(), Rest(kind="night"), Travel(direction="south"))
+        survives_a_save_and_a_replay(tomb)
+
+    def test_a_share_of_the_last_adventure_waits_until_the_party_pays_it(self):
+        base = crypt()
+        quest = base.quests[0].model_copy(update={"wins_on": "completion"})
+        game = start(base.model_copy(update={"quests": (quest,)}))
+        play(game, SetRetainer(member_id=MAGE, employer_id=LEAD), SetOut(), GrantCoins(character_id=LEAD, coins=RICH))
+        play(game, CompleteQuest(quest_id=quest.id))
+        assert game.mode is SessionMode.VICTORY and place(game)[0] == "0103"
+        share = game.party.retainer_record(MAGE).adventure_share_cp
+        assert share > 0
+
+        tomb = follow(game.hand_off(), crypt("The tomb", at="0103"))
+        for command in (EnterTown(), Travel(direction="north"), CRYPT):
+            assert refused(tomb, command) == "town.retainers.unsettled"
+        # Only a referee can end the next trip before the party pays for the last.
+        play(tomb, PlaceParty(location=PartyLocation(kind="town"), ends_expedition=True))
+        assert tomb.party_state.expedition is None
+        assert tomb.party.retainer_record(MAGE).adventure_share_cp == share
+        assert refused(tomb, SetOut()) == "town.retainers.unsettled"
+        play(tomb, SettleRetainers(), SetOut())
         survives_a_save_and_a_replay(tomb)
 
     def test_a_party_goes_back_to_an_adventure_where_it_is_on_the_road_or_at_home(self):
@@ -554,6 +660,38 @@ def test_a_new_party_goes_back_for_the_key_on_the_hex_where_the_old_one_fell():
     assert back.member(MAGE).inventory.carried_item("silver-key") is not None
 
 
+def test_a_town_offers_the_people_of_the_adventure_in_play_and_remembers_the_others():
+    def recruiting(name: str) -> Adventure:
+        people = tuple(RetainerCandidate(id=f"c{n}", name=f"{name} {n}", class_id="fighter") for n in range(61))
+        town = TownSpec(name="Home", retainers=TownRetainers(candidates=people))
+        return crypt(name, at="0103").model_copy(update={"town": town})
+
+    mines = start(recruiting("The mines"))
+    play(mines, SeekRetainers())
+    asked = mines.hiring.applicants[0]
+    mines._town_state.applicants = [
+        asked.model_copy(update={"refused": (LEAD,)}),
+        *mines._town_state.applicants[1:],
+    ]
+    play(mines, LeaveAdventure())
+    first = mines.hand_off()
+
+    tomb = follow(first, recruiting("The tomb"))
+    assert [person.candidate_id for person in tomb.hiring.applicants if person.candidate_id] == []
+    play(tomb, SeekRetainers())
+    named = [person for person in tomb.hiring.applicants if person.candidate_id is not None]
+    assert len(named) == 61 and all(person.candidate_id.startswith("@the-tomb/") for person in named)
+    assert len(tomb._town_state.met_candidates) == 61
+    survives_a_save_and_a_replay(tomb)
+    play(tomb, LeaveAdventure())
+
+    back = follow(tomb.hand_off(), recruiting("The mines"), adventure_state=first.adventure_state)
+    play(back, ResumeAdventure(), SeekRetainers())
+    again = back.hiring.applicant(asked.id)
+    assert (again.candidate_id, again.refused) == (asked.candidate_id, (LEAD,))
+    survives_a_save_and_a_replay(back)
+
+
 def test_a_party_that_falls_on_the_road_carries_on_in_the_town_where_the_others_stayed():
     game = start(two_towns())
     play(game, LeaveBehind(character_id=SECOND), SetOut(), Travel(direction="southeast"), EnterTown())
@@ -643,6 +781,36 @@ def test_a_tunnel_leads_to_the_other_dungeons_hex():
     assert place(game)[0] == "0402"
 
 
+def test_the_players_learn_of_a_site_that_shows_itself_where_they_are():
+    hidden = SitePlacement(at="0103", shown_when=MAP_FOUND, charted=False)
+    game = start(crypt(placement=AdventurePlacement(town="alder", dungeons={"vault": hidden})))
+    play(game, SetOut())
+    (known,) = game.setting_state.regions["ashvale"].sites.values()
+    assert known == []
+    play(game, SetFlag(key="map_found", value=True), Travel(direction="north"))
+    (known,) = game.setting_state.regions["ashvale"].sites.values()
+    assert [(site.dungeon_id, site.at) for site in known] == [("vault", "0103")]
+
+
+def test_a_long_rest_ends_when_the_party_is_moved_to_another_hex():
+    move = PlaceParty(location=PartyLocation(kind="wilderness"), hex="0304")
+    game = start(crypt(triggers=(TriggerSpec(id="fog", when=DawnDuskPattern(moment="dusk"), consequences=(move,)),)))
+    play(game, SetOut())
+    ended = play(game, Rest(kind="day", days=2))[-1]
+    assert (ended.code, ended.reason, ended.days) == ("exploration.rest.ended", "changed", 1)
+    assert place(game) == ("0304", None, 24 * HOUR)
+
+
+def test_the_party_keeps_what_shows_it_a_dungeon():
+    site = SitePlacement(at="0401", shown_when=HasItemCondition(item_id="yew-bow"))
+    placement = AdventurePlacement(town="alder", dungeons={"vault": site})
+    game = start(crypt(placement=placement))
+    play(game, GrantItem(character_id=SECOND, item_id="yew-bow"), LeaveBehind(character_id=SECOND))
+    assert any(member.inventory.carried_item("yew-bow") for member in game.party.members)
+    play(game, LeaveAdventure())
+    assert "@the-mines/yew-bow" in game.hand_off().party_state.needed["the-mines"]
+
+
 @pytest.mark.parametrize("command_class", [cls for cls in ALL_COMMAND_CLASSES if "traveling" in cls.allowed_modes])
 def test_every_command_for_the_road_runs_there(command_class):
     """No command that's legal on the road reads the dungeon cell that the party isn't on."""
@@ -688,6 +856,35 @@ def test_a_game_takes_the_map_it_is_given_and_refuses_one_that_doesnt_fit():
     with pytest.raises(StartRefused) as shrunk:
         follow(left, bare, setting=small, placement=AdventurePlacement(town="alder"))
     assert codes(shrunk.value.rejections) == ["session.start.wrong_setting"]
+
+
+def test_a_town_that_is_gone_from_the_map_refuses_the_party_whose_member_waits_there():
+    game = start(crypt(home="bell"))
+    play(game, LeaveBehind(character_id=SECOND), SetOut(), PlaceParty(location=PartyLocation(kind="town")))
+    play(game, PlaceParty(location=PartyLocation(kind="wilderness"), hex="0103"), EnterTown(), LeaveAdventure())
+    left = game.hand_off()
+    smaller = ASHVALE.model_copy(update={"towns": ASHVALE.towns[:1]})
+    played = crypt("The tomb", setting=smaller)
+    kept = left.setting_state.model_copy(update={"towns": {"ashvale:alder": left.setting_state.towns["ashvale:alder"]}})
+    for state in (left.setting_state, kept):
+        refusals = GameSession.check_new(left.party_state, played, seed=9, setting_state=state)
+        assert codes(refusals) == ["session.start.wrong_setting"]
+    document = json.loads(json.dumps(save_game(game)))
+    del document["payload"]["adventure"]["setting"]["towns"][1]
+    document["payload"]["adventure"]["placement"]["town"] = "alder"
+    with pytest.raises(ContentValidationError, match="towns that aren't on the map: ashvale:bell"):
+        load_game(document)
+
+
+def test_a_save_loads_every_adventure_that_starts():
+    """On a map, the reference of a town's feature has the town's id, so this one collides with nothing."""
+    fire = FeatureSpec(id="1:fire", kind="custom", name="Fire", use=FeatureUseSpec(label="Warm up"))
+    hearth = fire.model_copy(update={"id": "fire", "cell": (0, 0)})
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), features=(hearth,))
+    base = crypt(town=TownSpec(name="Home", features=(fire,)))
+    survives_a_save_and_a_replay(
+        start(base.model_copy(update={"dungeons": (*base.dungeons, DungeonSpec(id="town", levels=(level,)))}))
+    )
 
 
 def test_a_save_that_puts_the_party_in_two_places_is_refused():

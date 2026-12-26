@@ -335,11 +335,11 @@ class DungeonEnteredPattern(_Model):
 
 
 class TownEnteredPattern(_Model):
-    """A pattern that matches the party arriving in the adventure's town, however it got there.
+    """Match arrival in the home town or a specific town on the map.
 
-    It matches when the party travels back to town and when a referee command places the party there from a dungeon. On
-    a setting's map, `town_id` can name another town than the adventure's home town. A
-    placement in town while the party is already there doesn't match. Pair it with a
+    Match entry on foot or by referee placement, including a move from another town. Omit `town_id` for the
+    home town or use `TownEnteredPattern(town_id="bell")` for Bell. Placing the party in its current town
+    doesn't match. Pair it with a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] for an errand that is done only
     when the party comes home carrying an item.
 
@@ -369,9 +369,9 @@ class FeatureUsedPattern(_Model):
     It matches a [`FeatureUsedEvent`][osrlib.crawl.events.FeatureUsedEvent], which
     [`UseFeature`][osrlib.crawl.commands.UseFeature] emits when the session accepts the act. A feature id is unique
     only within its level, so the pattern includes the dungeon, the level, and the feature. For a feature of the town,
-    one of [`TownSpec.features`][osrlib.crawl.adventure.TownSpec.features], leave out the dungeon and the level. The
-    feature has to be a
-    `custom` feature with a [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or
+    one of [`TownSpec.features`][osrlib.crawl.adventure.TownSpec.features], leave out the dungeon and the level.
+    Set `town_id` for a town other than home. The feature must be a `custom` feature
+    with a [`use`][osrlib.crawl.dungeon.FeatureSpec.use] or
     [`uses`][osrlib.crawl.dungeon.FeatureSpec.uses], and
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a pattern that names a feature without
     one. When the feature has several uses, set `use_id` to match only one of them.

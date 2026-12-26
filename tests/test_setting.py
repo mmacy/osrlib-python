@@ -180,6 +180,8 @@ def test_the_shape_of_a_setting():
         ASHVALE.model_copy(update={"id": "The Ashvale"})
     with pytest.raises(ValidationError, match="dawn_hour 18 must be earlier than dusk_hour 6"):
         ASHVALE.model_copy(update={"dawn_hour": 18, "dusk_hour": 6})
+    with pytest.raises(ValidationError, match="should match pattern"):
+        SettingTown(id="alder:other", at="0103", town=TownSpec(name="Alder"))
     with pytest.raises(ValueError, match="unknown town id 'elder'"):
         ASHVALE.town("elder")
     toll = HasItemCondition(item_id="torch", consumes=True)

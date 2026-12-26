@@ -22,7 +22,6 @@ from osrlib.crawl._journey import _town_key
 from osrlib.crawl._lifecycle import _player_characters_full
 from osrlib.crawl._magic_items import _release_instance_effects
 from osrlib.crawl._party_members import _party_full
-from osrlib.crawl._travel import _MARCH_KIND
 from osrlib.crawl.commands import CarryOn, DropItems, Rejoin
 from osrlib.crawl.exploration import _EXHAUSTION_REST_TURNS, DEPRIVATION_KIND, EXHAUSTED_KIND, FATIGUE_KIND
 from osrlib.crawl.hiring import _remember_refusals
@@ -98,7 +97,7 @@ def _spend_time_away(session, record: MemberRecord, stream: RngStream, allocator
             kind = effect.definition.kind
             if (
                 (kind == FATIGUE_KIND and turns >= 1)
-                or (kind == _MARCH_KIND and away_rounds >= ROUNDS_PER_DAY)
+                or (effect.rule == "march" and away_rounds >= ROUNDS_PER_DAY)
                 or (kind == EXHAUSTED_KIND and turns + effect.state.get("rest_turns", 0) >= _EXHAUSTION_REST_TURNS)
                 or (kind == DEPRIVATION_KIND and fed)
             ):

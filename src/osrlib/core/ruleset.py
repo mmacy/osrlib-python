@@ -550,19 +550,13 @@ class Ruleset(_Model):
     """
 
     winning_town: Literal["home", "any"] = Field(default="home", exclude_if=lambda value: value == "home")
-    """Which town wins an adventure that's won on the party's return, in a game on a setting's map. An adaptation,
-    `"home"` by default.
+    """Which town the party must reach to win on return.
 
-    An adventure whose concluding quest has [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"return"` is won
-    once the party has completed the quest and come back to town. The SRD has no rule for it, and a map has several
-    towns, so osrlib supplies the choice:
+    With [`QuestSpec.wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] set to `"return"`, the party must complete
+    the concluding quest and finish the trip. By default (`"home"`), it must reach the town in
+    [`AdventurePlacement.town`][osrlib.crawl.adventure.AdventurePlacement.town]. Choose `"any"` to allow victory
+    in any town on the map. Either way, entering any town settles the trip and awards XP under the default rules.
 
-    - `"home"` (default): the adventure's home town, which its
-      [`AdventurePlacement.town`][osrlib.crawl.adventure.AdventurePlacement.town] names. Another town still settles the
-      trip and its experience.
-    - `"any"`: any town on the map.
-
-    In a game without a map there's one town, so the choice changes nothing. A serialized ruleset leaves the field out
-    at its default, so a save of such a game doesn't change. See
-    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
+    Without a map there is only one town. Serialized rulesets omit the default. See
+    [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/#winning_town-default-home).
     """

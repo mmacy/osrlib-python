@@ -68,8 +68,8 @@ print([(member.name, session.party.kind_of(member.id).value) for member in sessi
 ```
 """
 
-from collections.abc import Collection, Sequence
-from typing import Annotated
+from collections.abc import Callable, Collection, Sequence
+from typing import TYPE_CHECKING, Annotated
 
 from pydantic import ConfigDict, Field, model_validator
 
@@ -81,9 +81,13 @@ from osrlib.crawl.adventure import _MAX_APPLICANTS, MAX_ID_LENGTH
 from osrlib.crawl.events import ReputationChangedEvent
 from osrlib.errors import ContentValidationError
 
+if TYPE_CHECKING:
+    from osrlib.crawl.states import TownState
+
 __all__ = [
     "Applicant",
     "HiringState",
+    "MetCandidate",
 ]
 
 _WORST_REPUTATION = -2
@@ -102,7 +106,8 @@ class Applicant(_Model):
 
     A randomly generated applicant leaves at the next search. A named applicant from
     [`TownRetainers.candidates`][osrlib.crawl.adventure.TownRetainers.candidates] stays until hired or until they
-    leave with ill will.
+    leave with ill will. On a setting's map, one whom only another adventure names leaves the list when the party starts
+    this one, and the town keeps a [`MetCandidate`][osrlib.crawl.hiring.MetCandidate] for them.
 
     Examples:
         ```python
@@ -159,6 +164,24 @@ class Applicant(_Model):
         if inventory.valuables or any(isinstance(held, MagicItemInstance) for held in inventory.all_instances()):
             raise ValueError("an applicant's character carries mundane gear and coins only")
         return self
+
+
+class MetCandidate(_Model):
+    """A named candidate that a town no longer has on offer, because the adventure in play doesn't name them.
+
+    Several adventures on a map can share a town, and each names its own people for hire there. When the party plays
+    another adventure, osrlib keeps this much of each candidate it has met. If the party returns to the candidate's
+    adventure and searches again, it finds them under the same applicant ID, and they still refuse the same members.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    candidate_id: str = Field(min_length=1)
+    """The candidate's ID, as in [`Applicant.candidate_id`][osrlib.crawl.hiring.Applicant.candidate_id]."""
+    applicant_id: str = Field(min_length=1)
+    """The [`Applicant.id`][osrlib.crawl.hiring.Applicant.id] they had."""
+    refused: tuple[str, ...] = ()
+    """The IDs of the party members whose offers they have refused."""
 
 
 class HiringState(_Model):
@@ -280,28 +303,28 @@ def _forget_refusals(session, member_id: str) -> list[str]:
     """Make every applicant in every town forget that they turned a former member down, and return their ids."""
     forgot: list[str] = []
     for town in session.setting_state.towns.values():
-        turned_down = [applicant.id for applicant in town.applicants if member_id in applicant.refused]
-        if turned_down:
-            forgot.extend(turned_down)
-            town.applicants = [
-                applicant.model_copy(
-                    update={"refused": tuple(other for other in applicant.refused if other != member_id)}
-                )
-                for applicant in town.applicants
-            ]
+        forgot.extend(applicant.id for applicant in town.applicants if member_id in applicant.refused)
+        forgot.extend(met.applicant_id for met in town.met_candidates if member_id in met.refused)
+        _change_refusals(town, lambda _, refused: tuple(other for other in refused if other != member_id))
     return forgot
 
 
 def _remember_refusals(session, member_id: str, applicant_ids: Collection[str]) -> None:
-    """Undo `_forget_refusals` for a member who comes back, for the applicants who are still for hire."""
+    """Undo `_forget_refusals` for a member who comes back, for the applicants a town still remembers."""
     for town in session.setting_state.towns.values():
-        if any(applicant.id in applicant_ids for applicant in town.applicants):
-            town.applicants = [
-                applicant.model_copy(update={"refused": (*applicant.refused, member_id)})
-                if applicant.id in applicant_ids
-                else applicant
-                for applicant in town.applicants
-            ]
+        _change_refusals(
+            town, lambda applicant_id, refused: (*refused, member_id) if applicant_id in applicant_ids else refused
+        )
+
+
+def _change_refusals(town: TownState, change: Callable[[str, tuple[str, ...]], tuple[str, ...]]) -> None:
+    """Give each applicant and each met candidate the refusals that `change` returns for their id and their own."""
+    applicants = [(one, change(one.id, one.refused)) for one in town.applicants]
+    if any(one.refused != refused for one, refused in applicants):
+        town.applicants = [one.model_copy(update={"refused": refused}) for one, refused in applicants]
+    met = [(one, change(one.applicant_id, one.refused)) for one in town.met_candidates]
+    if any(one.refused != refused for one, refused in met):
+        town.met_candidates = [one.model_copy(update={"refused": refused}) for one, refused in met]
 
 
 def _set_reputation(session, character_id: str, reputation: int) -> list[Event]:
