@@ -669,7 +669,9 @@ class _Review:
                     narrative is not None
                     and narrative.fired.strip()
                     and not narrative.journal.strip()
-                    and not (isinstance(model.when, FeatureUsedPattern) and _use_key(model.when) in told_uses)
+                    and not (
+                        isinstance(model.when, FeatureUsedPattern) and _use_key(self.adventure, model.when) in told_uses
+                    )
                     and not any(isinstance(item, ApplyHazard) and item.text.strip() for item in model.consequences)
                 ):
                     self._referee_text((*path, "narrative", "fired"))
@@ -705,18 +707,18 @@ class _Review:
         whole when every one of its uses has a text.
         """
         told: set[tuple[object, ...]] = set()
-        places: list[tuple[str | None, int | None, Iterable[FeatureSpec]]] = [
-            (None, None, _home(self.adventure).features)
+        places: list[tuple[str | None, str | None, int | None, Iterable[FeatureSpec]]] = [
+            (town_id, None, None, town.features) for town_id, town in _towns(self.adventure).items()
         ]
         for dungeon in self.adventure.dungeons:
             for level in dungeon.levels:
-                places.append((dungeon.id, level.number, _level_features(level)))
-        for dungeon_id, number, features in places:
+                places.append((None, dungeon.id, level.number, _level_features(level)))
+        for *place, features in places:
             for feature in features:
                 texts = [(use.id, _use_text(use)) for use in feature.all_uses]
-                told.update((dungeon_id, number, feature.id, use_id) for use_id, text in texts if use_id and text)
+                told.update((*place, feature.id, use_id) for use_id, text in texts if use_id and text)
                 if texts and all(text for _, text in texts):
-                    told.add((dungeon_id, number, feature.id, None))
+                    told.add((*place, feature.id, None))
         return told
 
     def _check_monster_text(self, told_uses: set[tuple[object, ...]]) -> None:
@@ -735,7 +737,7 @@ class _Review:
             if journal and isinstance(trigger.when, EncounterStartedPattern):
                 introduced.add(trigger.when.template_id)
             elif not journal and not (
-                isinstance(trigger.when, FeatureUsedPattern) and _use_key(trigger.when) in told_uses
+                isinstance(trigger.when, FeatureUsedPattern) and _use_key(self.adventure, trigger.when) in told_uses
             ):
                 met.extend(
                     command.template_id for command in trigger.consequences if isinstance(command, SpawnMonsters)
@@ -812,6 +814,14 @@ def _home(adventure: Adventure) -> TownSpec:
     return home_town(adventure, adventure.setting, adventure.placement)
 
 
+def _towns(adventure: Adventure) -> dict[str | None, TownSpec]:
+    """Return the towns the party can go to by id, with the home town under `None`."""
+    towns: dict[str | None, TownSpec] = {None: _home(adventure)}
+    if adventure.setting is not None and adventure.placement is not None:
+        towns.update((town.id, town.town) for town in adventure.setting.towns if town.id != adventure.placement.town)
+    return towns
+
+
 def _shared_flags(adventure: Adventure) -> Collection[str]:
     """Return the adventure's flags that take their values from a setting, where another adventure can set them."""
     return adventure.placement.flags if adventure.placement is not None else ()
@@ -859,8 +869,11 @@ def _use_text(use: FeatureUseSpec) -> bool:
     return any(block is not None and block.success.strip() for block in (use.narrative, gate))
 
 
-def _use_key(pattern: FeatureUsedPattern) -> tuple[object, ...]:
-    return pattern.dungeon_id, pattern.level_number, pattern.feature_id, pattern.use_id
+def _use_key(adventure: Adventure, pattern: FeatureUsedPattern) -> tuple[object, ...]:
+    """Return the town, as `_towns` keys it, the dungeon, the level, the feature, and the use that a pattern names."""
+    home = None if adventure.placement is None else adventure.placement.town
+    town_id = None if pattern.town_id == home else pattern.town_id
+    return town_id, pattern.dungeon_id, pattern.level_number, pattern.feature_id, pattern.use_id
 
 
 def _readable(place: TownSpec | DungeonSpec | LevelSpec | AreaSpec | FeatureSpec | HexSpec) -> bool:
@@ -1069,7 +1082,8 @@ class _Play:
 
     - `("cell", dungeon, level, cell)`, `("area", dungeon, level, area)`, and `("level", dungeon, level)`: the party
       gets there.
-    - `("use", dungeon, level, feature, use id)`, and the same with `None` for any use: the party works the feature.
+    - `("use", town, dungeon, level, feature, use id)`, and the same with `None` for any use: the party works the
+      feature. The home town and a feature of a dungeon have `None` for the town.
     - `("item", id)`: the party gets one of the adventure's own items or valuables.
     - `("monster", id)`, `("built_in_monsters",)`, `("npcs",)`, and `("encounter",)`: the party meets that template,
       any built-in template, NPC adventurers, or anything at all.
@@ -1129,12 +1143,12 @@ class _Play:
             # An encounter on the road can bring any monster but the adventure's own.
             for fact in (("built_in_monsters",), ("npcs",), ("encounter",)):
                 self._add(fact, _FREE)
-        town = _home(adventure)
         own = {feature.id for feature in adventure.town.features}
-        for feature in town.features:
-            self._place_feature(feature, None, None, _FREE, None, of_setting=feature.id not in own)
-        if town.retainers is not None:
-            for candidate in town.retainers.candidates:
+        for town_id, town in _towns(adventure).items():
+            for feature in town.features:
+                of_setting = town_id is not None or feature.id not in own
+                self._place_feature(feature, None, None, _FREE, None, town_id=town_id, of_setting=of_setting)
+            for candidate in () if town.retainers is None else town.retainers.candidates:
                 self._get_items(candidate.item_ids or (), _FREE)
         for trigger in adventure.triggers:
             self._wait(
@@ -1450,6 +1464,7 @@ class _Play:
         label: _Label,
         here: _Fact | None,
         *,
+        town_id: str | None = None,
         of_setting: bool = False,
     ) -> None:
         """Set a feature where the party can reach it waiting to be shown, and then each of its uses.
@@ -1467,7 +1482,8 @@ class _Play:
 
                 def work(way: _Label, use=use) -> None:
                     for use_id in (use.id, None):
-                        self._add(("use", dungeon_id, number, feature.id, use_id), _first_gate(shown, way))
+                        fact = ("use", town_id, dungeon_id, number, feature.id, use_id)
+                        self._add(fact, _first_gate(shown, way))
 
                 self._wait(self._use(use, of_setting), work)
 
@@ -1704,7 +1720,7 @@ _PATTERNS: dict[type, Callable[..., _Label | None]] = {
     LevelEnteredPattern: lambda play, pattern: play._fact(("level", pattern.dungeon_id, pattern.level_number)),
     DungeonEnteredPattern: lambda play, pattern: _FREE,
     TownEnteredPattern: lambda play, pattern: _FREE,
-    FeatureUsedPattern: lambda play, pattern: play._fact(("use", *_use_key(pattern))),
+    FeatureUsedPattern: lambda play, pattern: play._fact(("use", *_use_key(play.adventure, pattern))),
     ItemAcquiredPattern: lambda play, pattern: play._item(pattern.item_id),
     TreasureSoldPattern: lambda play, pattern: play._item(pattern.item_id),
     MonsterDefeatedPattern: lambda play, pattern: play._creature(pattern.template_id),
