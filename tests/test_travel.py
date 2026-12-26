@@ -8,7 +8,9 @@ from pydantic import ValidationError
 
 from crawl_fixtures import build_party
 from osrlib.core.effects import EffectDefinition, ModifierSpec
+from osrlib.core.events import DeathEvent
 from osrlib.core.ruleset import Ruleset
+from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl.adventure import (
     Adventure,
     AdventurePlacement,
@@ -23,6 +25,7 @@ from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     AdvanceTime,
     CarryOn,
+    CastSpell,
     CompleteQuest,
     DamageMember,
     EndExpedition,
@@ -59,14 +62,22 @@ from osrlib.crawl.dungeon import (
     PartyLocation,
     TransitionSpec,
 )
-from osrlib.crawl.gates import HasItemCondition, MemberCondition
+from osrlib.crawl.events import TimeElapsedEvent
+from osrlib.crawl.gates import EffectActiveCondition, HasItemCondition, MemberCondition
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import Handoff
-from osrlib.crawl.triggers import DawnDuskPattern, FeatureUsedPattern, TownEnteredPattern, TriggerSpec
+from osrlib.crawl.triggers import (
+    DawnDuskPattern,
+    FeatureUsedPattern,
+    TimeElapsedPattern,
+    TownEnteredPattern,
+    TriggerSpec,
+)
 from osrlib.errors import ContentValidationError, StartRefused
 from osrlib.persistence import load_game, replay_session, save_game, session_state
+from test_campaign_names import _spell
 from test_commands import sample_command
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
@@ -228,7 +239,8 @@ class TestTheDay:
         def penalty(member) -> list[tuple[str, int]]:
             return [
                 (modifier.kind, modifier.value)
-                for effect in game.ledger.active_on(member.id, "march_fatigue")
+                for effect in game.ledger.active_on(member.id)
+                if effect.rule == "march"
                 for modifier in effect.definition.modifiers
             ]
 
@@ -296,6 +308,15 @@ def test_a_death_on_the_road_has_its_own_round_whatever_passes_the_time(command)
     assert game.clock.rounds >= began + HOUR
 
 
+def test_what_happens_on_the_road_comes_in_the_order_of_its_rounds():
+    game = start(crypt(triggers=(TriggerSpec(id="bell", when=TimeElapsedPattern(turns=1)),)))
+    play(game, SetOut())
+    poisoned(game, SECOND, 100)
+    events = play(game, AdvanceTime(n=720, unit="round"))
+    happened = [type(event) for event in events if isinstance(event, DeathEvent | TimeElapsedEvent)]
+    assert happened == [TimeElapsedEvent, DeathEvent]
+
+
 def test_a_party_that_misses_a_meal_on_the_march_slows_down_from_there():
     game = start(ruleset=Ruleset(deprivation_penalties=True))
     play(game, SetOut(), AdvanceTime(n=17_100, unit="round"))
@@ -327,12 +348,26 @@ class TestTheMarchsPenalty:
         play(game, Travel(direction="southeast", forced=True))
         assert LEAD in self.penalized(game)
         theirs = attach(game, bold, LEAD)
-        assert theirs.rule is None and len(game.ledger.active_on(LEAD, "march_fatigue")) == 2
+        assert game.ledger.active_on(LEAD, "march_fatigue") == [theirs] and LEAD in self.penalized(game)
         play(game, LeaveAdventure())
         party = game.hand_off().party_state
         assert [effect.definition.kind for effect in party.ledger.effects if effect.rule] == ["march_fatigue"] * 4
         play(game := follow(game.hand_off(), crypt("The tomb")), Rest(kind="day"))
         assert self.penalized(game) == [] and len(game.ledger.active_on(LEAD, "march_fatigue")) == 1
+
+    def test_nothing_an_author_names_matches_it(self):
+        tired = EffectActiveCondition(kind="march_fatigue")
+        placement = AdventurePlacement(town="alder", dungeons={"vault": SitePlacement(at="0103", shown_when=tired)})
+        cure = _spell("refresh", kind="cure", cures_effect_kinds=("march_fatigue",))
+        game = start(crypt(placement=placement, spells=(cure,)))
+        play(game, SetOut())
+        game.party_state.journey.overmarched = True
+        play(game, Travel(direction="north"), PlaceParty(location=PartyLocation(kind="wilderness"), hex="0103"))
+        assert LEAD in self.penalized(game)
+        assert refused(game, CRYPT) == "travel.site.none_here"
+        game.member(MAGE).memorized_spells = (MemorizedSpell(spell_id="refresh"),)
+        play(game, CastSpell(character_id=MAGE, spell_id="refresh", mode="cast", targets=(LEAD,)))
+        assert LEAD in self.penalized(game)
 
     def test_it_follows_what_the_party_owes(self):
         game = start()
@@ -538,11 +573,9 @@ def test_a_town_offers_the_people_of_the_adventure_in_play_and_remembers_the_oth
 
     mines = start(recruiting("The mines"))
     play(mines, SeekRetainers())
-    asked = mines.hiring.applicants[0]
-    mines._town_state.applicants = [
-        asked.model_copy(update={"refused": (LEAD,)}),
-        *mines._town_state.applicants[1:],
-    ]
+    asked = mines.hiring.applicants[0].model_copy(update={"refused": (LEAD,)})
+    mines._town_state.applicants = [asked, *mines._town_state.applicants[1:]]
+    met = mines.hiring.applicants[:61]
     play(mines, LeaveAdventure())
     first = mines.hand_off()
 
@@ -556,9 +589,10 @@ def test_a_town_offers_the_people_of_the_adventure_in_play_and_remembers_the_oth
     play(tomb, LeaveAdventure())
 
     back = follow(tomb.hand_off(), recruiting("The mines"), adventure_state=first.adventure_state)
-    play(back, ResumeAdventure(), SeekRetainers())
-    again = back.hiring.applicant(asked.id)
-    assert (again.candidate_id, again.refused) == (asked.candidate_id, (LEAD,))
+    play(back, ResumeAdventure())
+    assert back.hiring.applicants[:61] == met, "each with the sheet, the id, and the refusals they had"
+    play(back, SeekRetainers())
+    assert back.hiring.applicants[:61] == met
     survives_a_save_and_a_replay(back)
 
 

@@ -146,7 +146,8 @@ def _take_road(
     """Put the party outdoors, on the hex `at` or on the one it's in, and return the events of its arrival.
 
     A party that walks to `at` has gone `way` and takes the hex for `believed`. Without `believed`, a referee puts the
-    party on `at`, and it knows where it is. The fatigue of a party that hasn't rested in a dungeon ends in the open.
+    party on `at`, and it knows where it is. Going outdoors clears dungeon fatigue. Marching to the next hex leaves the
+    marching penalty in place.
     """
     from osrlib.crawl.exploration import _clear_fatigue
 
@@ -196,9 +197,9 @@ def _go_underground(session, dungeon_id: str, *, placed: bool = False) -> list[E
     journey = _journey(session)
     journey.town = None
     site = session.adventure.placement.dungeons.get(dungeon_id)
-    if site is not None and site.at != journey.at:
-        journey.reckoned = _believed_at(journey)
-        _move(journey, site.at)
+    believed = _believed_at(journey)
+    if site is not None and _move(journey, site.at) and not placed:
+        journey.reckoned = believed
     return _get_bearings(session, "arrival") if placed else []
 
 
@@ -285,8 +286,9 @@ def _known_chart(session) -> _Chart:
 def _survey(session, came: _Arrival | None = None) -> list[Event]:
     """Put what the party sees on its chart, and return the event of a lost party that finds out where it is.
 
-    A game calls it when it starts, as the party arrives on a hex, and after every command, because any command can
-    change what a condition of the adventure reads. A party in a dungeon sees nothing of the map.
+    Check at game start, as the party arrives on a hex, and after each accepted command. Even if the party stays put, a
+    command can change whether a condition of the adventure holds. The party learns nothing about the map while
+    underground.
     """
     if session._placed is None or session.dungeon_state.location.kind == "dungeon":
         return []
@@ -394,7 +396,7 @@ def _correct(journey: Journey, region: RegionState) -> None:
 
 
 def _map_state_problems(party: PartyState, setting_state: SettingState, placed: _Placed) -> list[str]:
-    """Return a line for each hex and town that the party, someone away, or the map's state names and the map lacks."""
+    """Check saved hexes and towns against the map, including the towns where members stayed behind."""
     problems: list[str] = []
     region = placed.setting.region
     journey = party.journey

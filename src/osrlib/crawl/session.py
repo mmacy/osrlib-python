@@ -1517,7 +1517,7 @@ class GameSession:
         self._all_equipment, conflicts = _with_equipment(tuple(items.values()), self.effective_equipment)
         if conflicts.built_in or spells.keys() & {spell.id for spell in self.effective_spells.spells}:
             raise ContentValidationError("carried definition collides with the adventure")
-        applicants = [applicant.character for town in towns for applicant in town.applicants]
+        applicants = [applicant.character for town in towns for applicant in town._people()]
         for character in (*self.party_state._characters(), *self.npcs.values(), *applicants):
             _take_catalog_item_names(self._all_equipment, character)
         self._carried_spells = {key: _carried_spell(spell) for key, spell in spells.items()}
@@ -2876,7 +2876,7 @@ class GameSession:
         return self._pass_rounds(n)
 
     def _pass_rounds(self, n: int) -> list[Event]:
-        """Advance the clock in one step. On the road only `_pass_outdoors` calls it, for each step it takes."""
+        """Advance the clock one step. Outdoors, `_pass_outdoors` chooses the length of each step."""
         member_ids = {member.id for member in self.party.members}
         sky = _party_location._open_sky(self)
         start = self.clock.rounds
@@ -3582,7 +3582,7 @@ class GameSession:
     def _record_deaths(self, events: Sequence[Event]) -> None:
         """Record party deaths with the round and the cause just resolved.
 
-        The round is the clock's, or for a death on the road the round it came on, which `_pass_outdoors` notes.
+        Use the current round unless `_pass_outdoors` recorded the death earlier in this command.
 
         The cause is `poison` when the death event says poison killed. Otherwise it's `damage` when
         the member took damage after their last failed save before the death, and `unknown` when
@@ -4822,17 +4822,17 @@ def _is_built_in_gear(item_id: str) -> bool:
 def _quest_item_ids(session: GameSession) -> set[str]:
     """Return the catalog id of every item, and the authored id of every valuable, the adventure still depends on.
 
-    An item counts when a `HasItemCondition` that isn't negated, an `ItemAcquiredPattern`, or a `TreasureSoldPattern`
-    names it in a door or transition gate, in the gate, the price, or the `shown_when` of a feature's use, in a dungeon
-    or in town, in a feature's `shown_when`, in the `shown_when` of a dungeon's place on a map or the `guided_when` of
-    the placement, in a trigger that can still fire, or in a clause that starts or advances a quest that hasn't
-    completed or failed, and when it is the key of a door's lock. A trigger that has fired and isn't
-    repeatable can't matter again, and neither can a completed or failed quest, the activation of an active one, a
-    completed objective, or the reveal of an objective that's already revealed. A gate, a use, and a key always count,
-    because the party can come back to them. An item that only a quest's failure clause names doesn't count, because the
-    party never needs it to finish the quest. Neither does an item in a price that's in the built-in equipment catalog,
-    such as a torch, because the party can buy another in town, and a member who carries one could otherwise not leave
-    with it. In a town with no outfitter, it counts.
+    Count door keys and items required by gates, features, and their uses in town or in a dungeon.
+    On a map, check each site's `shown_when` and the placement's `guided_when` too. Only positive
+    `HasItemCondition` checks require the party to keep an item.
+
+    For triggers and quests, also count items named by `ItemAcquiredPattern` and `TreasureSoldPattern`.
+    Skip triggers that can't fire again, completed or failed quests, and activation clauses of active quests.
+    Skip completed objectives and the reveal clauses of visible objectives. An item needed only to fail a quest
+    can safely leave the party.
+
+    If the home town has an outfitter, the party can replace ordinary gear such as torches. Ignore built-in
+    equipment in a feature's price in that case. Otherwise those items count too.
     """
     adventure = session.adventure
     has_shop = TownServiceKind.OUTFITTER in session._towns[session._home_id].service_kinds

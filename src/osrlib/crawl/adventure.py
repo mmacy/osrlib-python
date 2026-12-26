@@ -452,11 +452,12 @@ class TownRetainers(_Model):
     is 0. The session takes it from the party's purses in marching order, as it takes a temple fee, and refuses the
     search when the purses can't pay it."""
     candidates: tuple[RetainerCandidate, ...] = Field(default=(), max_length=100)
-    """The named people for hire, in the order they're listed among the applicants. Each one answers the party's
-    first search and stays until hired. On a map, a candidate named only by another adventure is off the list while the
-    party plays this one. Two candidates can't share an id. A town names at most 100, the limit a
-    keyed encounter has on its monsters, because every candidate answers the first search and each one is a whole
-    character in every save and in every view while they're on the list."""
+    """Up to 100 named candidates with distinct IDs, in the order the party sees them.
+
+    They answer the first search and stay until hired or until they leave with ill will. On a map, the
+    setting and the current adventure supply the named candidates. A candidate unique to another adventure
+    is off the list until the party returns to it.
+    """
 
     @field_validator("applicants_dice")
     @classmethod
@@ -1049,8 +1050,8 @@ class SettingTown(_Model):
     model_config = ConfigDict(frozen=True)
 
     id: str = Field(min_length=1, pattern=r"^[^:]+$")
-    """Stable ID unique among towns in this setting. Use 1 to 200 characters other than a colon, which ends the ID where
-    osrlib joins it to another. The form `@<key>/<id>` is reserved.
+    """Stable ID unique among towns in this setting. Use 1 to 200 characters. Colons separate IDs in town
+    keys such as `"ashvale:alder"`, so the ID can't contain one. The form `@<key>/<id>` is reserved.
     Pass this ID to [`Setting.town`][osrlib.crawl.adventure.Setting.town] to look up the town."""
     at: HexAddress
     """A [`HexAddress`][osrlib.crawl.region.HexAddress] such as `"0201"`, on dry land with a dry neighbour on the map.

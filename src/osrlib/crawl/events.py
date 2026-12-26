@@ -1595,23 +1595,16 @@ class RestEndedEvent(Event):
 
 
 class FatigueEvent(Event):
-    """The party gained the penalty for going without rest, or recovered from it.
+    """The party gained or cleared dungeon fatigue.
 
-    The B/X rules require a party to rest one turn in every six while it's in a dungeon. A
-    turn is 10 minutes of game time, or 60 rounds. A party that goes six turns without a rest
-    takes −1 to attack and damage rolls until it rests. These two codes mark when the penalty
-    starts and when it lifts.
-
-    `exploration.fatigue.gained` comes from any command that passes a turn while the session
-    is in `exploring` mode, once the party has gone six turns without a rest. Under the
-    `deprivation_penalties` ruleset flag, three turns are enough when a living member has gone
-    a full day without food or water. See
+    `exploration.fatigue.gained` marks a −1 penalty to attack and damage rolls after six turns of exploration
+    without rest. A turn lasts 10 minutes (60 rounds). With `deprivation_penalties` enabled, three turns suffice
+    if a living member has gone a full day without food or water. See
     [`check_fatigue`][osrlib.crawl.exploration.check_fatigue].
 
-    `exploration.fatigue.recovered` comes when the party goes outdoors on a setting's map, or from a
-    [`Rest`][osrlib.crawl.commands.Rest] once the
-    party has rested one full turn. One full turn of rest is enough, even if a wandering
-    monster interrupts the rest after that.
+    `exploration.fatigue.recovered` marks the end of the penalty. Going outdoors on a map clears it, as does
+    one full turn of [`Rest`][osrlib.crawl.commands.Rest], even if a wandering monster interrupts a later turn.
+    For the separate marching penalty, see [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent].
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.fatigue.gained", "exploration.fatigue.recovered"})
@@ -1621,7 +1614,7 @@ class FatigueEvent(Event):
     event_type: Literal["fatigue"] = "fatigue"
     """The event type, `fatigue`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Players see when the marching penalty starts and ends."""
+    """Players see when dungeon fatigue starts and ends."""
 
 
 class ProvisionsEvent(Event):
