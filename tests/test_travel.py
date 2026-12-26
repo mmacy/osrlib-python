@@ -564,6 +564,48 @@ def test_two_adventures_put_keys_in_one_pile_and_only_the_returning_adventures_k
     survives_a_save_and_a_replay(back)
 
 
+def test_leaving_brought_gold_at_the_gate_does_not_cancel_a_find():
+    game = start(adventure())
+    play(game, GrantCoins(character_id=LEAD, coins={"gp": 400}), CRYPT, DropItems(character_id=LEAD, coins={"gp": 400}))
+    play(game, OpenDoor(direction="east"), MoveParty(direction="east"))
+    play(
+        game,
+        GrantCoins(coins={"gp": 400}),
+        TakeTreasure(feature_id="pile"),
+        MoveParty(direction="west"),
+        TravelToTown(),
+    )
+    assert game.member(LEAD).xp == 100
+    play(game, CRYPT, TakeTreasure(feature_id="pile"), TravelToTown())
+    assert game.member(LEAD).xp == 100
+
+
+def test_a_find_cached_for_a_later_trip_earns_experience_in_another_adventure():
+    game = start()
+    take = TakeTreasure(feature_id="pile", recipient_id=LEAD)
+    play(game, SetOut(), GrantCoins(coins={"gp": 400}), take, DropItems(character_id=LEAD, coins={"gp": 400}))
+    play(game, EnterTown(), LeaveAdventure())
+    assert game.member(LEAD).xp == 0
+    other = follow(game.hand_off(), crypt("The tomb"))
+    play(other, SetOut(), take, EnterTown())
+    assert other.member(LEAD).xp == 100
+    survives_a_save_and_a_replay(other)
+
+
+def test_the_party_that_carries_on_earns_the_forfeited_award_for_the_idol():
+    # Leave the quest open by playing without the interpreter. The adventure still needs its idol.
+    game = GameSession.new(build_party(), crypt(at="0103"), seed=3)
+    play(game, LeaveBehind(character_id=LEAD), SetOut(), CRYPT)
+    play(game, TakeTreasure(feature_id=game.view("player").features_here[0], recipient_id=SECOND), LeaveDungeon())
+    play(game, *(DamageMember(character_id=who, amount=99) for who in (SECOND, THIRD, MAGE)))
+    play(game, CarryOn(character_ids=(LEAD,)))
+    pile = game.setting_state.regions["ashvale"].piles["0103"]
+    assert pile.valuables[0].value_gp == 500
+    other = follow(game.hand_off(), crypt("The tomb"))
+    play(other, SetOut(), TakeTreasure(feature_id="pile"), EnterTown())
+    assert other.member(LEAD).xp == 500
+
+
 @pytest.mark.parametrize("outdoors", [True, False], ids=["hex", "cell"])
 @pytest.mark.parametrize("timing", ["immediate", "on_return"])
 def test_only_new_treasure_in_a_mixed_pile_earns_experience(outdoors, timing):

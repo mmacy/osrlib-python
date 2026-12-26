@@ -3353,18 +3353,16 @@ class DroppedItem(_Model):
 
 
 class _PartyDrop(_Model):
-    """Treasure the party left here, grouped by trip for the return award."""
+    """The part of a pile the party left here and how much of it already counted as brought."""
 
     model_config = ConfigDict(frozen=True)
 
-    trip_id: str | None = Field(default=None, exclude_if=is_none)
-    """The expedition's drop ID, or `None` when drops from earlier trips have been combined."""
     coins: Coins = Field(default=Coins(), exclude_if=lambda amount: not amount.total_coins)
     """The party's coins still in the pile, by denomination."""
     valuable_ids: tuple[str, ...] = Field(default=(), exclude_if=not_)
     """Instance IDs of the party's gems and jewellery still in the pile."""
     brought_cp: int = Field(default=0, ge=0, exclude_if=not_)
-    """How much of this drop counts toward the trip's starting treasure, in copper pieces."""
+    """Value in copper pieces to restore to the starting treasure when the party recovers these goods."""
 
 
 class DropPile(_Model):
@@ -3398,25 +3396,26 @@ class DropPile(_Model):
     """The gems and jewellery lying here, each with the id it had before it was dropped."""
     magic_items: list[MagicItemInstance] = []
     """The magic items lying here, each with the charges or quantity it had before it was dropped."""
-    party_drops: tuple[_PartyDrop, ...] = Field(default=(), max_length=2, exclude_if=not_)
-    """The party's share of the coins and valuables, from earlier trips and the current trip.
-    An older save has no record of drops. Treat its pile as unclaimed treasure."""
+    party_drops: _PartyDrop | None = Field(default=None, exclude_if=is_none)
+    """Coins and valuables the party dropped, with the value already counted as brought.
+    Treat a pile from a 3.1 save, which has no record of drops, as unclaimed treasure."""
 
     @model_validator(mode="after")
     def _drops_in_pile(self) -> Self:
-        if self.party_drops:
-            for kind in COIN_VALUES_CP:
-                if sum(getattr(drop.coins, kind) for drop in self.party_drops) > getattr(self.coins, kind):
-                    raise ValueError(f"the party dropped more {kind} than the pile holds")
-            pieces = {piece.instance_id: piece.value_gp * 100 for piece in self.valuables}
-            for drop in self.party_drops:
-                value = drop.coins.value_cp
-                for name in drop.valuable_ids:
-                    if name not in pieces:
-                        raise ValueError("a dropped valuable is missing from the pile or counted twice")
-                    value += pieces.pop(name)
-                if value < drop.brought_cp:
-                    raise ValueError("the party brought more than it dropped")
+        drop = self.party_drops
+        if drop is None:
+            return self
+        for kind in COIN_VALUES_CP:
+            if getattr(drop.coins, kind) > getattr(self.coins, kind):
+                raise ValueError(f"the party dropped more {kind} than the pile holds")
+        pieces = {piece.instance_id: piece.value_gp * 100 for piece in self.valuables}
+        value = drop.coins.value_cp
+        for name in drop.valuable_ids:
+            if name not in pieces:
+                raise ValueError("a dropped valuable is missing from the pile or counted twice")
+            value += pieces.pop(name)
+        if value < drop.brought_cp:
+            raise ValueError("the party brought more than it dropped")
         return self
 
 

@@ -219,7 +219,7 @@ A party fleeing a battle starts at step 2, even if the monsters caught it earlie
 
 A hex can have a pile, just as a dungeon cell can. Put the treasure slain monsters carried and anything the party drops in that pile. The party can use the pile commands while it's on that hex.
 
-Picking up something the party dropped earns no experience, whether on a hex or in a dungeon (#1021). Otherwise the party could drop gold at the town gate and earn experience for it again on every trip.
+Treasure earns experience only once, so when the party picks it up again on a hex or in a dungeon, only treasure it never got credit for still earns experience (#1021). Otherwise the party could drop gold at the town gate and earn experience for it again on every trip.
 
 If everyone falls on the road, the phase 22 rules apply. The party loses everything it carried except items an unfinished adventure needs. Put those items in a pile on the hex where the party fell and mark the hex on the chart. `CarryOn` must name characters who are all in the same town. The new party starts there.
 

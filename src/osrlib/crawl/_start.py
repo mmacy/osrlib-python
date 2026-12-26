@@ -248,9 +248,6 @@ def _region_instances(setting: SettingState) -> Iterator[tuple[str, str]]:
     """Yield allocated IDs in hex piles, including those on maps other than the current one."""
     for region in setting.regions.values():
         for pile in region.piles.values():
-            for drop in pile.party_drops:
-                if drop.trip_id:
-                    yield "trip", drop.trip_id
             for item in pile.magic_items:
                 yield "magic-item", item.instance_id
             for piece in pile.valuables:

@@ -909,9 +909,8 @@ _OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
     PartyState: frozenset({"items", "spells", "player_effect_ids", "away", "journey"}),
     SettingState: frozenset({"regions"}),
     RegionState: frozenset({"items", "spells", "piles"}),
-    Expedition: frozenset({"drop_id"}),
     DropPile: frozenset({"party_drops"}),
-    _PartyDrop: frozenset({"trip_id", "coins", "valuable_ids", "brought_cp"}),
+    _PartyDrop: frozenset({"coins", "valuable_ids", "brought_cp"}),
     TownState: frozenset({"items", "spells", "met_candidates"}),
     AdventureState: frozenset(
         {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
@@ -969,7 +968,6 @@ def _check_party_state(state: PartyState) -> int:
         )
     if state.expedition is not None:
         _check_expedition(state.expedition, state.party)
-        _check_issued_ids(state.allocator, {"trip": (state.expedition.drop_id,)})
     return items
 
 
@@ -1234,11 +1232,9 @@ def _check_party_references(session: GameSession) -> None:
     party, state = session.party_state, session.adventure_state
     clock = party.clock.rounds if state.left_round is None else state.left_round
     parked = [effect.effect_id for effect in state.parked_effects]
-    piles: dict[str, list[str]] = {"magic-item": [], "valuable": [], "trip": []}
+    piles: dict[str, list[str]] = {"magic-item": [], "valuable": []}
     for prefix, instance_id in _region_instances(session.setting_state):
         piles[prefix].append(instance_id)
-    for pile in state.dungeon.piles.values():
-        piles["trip"].extend(drop.trip_id for drop in pile.party_drops if drop.trip_id)
     _check_issued_ids(
         party.allocator,
         {

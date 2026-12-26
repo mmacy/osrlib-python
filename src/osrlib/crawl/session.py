@@ -1336,8 +1336,6 @@ class GameSession:
             seen.update(("magic-item", item.instance_id) for item in pile.magic_items)
             seen.update(("valuable", piece.instance_id) for piece in pile.valuables)
         for prefix, instance_id in _start._region_instances(self.setting_state):
-            if prefix == "trip":
-                continue
             if (prefix, instance_id) in seen:
                 raise ContentValidationError(f"a hex pile repeats a {prefix} id {instance_id!r}")
             seen.add((prefix, instance_id))
