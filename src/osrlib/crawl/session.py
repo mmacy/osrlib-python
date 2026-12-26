@@ -2952,6 +2952,12 @@ class GameSession:
         )
         out = _with_expiry_notices(self, events, running, member_ids)
         out.extend(_doors._expire_holds(self))
+        # Opening emits no events. Deliver earlier marks only when the clock first moves, never
+        # when the travel planner asks for the next mark ahead.
+        placement = self.adventure.placement
+        if n > 0 and start == self.adventure_state.opened_round and placement is not None and placement.flags:
+            for _, group in self._time_elapsed(0, start, missed=True):
+                out.extend(group)
         # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
         # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
         # that goes out. Time passes only while the party stays where it is. Each mark a time-elapsed pattern names gets
@@ -3012,6 +3018,11 @@ class GameSession:
         repeat, at its first mark, and one for the patterns that do, at the latest mark of the span. Each says which
         of the two it's for.
         """
+        # A party can leave at the opening round and first advance the clock while away.
+        # Include any earlier shared marks on that return. A zero-round visit leaves them pending.
+        placement = self.adventure.placement
+        if missed and start == self.adventure_state.opened_round and end > start and placement and placement.flags:
+            start = 0
         marks: list[tuple[int, int, TimeElapsedEvent]] = []
         for order, (turns, since_flag, kinds) in enumerate(self._time_marks):
             origin = self.adventure_state.opened_round if since_flag is None else self.flag_rounds.get(since_flag)

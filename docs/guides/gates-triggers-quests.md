@@ -271,6 +271,8 @@ The interpreter reads a command's events after the command is done, so a trigger
 
 A timer on a [shared flag](#share-a-flag-between-adventures) uses the most recent write across adventures. If a second adventure writes the flag at round 13, a one-turn timer in the first adventure is due at round 73, even if the party is still away. Use the first adventure's local name in `since_flag`.
 
+If the party first opens that adventure at round 90, register the interpreter before advancing time. The first command that moves the clock reports the missed mark at round 73. Later visits won't report it again. As on a return, a repeating timer reports only its latest missed mark.
+
 When the party [returns to an adventure](campaigns.md#return-to-an-adventure), register the [`Interpreter`][osrlib.crawl.interpreter.Interpreter] before sending [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. The count still starts at the adventure's first opening or the last write of `since_flag`. The game reports marks after the round the party left through the round it returned, in chronological order. It includes only the latest missed dawn and the latest missed dusk.
 
 Suppose the party leaves after turn 8 and returns after turn 40. Two patterns count 12 turns from the start of the adventure. Each matches one event on return, even if both triggers are repeatable.
@@ -282,7 +284,7 @@ Suppose the party leaves after turn 8 and returns after turn 40. Two patterns co
 
 The one-time pattern gets its first mark only if the party missed it. The repeating pattern gets only its latest missed mark, so a trigger that increments a flag once per day can't count days spent elsewhere. Even if both marks fall on the same round, `missed_for` keeps each pattern from matching the other's event. During ordinary play `missed_for` is `None`, and the next repeating mark in this example falls at turn 48.
 
-Only the referee sees missed marks. The interpreter checks conditions after the party returns. To announce a change in town, put the news in the trigger's [`narrative.journal`][osrlib.crawl.narrative.NarrativeBlock.journal]. For a discovery in the dungeon, set a flag and let a later trigger reveal the news when the party enters the area.
+Only the referee sees missed marks. The interpreter checks conditions at the end of the command that reports them. To announce a change in town, put the news in the trigger's [`narrative.journal`][osrlib.crawl.narrative.NarrativeBlock.journal]. For a discovery in the dungeon, set a flag and let a later trigger reveal the news when the party enters the area.
 
 ### Counting with a flag
 

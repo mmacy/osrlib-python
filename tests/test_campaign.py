@@ -24,6 +24,7 @@ from osrlib.crawl.commands import (
     EnterTown,
     GrantCoins,
     GrantItem,
+    IncrementFlag,
     LeaveAdventure,
     LeaveBehind,
     LeaveDungeon,
@@ -770,6 +771,34 @@ def test_a_win_underground_settles_the_trip_and_only_the_next_game_reveals_the_e
     assert "0402" not in campaign.view("player").model_dump_json()
     second = campaign.open("next", seed=4)
     assert second.view("player").travel.at == "0402" and second.party_state.expedition is not None
+
+
+def test_a_shared_mark_before_the_first_opening_fires_once_when_time_first_moves():
+    campaign = Campaign.start("Road", build_party(), id="road", setting=ASHVALE)
+    alarm = TriggerSpec(
+        id="alarm",
+        when=TimeElapsedPattern(turns=6, since_flag="omen"),
+        consequences=(IncrementFlag(key="rings", by=1),),
+        repeatable=True,
+    )
+    campaign.add_adventure(adventure(), key="first", placement=AdventurePlacement(town="alder", flags={"lit": "fire"}))
+    next_game = adventure().model_copy(update={"triggers": (alarm,)})
+    campaign.add_adventure(next_game, key="next", placement=AdventurePlacement(town="bell", flags={"omen": "fire"}))
+    first = campaign.open("first", seed=1)
+    play(first, SetFlag(key="lit", value=True), AdvanceTime(n=8, unit="turn"), LeaveAdventure())
+    campaign.close(first)
+    game = campaign.open("next", seed=2)
+    play(game, SetFlag(key="ready", value=True))
+    assert "rings" not in game.flags
+    campaign, game = resume(campaign, game)
+    events = play(listening(game), AdvanceTime(n=1, unit="round"))
+    assert [(e.rounds_total, e.missed_for) for e in events if e.code == "session.time.elapsed"] == [(360, "once")]
+    assert game.flags["rings"] == 1
+    play(game, AdvanceTime(n=1, unit="turn"), LeaveAdventure())
+    campaign.close(replay_session(save_game(game)))
+    again = listening(restored(campaign).open("next", seed=3))
+    play(again, ResumeAdventure(), AdvanceTime(n=1, unit="day"))
+    assert again.flags["rings"] == 1
 
 
 def test_a_shared_flag_changes_town_and_keeps_the_round_of_a_write_while_away():
