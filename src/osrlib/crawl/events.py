@@ -5897,8 +5897,8 @@ class HexEnteredEvent(Event):
     """The party reached a hex of the setting's map.
 
     [`Travel`][osrlib.crawl.commands.Travel] emits it when the march arrives, and a referee's
-    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] when it moves the party to another hex. So does coming out of a
-    dungeon on another hex than the party went in on.
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] when it moves the party to another hex. A party that comes out of a
+    dungeon onto the map gets one too, for the hex it comes out on.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"travel.hex.entered"})

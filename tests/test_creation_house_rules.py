@@ -432,7 +432,8 @@ def test_the_example_ruleset_writes_out_every_field():
     document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
 
     assert set(document) == set(Ruleset.model_fields)
-    assert document == HOUSE_RULES.model_dump(mode="json")
+    # A dump leaves out an option added since 3.1 at its default, and the example names it.
+    assert HOUSE_RULES.model_dump(mode="json").items() <= document.items()
 
 
 def test_the_guide_includes_the_example_file_itself():

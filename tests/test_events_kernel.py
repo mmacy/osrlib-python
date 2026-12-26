@@ -377,6 +377,9 @@ def sample_event(event_class, code):
         "CombatantPlacedEvent": dict(combatant_id="character-0001", square=(1, 0), facing="east"),
         "CombatantLeftEvent": dict(combatant_id="character-0001", exit="0,0:west"),
         "BattlefieldSetEvent": dict(width=12, height=4),
+        "HexEnteredEvent": dict(at="0202", terrain="forest", name="Crow Tor"),
+        "MarchEndedEvent": dict(direction="northeast", rounds=720),
+        "RestOwedEvent": dict(),
     }
     fields = samples[event_class.__name__]
     if event_class is DawnDuskEvent:
