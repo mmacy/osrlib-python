@@ -280,7 +280,8 @@ class HexSpec(_Model):
     name: str = Field(min_length=1)
     """Name for players, from 1 to 200 characters, such as `"Crow Tor"`."""
     description: str = ""
-    """Text for players who reach this hex. Leave it empty to supply only a name."""
+    """Text for players who have the hex on their chart, whether they've been there or the map charts it from the
+    start. Leave it empty to supply only a name."""
     referee_notes: str = ""
     """Optional text for the referee alone. Put secrets here and leave this field off player maps."""
     landmark_range: StrictInt | None = Field(default=None, ge=0, le=99)
@@ -378,8 +379,9 @@ class RegionSpec(_Model):
     """Up to 9,801 [`ZoneSpec`][osrlib.crawl.region.ZoneSpec] entries with distinct IDs and no overlapping hexes.
     Use [`MAX_ZONES`][osrlib.crawl.region.MAX_ZONES] for the limit. By default every hex uses its terrain's rules."""
     charted: tuple[HexAddress, ...] | Literal["all"] = ()
-    """Addresses to show on the players' starting map. Supply a sequence such as `("0101", "0201")`, or `"all"`
-    for the whole region. The default empty tuple reveals no terrain. Mark each dungeon entrance separately with
+    """Addresses to show on the players' starting map, each with its terrain, routes, shore, named place, and town.
+    Supply a sequence such as `("0101", "0201")`, or `"all"` for the whole region. The default empty tuple reveals
+    nothing. Mark each dungeon entrance separately with
     [`SitePlacement.charted`][osrlib.crawl.adventure.SitePlacement.charted]."""
 
     @model_validator(mode="before")

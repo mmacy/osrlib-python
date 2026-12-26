@@ -785,8 +785,8 @@ class RegionState(_Model):
     model_config = ConfigDict(validate_assignment=True)
 
     charted: list[HexAddress] = []
-    """The hexes the party has reached, in the order it first reached them. The ones the players know from the start are
-    in [`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted]."""
+    """The hexes the party has reached, in the order they went on the chart at their true addresses. The ones the
+    players know from the start are in [`RegionSpec.charted`][osrlib.crawl.region.RegionSpec.charted]."""
     sites: dict[_Key, list[KnownSite]] = {}
     """The dungeons that the party knows of, by the key of the adventure that has them, in the order it found them. Each
     adventure played on the map has an entry, even an empty one, so the key stays its own."""

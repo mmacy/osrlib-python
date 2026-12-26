@@ -349,6 +349,9 @@ def _what_tells(session, journey: Journey, came: _Arrival | None) -> _Reason | N
         return "landmark"
     if _guided(session):
         return "guide"
+    # A party that came by a tunnel came out where it didn't go in. It marched to every hex that it has a note of.
+    if came != "marched" and _note_here(journey) is None:
+        return "arrival"
     chart = _known_chart(session)
     shown = chart.sites()
     if (sight.look.place is not None and chart.shows(journey.at) - {believed}) or any(
@@ -365,9 +368,6 @@ def _what_tells(session, journey: Journey, came: _Arrival | None) -> _Reason | N
     )
     if missing or chart.disagrees(sight.look, believed):
         return "chart"
-    # A party that came by a tunnel came out where it didn't go in. It marched to every hex that it has a note of.
-    if came != "marched" and _note_here(journey) is None:
-        return "arrival"
     return "arrival" if came is not None and journey.at in session._entry_hexes else None
 
 

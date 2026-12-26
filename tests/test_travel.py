@@ -81,7 +81,7 @@ from test_campaign_names import _spell
 from test_commands import sample_command
 from test_hand_off import LEAD, MAGE, SECOND, THIRD, adventure, codes, play
 from test_returning import attach
-from test_setting import ASHVALE, MAP_FOUND
+from test_setting import ASHVALE, MAP_FOUND, region
 
 HOUR = 360
 RICH = {"gp": 300}
@@ -672,15 +672,19 @@ def test_a_tunnel_leads_to_the_other_dungeons_hex():
         return DungeonSpec(id=dungeon_id, levels=(level,))
 
     caves = (cave("vault", "grotto"), cave("grotto", "cellar"), cave("cellar", "vault"))
-    sites = {"vault": SitePlacement(at="0202"), "grotto": SitePlacement(at="0402")}
-    game = start(crypt(dungeons=caves, quests=(), placement=AdventurePlacement(town="alder", dungeons=sites), items=()))
+    sites = {"vault": SitePlacement(at="0202"), "grotto": SitePlacement(at="0402", charted=False)}
+    placement = AdventurePlacement(town="alder", dungeons=sites)
+    game = start(crypt(dungeons=caves, quests=(), placement=placement, setting=region(places=()), items=()))
     play(game, SetOut(), Travel(direction="northeast"), CRYPT, UseStairs())
     assert place(game)[0] == "0402"
+    assert game.view("player").travel.at == "0202", "a tunnel doesn't say where it leads"
     play(game, UseStairs())
     assert place(game)[0] == "0402", "the cellar isn't on the map"
     survives_a_save_and_a_replay(game)
-    play(game, LeaveDungeon())
-    assert place(game)[0] == "0402"
+    events = play(game, LeaveDungeon())
+    assert place(game)[0] == "0402" == game.view("player").travel.at
+    bearings = next(event for event in events if event.code == "travel.bearings.found")
+    assert (bearings.at, bearings.reckoned, bearings.reason) == ("0402", "0202", "arrival")
 
 
 def test_the_players_learn_of_a_site_that_shows_itself_where_they_are():

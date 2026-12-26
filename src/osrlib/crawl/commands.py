@@ -3618,6 +3618,16 @@ class Travel(Command):
     Each order covers at most one hex. The slowest member and the terrain of the hex the party leaves determine the
     time. Following a road replaces the terrain cost. If the party stops short, progress counts toward leaving in
     any direction. Check [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] before sending the next order.
+    [`TravelView.moves`][osrlib.crawl.views.TravelView.moves] has what each march would take, and why the session would
+    refuse it.
+
+    The party can lose its way without knowing it, and come to another hex than the one it makes for. The referee rolls
+    once on each marching day, on the first march that can go astray. A march can't if it follows a road, a trail, or a
+    river, heads toward a landmark in sight, leaves settled land or a city, or has a
+    [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when]. The players find out when they see something that
+    shows them where they are.
+
+    The party forages on each day that it marches, which takes no time and can save rations at its next meal.
 
     A day's march is 8 hours, or 12 with `forced`. The next one begins after a night's or a day's
     [`Rest`][osrlib.crawl.commands.Rest] and a dawn. The party owes a full day's rest when it marches past
@@ -3645,8 +3655,13 @@ class Travel(Command):
     Events:
         The events of the time that passes, as [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] lists them, and a
         [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] when the party comes to owe a day's rest. Then a
-        [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent], and a
-        [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] if the party reached the hex.
+        [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent].
+
+        If the party reached another hex, these follow: a referee's
+        [`CourseRolledEvent`][osrlib.crawl.events.CourseRolledEvent] for the day's roll, a referee's
+        [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] with the true hex, a
+        [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] if a lost party finds out where it is, and a
+        [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] with the hex where the party believes it is.
 
     Examples:
         ```python
@@ -3734,7 +3749,9 @@ class LeaveDungeon(Command):
         If the party had dungeon fatigue, a [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] with code
         `exploration.fatigue.recovered` follows. The party then receives a
         [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` set to
-        `"wilderness"` and a [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] for the exit hex.
+        `"wilderness"`, and the events of its arrival on the exit hex, as
+        [`Travel`][osrlib.crawl.commands.Travel] lists them. A party that came to another hex underground gets its
+        bearings there.
 
     Examples:
         ```python
@@ -10908,8 +10925,11 @@ class PlaceParty(Command):
           the destination cell is in an area the party wasn't in.
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"town"` for a
           placement in a different town from the current location, or `"wilderness"` when leaving town or a dungeon
-          for a hex. A [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] follows a move to a different
-          wilderness hex or a placement outdoors from a dungeon.
+          for a hex. A [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] and a
+          [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] follow a move to a different wilderness hex or a
+          placement outdoors from a dungeon.
+        - [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] when the party was lost. The party knows
+          where a referee puts it.
         - The events of [`EndExpedition`][osrlib.crawl.commands.EndExpedition] if the placement settles a trip,
           including [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] if the party wins.
           A town placement can also win the adventure after a rescue with no trip open.
