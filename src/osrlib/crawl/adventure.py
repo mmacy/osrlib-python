@@ -3986,11 +3986,6 @@ def _placed_problems(
                 errors.append(f"site of dungeon {dungeon_id!r}: shown_when references {problem}")
     for problem in _condition_problems(placement.guided_when, refs):
         errors.append(f"placement guided_when references {problem}")
-    shared: dict[str, str] = {}
-    for own, flag in placement.flags.items():
-        if flag in shared:
-            errors.append(f"placement pairs setting flag {flag!r} with both {shared[flag]!r} and {own!r}")
-        shared.setdefault(flag, own)
     of_setting = {template.id for template in setting.monsters}
     for template_id in dict.fromkeys(template.id for template in adventure.monsters if template.id in of_setting):
         errors.append(f"monster id {template_id!r} is bundled by both the adventure and the setting")
@@ -4000,7 +3995,7 @@ def _placed_problems(
 
 
 def _place(adventure: Adventure, setting: Setting, placement: AdventurePlacement) -> tuple[_Placed, list[str]]:
-    """Put an adventure on a map, and return what's wrong with its home town and its sites there."""
+    """Check the home town, sites and flag pairs, including for games and campaigns loaded from saves."""
     errors: list[str] = []
     placed = _Placed(setting, placement.town, _placed_home(adventure, setting, placement, errors))
     dungeons = {dungeon.id for dungeon in adventure.dungeons}
@@ -4008,6 +4003,11 @@ def _place(adventure: Adventure, setting: Setting, placement: AdventurePlacement
         if dungeon_id not in dungeons:
             errors.append(f"placement names unknown dungeon {dungeon_id!r}")
         _validate_hexes((site.at,), setting.region, f"site of dungeon {dungeon_id!r}", errors, dry=True)
+    shared: dict[str, str] = {}
+    for own, flag in placement.flags.items():
+        if flag in shared:
+            errors.append(f"placement pairs setting flag {flag!r} with both {shared[flag]!r} and {own!r}")
+        shared.setdefault(flag, own)
     return placed, errors
 
 
@@ -4201,8 +4201,10 @@ class UnknownField(_Model):
         return _location(self.path)
 
 
-def find_unknown_fields(document: object) -> tuple[UnknownField, ...]:
-    """Return every field of an adventure document that the adventure's models don't define.
+def find_unknown_fields(
+    document: object, *, kind: Literal["adventure", "setting", "placement"] = "adventure"
+) -> tuple[UnknownField, ...]:
+    """Find unknown fields in an adventure, a setting, or a placement.
 
     Call it on the raw document, the `dict` you parsed from JSON, before you validate it, and show
     each warning to the author. It's for authoring tools and scripts. Validating the document with
@@ -4231,7 +4233,9 @@ def find_unknown_fields(document: object) -> tuple[UnknownField, ...]:
     parsed from JSON.
 
     Args:
-        document: The adventure document, as a JSON object parsed into a `dict`.
+        document: The raw JSON object. For a setting you can also pass the entire document from
+            [`save_setting`][osrlib.persistence.save_setting]. Paths then start with `payload`.
+        kind: Which model to check. Defaults to `"adventure"`. A setting envelope identifies itself.
 
     Returns:
         One [`UnknownField`][osrlib.crawl.adventure.UnknownField] for each unknown field, in the
@@ -4279,4 +4283,12 @@ def find_unknown_fields(document: object) -> tuple[UnknownField, ...]:
         # triggerer
         ```
     """
-    return tuple(UnknownField(path=path, model=model) for path, model in _unknown_fields(Adventure, document))
+    prefix: tuple[str, ...] = ()
+    if isinstance(document, Mapping) and document.get("kind") == "setting" and "payload" in document:
+        kind, document, prefix = "setting", document["payload"], ("payload",)
+    roots = {"adventure": Adventure, "setting": Setting, "placement": AdventurePlacement}
+    if kind not in roots:
+        raise ValueError(f"unknown document kind {kind!r}")
+    return tuple(
+        UnknownField(path=(*prefix, *path), model=model) for path, model in _unknown_fields(roots[kind], document)
+    )
