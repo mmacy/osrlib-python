@@ -407,9 +407,12 @@ class TestSaves:
 
     def test_a_save_with_baselines_and_no_snapshot_doesn_t_load(self):
         session = new_session()
+        enter(session)
         document = json.loads(json.dumps(save_game(session)))
-        document["payload"]["party_state"]["expedition"] = {"treasure_baselines_cp": {LEAD: 100}}
-        with pytest.raises(ContentValidationError, match="treasure_snapshot_cp: Field required"):
+        trip = document["payload"]["party_state"]["expedition"]
+        trip["treasure_snapshot_cp"] = None
+        trip["treasure_baselines_cp"][LEAD] = 100
+        with pytest.raises(ContentValidationError, match="treasure_snapshot_cp"):
             load_game(document)
 
     def test_a_save_with_a_baseline_for_nobody_doesn_t_load(self):

@@ -78,20 +78,15 @@ __all__ = [
 SCHEMA_VERSION: Final = 6
 """The schema version this library writes, and the highest it can read.
 
-Every document [`stamp_document`][osrlib.versioning.stamp_document] produces includes this
-number. osrlib stamps saves, characters, parties, and content packs with it, and the same
-number versions the formats of commands and events. There's one schema version for the whole
-library, not one per kind.
+[`stamp_document`][osrlib.versioning.stamp_document] uses schema 6 for every document kind,
+including saves, adventures, characters, parties, and content packs. The same number versions
+the command and event formats. Engines before osrlib 3.0 reject schema 6 documents even
+when the payload format for that kind hasn't changed.
 
-Compare a stored document's `schema_version` with this number to know what you can do
-with it:
-
-- Lower: the document still loads. osrlib upgrades it when it reads it, through
-  [`MIGRATIONS`][osrlib.persistence.MIGRATIONS] for a save, so you don't need code of your
-  own for old files.
-- Equal: it loads as written.
-- Higher: a later osrlib wrote it, and reading it raises
-  [`SaveVersionError`][osrlib.errors.SaveVersionError].
+[`check_document`][osrlib.versioning.check_document] accepts an older or equal schema version
+and raises [`SaveVersionError`][osrlib.errors.SaveVersionError] for a higher one. Use
+[`load_game`][osrlib.persistence.load_game] to upgrade older saves through
+[`MIGRATIONS`][osrlib.persistence.MIGRATIONS] and validate their contents.
 
 The number changes only when a change would break a reader: a field renamed, a field
 removed, a value that now means something different. Additions don't change it. A document
@@ -112,12 +107,11 @@ What each version changes in an older save:
 - Version 5 renames the ruleset's `combat_mode` value `"range_track"` to `"abstract"`, the
   same mode under its new name. The migration rewrites the old value, so a battle saved in
   that mode plays on as it did.
-- Version 6 groups a save into the party, setting, adventure state, adventure and run. The migration repairs
-  repeated item ids and stale effects and restores the party's trip. It sets
+- Version 6 splits the save payload into `party_state`, `setting_state`, `adventure_state`,
+  `adventure`, and `run`. [`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6] also repairs
+  duplicate item IDs and stale effect references and restores missing trips. It sets
   [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to `"completion"` on each quest that concludes the save's
   adventure, as [`check_document`][osrlib.versioning.check_document] does for an adventure document.
-
-No step drops anything osrlib reads back.
 """
 
 

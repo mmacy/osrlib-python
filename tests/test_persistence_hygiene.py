@@ -7,6 +7,7 @@ release knows still loads.
 """
 
 import copy
+import math
 import pathlib
 from unittest import mock
 
@@ -59,6 +60,14 @@ def test_session_state_shares_nothing_with_the_session():
     assert game.listener_state["counter"] == {"seen": [1, 2]}
     assert "planted" not in game.flags
     assert len(game.command_log) == 1
+
+
+def test_listener_numbers_are_copied_without_json_coercion():
+    game = session()
+    game.listener_state["probe"] = {"limits": [math.inf, math.nan]}
+    restored = load_game(save_game(game))
+    limit, missing = restored.listener_state["probe"]["limits"]
+    assert limit == math.inf and math.isnan(missing)
 
 
 def test_two_states_of_one_session_are_equal_and_separate():

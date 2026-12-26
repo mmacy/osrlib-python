@@ -17,6 +17,10 @@ _ALWAYS_COPIED = 1_000_000
 """How many characters of its long keys an error may repeat, for a document of any size. For a larger document, it's as
 many as the document holds."""
 
+_MOST_IDS = 10**12
+"""The highest id counter a save can have, far past what any game reaches. Each new id has the counter's digits in it,
+so a counter of any size would let a save make ids too long to use, or a number too long for Python to write as text."""
+
 _REPORTED = 20
 """The most problems that one message lists."""
 
