@@ -120,6 +120,7 @@ from osrlib.core.events import Event
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.tables import roll_encounter_row, select_encounter_individuals
 from osrlib.core.validation import Rejection
+from osrlib.core.wilderness import TRAVEL_STREAM, roll_foraging
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._doors import (
     _handle_close_door,
@@ -204,7 +205,7 @@ from osrlib.crawl.commands import (
     WedgeDoor,
 )
 from osrlib.crawl.dungeon import WanderingRow
-from osrlib.crawl.events import FatigueEvent, ProvisionsEvent, RestedEvent, WanderingCheckEvent
+from osrlib.crawl.events import FatigueEvent, ForagingEvent, ProvisionsEvent, RestedEvent, WanderingCheckEvent
 from osrlib.crawl.states import DeprivationState
 from osrlib.data import load_encounter_tables
 
@@ -535,6 +536,10 @@ def consume_provisions(session) -> list[Event]:
     their days without food and water as they were, and their rations and waterskin don't count for
     the party. Deciding who eats and drinks rolls no dice.
 
+    A party that has marched on a setting's map since its last meal has foraged along the way, so its next meal
+    outside town rolls for that first. What it found feeds the members who carry no ration of their own before the
+    others, and saves their rations. Nobody can store the rest.
+
     [`GameSession.advance_rounds`][osrlib.crawl.session.GameSession.advance_rounds] calls this each
     time the clock crosses into a new day, and every command that passes time goes through it, so
     if you move time by executing commands, you don't call this. Call it yourself when you
@@ -557,7 +562,8 @@ def consume_provisions(session) -> list[Event]:
         session (osrlib.crawl.session.GameSession): The running session.
 
     Returns:
-        One [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] per living member who isn't
+        A [`ForagingEvent`][osrlib.crawl.events.ForagingEvent] if the party foraged, then
+        one [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] per living member who isn't
         petrified, per resource, food then water, in marching order, coded
         `exploration.provisions.consumed` or `exploration.provisions.short`. A food event's
         `from_id` names the companion whose ration the member ate, when it wasn't their own.
@@ -605,19 +611,18 @@ def consume_provisions(session) -> list[Event]:
     """
     members = _provisioned_members(session)
     in_town = _location(session).kind == "town"
+    foraged, events = _forage(session) if members else (0, [])
     # The whole day's plan comes first, so the events below follow marching order whatever pass fed a member.
-    meals = _plan_meals(session, members, in_town)
+    meals = _plan_meals(session, members, in_town, foraged)
     watered = in_town or any(_carries_water(member) for member in members)
-    events: list[Event] = []
     for member in members:
         state = session.deprivation.get(member.id)
         if state is None:
             state = DeprivationState()
             session.deprivation[member.id] = state
-        meal = meals.get(member.id)
-        if meal is not None or in_town:
+        if member.id in meals or in_town:
             from_id = None
-            if meal is not None:
+            if (meal := meals.get(member.id)) is not None:
                 source, item_id = meal
                 _consume_item(source, item_id)
                 if source is not member:
@@ -642,23 +647,44 @@ def consume_provisions(session) -> list[Event]:
     return events
 
 
-def _plan_meals(session, members: list, in_town: bool) -> dict[str, tuple]:
+def _forage(session) -> tuple[int, list[Event]]:
+    """Return how many people the party's foraging feeds at this meal, and the event of it.
+
+    The party forages once for each marching day. A meal in town needs nothing from the wilds.
+    """
+    journey = session.party_state.journey
+    if journey is None or not journey.forages:
+        return 0, []
+    if _location(session).kind == "town":
+        journey.forages = 0
+        return 0, []
+    journey.forages -= 1
+    die, people = roll_foraging(session.streams.get(TRAVEL_STREAM))
+    code = "travel.foraging.found" if people else "travel.foraging.nothing"
+    return people, [ForagingEvent(code=code, roll=die, people=people)]
+
+
+def _plan_meals(session, members: list, in_town: bool, foraged: int) -> dict[str, tuple | None]:
     """Who eats today and whose ration each eats, as `{eater id: (pack holder, item id)}`, before anything is taken.
 
     In town each member eats their own ration and nobody else's. Outside town the eaters come from `_food_eaters`.
-    Each eater who carries a ration eats their own first, and
+    What the party `foraged` feeds that many of them, first those who carry no ration, and their entry is `None`.
+    Each other eater who carries a ration eats their own first, and
     then each eater left, in marching order, eats from the pack that holds the most rations after the eating so far,
     the first in marching order among equals. A pack gives a standard ration before an iron one. The rations the plan
     counts are the ones the eaters carry, so every planned ration is there to take.
     """
     stocks = {member.id: _ration_counts(member) for member in members}
-    meals: dict[str, tuple] = {}
+    meals: dict[str, tuple | None] = {}
     if in_town:
         eaters = members
     else:
-        eaters = _food_eaters(members, sum(sum(stock.values()) for stock in stocks.values()), session.deprivation)
+        rations = sum(sum(stock.values()) for stock in stocks.values())
+        eaters = _food_eaters(members, rations + foraged, session.deprivation)
+        empty_first = sorted(eaters, key=lambda eater: any(stocks[eater.id].values()))
+        meals = {eater.id: None for eater in empty_first[:foraged]}
     for member in eaters:
-        if sum(stocks[member.id].values()):
+        if member.id not in meals and any(stocks[member.id].values()):
             meals[member.id] = (member, _take_ration(stocks[member.id]))
     if in_town:
         return meals

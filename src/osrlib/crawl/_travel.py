@@ -192,7 +192,9 @@ def _handle_travel(session, command: Travel) -> tuple[list[Rejection], list[Even
         return [refusal], []
     look = _sight(session).look
     terrain, road = look.terrain, look.has_road(command.direction)
-    journey.day = day
+    if day is not journey.day:
+        journey.day = day
+        journey.forages += 1
     begun, limit = session.clock.rounds, _day_limit(command)
     # New members share the penalty from their first march. A member raised after the party rested loses it.
     events: list[Event] = _tire(session) if _owes_rest(journey) else _lift_penalties(session)
