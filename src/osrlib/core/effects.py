@@ -1977,15 +1977,13 @@ class EffectsLedger(_Model):
     def _settle_absence(
         self, start: int, end: int, registry: Mapping[str, Any], *, stream: RngStream, allocator: Any
     ) -> list[Event]:
-        """Resolve the rounds after `start` up to `end`, which passed with the party in another adventure.
+        """Resolve effects from the round after departure (`start`) through the return round (`end`).
 
-        The rules are those of `advance`, but an absence can be of any length, so the time this takes depends on the
-        effects and not on the rounds. It passes over the ticks that change nothing, which are healing at a rate of 0
-        and a charm's save that no roll can pass, and all that a creature regenerates between two other changes is one
-        heal with one pair of events.
+        Skip quiet rounds and impossible charm saves. Combine regeneration between changes to the creature's
+        effects into a single heal, so a long absence doesn't produce an event for every round.
 
-        An effect here changes only its own target, so the targets are settled one after the other, in the order of the
-        first effect on each. The events and the draws come in that order.
+        Effects on one creature can interact. Process creatures in the order of their first effect and each
+        effect on a place independently. This order determines both the events and the random draws.
         """
         targets: dict[tuple[str, str | None], list[ActiveEffect]] = {}
         for effect in self._ordered():
@@ -2007,7 +2005,7 @@ class EffectsLedger(_Model):
         """Resolve rounds `first` to `end` for a ledger with the effects of one target. See `_settle_absence`."""
         events: list[Event] = []
         while first <= end:
-            # What `_suspended` says for each effect, from one look at the conditions.
+            # Check for petrification once per creature, applying the same rule as `_suspended`.
             conditions = getattr(target, "conditions", ())
             stone = [active.effect_id for active in conditions if active.condition is Condition.PETRIFIED]
             suspended: list[ActiveEffect] = []

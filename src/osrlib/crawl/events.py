@@ -1479,9 +1479,9 @@ class LightEvent(Event):
     event_type: Literal["light"] = "light"
     """The event type, `light`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: the party sees the light change. When a light burns out, the
-    [`EffectExpiredEvent`][osrlib.core.events.EffectExpiredEvent] for it has referee visibility, and
-    the session adds this event after it so the players learn of it."""
+    """Players see this event when a light changes during play. If the light expired while the party was away,
+    only the referee sees the event from [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. The preceding
+    [`EffectExpiredEvent`][osrlib.core.events.EffectExpiredEvent] always has referee visibility."""
     character_id: str | None = None
     """The member carrying the source, or `None` when the light belongs to no one in the party."""
     source: str
@@ -4155,7 +4155,7 @@ class AdventureCompletedEvent(Event):
 
 
 class AdventureLeftEvent(Event):
-    """The party chose to end the adventure in town without winning.
+    """The party chose to end this visit in town.
 
     [`LeaveAdventure`][osrlib.crawl.commands.LeaveAdventure] emits this event on entering `left`.
     If the party gives up on a rescue, expect [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] instead.
@@ -4175,8 +4175,8 @@ class AdventureLeftEvent(Event):
 class AdventureResumedEvent(Event):
     """The party is back in an adventure it left earlier.
 
-    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] emits this event first, before the events of what
-    happened while the party was away.
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] emits this player event first. Use `rounds_away`
+    to show how long the party was gone. Only the referee sees the events from that interval.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.adventure.resumed"})
@@ -5301,7 +5301,7 @@ class JointSpellEvent(Event):
 class DawnDuskEvent(Event):
     """The clock reached dawn or dusk.
 
-    The session emits one each time time passing reaches the adventure's
+    During play, the game emits one each time the clock reaches the adventure's
     [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] or
     [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], wherever the party is: in town, underground, or on a
     level open to the sky. Any command that passes time can emit it, and a span that passes several dawns and dusks
@@ -5311,7 +5311,8 @@ class DawnDuskEvent(Event):
     adventure whose day runs from hour 0 to 24 has neither dawn nor dusk, so it gets none.
 
     A [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] matches it, so an adventure can make something happen
-    at nightfall wherever the party is.
+    at nightfall wherever the party is. [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] reports only
+    the latest dawn and the latest dusk the party missed while playing another adventure.
 
     It has referee visibility. The players learn of dawn and dusk from the `LightEvent` when they can see the sky, and
     from the hour the player view shows.
@@ -5331,8 +5332,7 @@ class DawnDuskEvent(Event):
     moment: Literal["dawn", "dusk"]
     """Which moment the clock reached: `"dawn"` or `"dusk"`."""
     rounds_total: int = Field(ge=0)
-    """The round the moment came at, counted from the start of the session as `GameSession.clock.rounds` counts. It
-    can be earlier than the clock after the command, because the command can pass more time after it."""
+    """The round of dawn or dusk on the party's clock. It can precede the current run on a return visit."""
 
     @model_validator(mode="before")
     @classmethod
@@ -5351,26 +5351,19 @@ class DawnDuskEvent(Event):
 
 
 class TimeElapsedEvent(Event):
-    """The clock reached a mark of a count that an adventure's time-elapsed pattern names.
+    """The party's clock reached a time mark that a trigger or quest clause uses.
 
-    The session emits one when time passing reaches the round `turns` turns after the anchor, the round the party
-    started the adventure or the most recent write of the flag `since_flag`, wherever the party is. When a
-    [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] with `repeats=True` names the pair, it also emits
-    one at each later multiple of `turns`, with `occurrence` counting them. It emits one only for the `turns` and
-    `since_flag` pairs that the adventure's triggers and quest clauses name, so an adventure that names none gets none.
-    A span that passes several marks has one event for each, in the order of their rounds. The events of one round
-    come after that round's [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent], and two marks on the same round come
-    in the order their pairs first appear in the adventure, its triggers before its quests.
+    A [`TimeElapsedPattern`][osrlib.crawl.triggers.TimeElapsedPattern] counts `turns` from the start of the
+    adventure or the last write of `since_flag`. During play, patterns with the same `turns` and `since_flag`
+    share an event at the first mark. Repeating patterns also match each later multiple of `turns`.
 
-    A `TimeElapsedPattern` with the same `turns` and `since_flag` matches it: one with `repeats=True` at every
-    `occurrence`, and one with `repeats=False` only at the first.
+    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure] reports a missed first mark for one-time patterns
+    and the latest missed mark for repeating patterns. When both apply, each gets a separate event even if the
+    rounds coincide. Check `missed_for` to tell them apart.
 
-    Marks that fell while the party was away from the adventure are reported by
-    [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure], and `missed_for` says which patterns each is for. A
-    pair with patterns of both kinds can have two events then: the first mark for the ones that don't repeat, and
-    the latest mark for the ones that do.
-
-    It has referee visibility. The players learn of the mark only from what an adventure's trigger does at it.
+    Events arrive in round order, after any [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] on the same
+    round. Ties follow the order in which the adventure first uses each pair, with triggers before quests.
+    Only the referee sees these events. Use a trigger's journal text for news the party learns.
 
     Examples:
         ```python
@@ -5407,12 +5400,11 @@ class TimeElapsedEvent(Event):
     twice `turns` after it, and so on. Only a pair that a repeating pattern names has marks after the first, and
     writing `since_flag` again starts them from 1."""
     rounds_total: int = Field(ge=0)
-    """The round the mark fell on, counted from the start of the session as `GameSession.clock.rounds` counts. It can
-    be earlier than the clock after the command, because the command can pass more time after it."""
+    """The round of the mark on the party's clock. It can precede the current run on a return visit."""
     missed_for: Literal["once", "repeating"] | None = None
-    """For a mark that fell while the party was away, the patterns that it's for: `"once"` for those with
-    `repeats=False`, and `"repeating"` for those with `repeats=True`, whatever its `occurrence`. `None`, the default,
-    for a mark that the clock reached in play."""
+    """Which patterns can match this missed mark. `"once"` selects patterns with `repeats=False` and
+    `"repeating"` selects those with `repeats=True`, even on the first occurrence. During ordinary play this
+    field is `None` and matching depends on [`occurrence`][osrlib.crawl.events.TimeElapsedEvent.occurrence]."""
 
 
 class TacticalRoundEvent(Event):

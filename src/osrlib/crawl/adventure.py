@@ -2536,7 +2536,7 @@ def _validate_quest(quest: QuestSpec, refs: _References, errors: list[str]) -> N
         site = f"{owner}: reward {position}"
         no_actor = "a quest's rewards have no member who acted"
         _validate_consequence(reward, site, refs, errors, no_actor)
-    # A quest can complete in any mode.
+    # A quest can complete in any mode except `returning`.
     _validate_hazard_modes(quest.rewards, None, f"{owner}: reward", errors)
 
 

@@ -1,7 +1,7 @@
 """Return a party to an adventure it left, and settle what happened there while it was away.
 
-`_start._start` builds the session from the adventure's state, and `ResumeAdventure` does the rest once the game has
-registered its listeners. Between the two, the session is in `returning` mode and accepts nothing else.
+`_start._start` restores the state in `returning` mode. Only `ResumeAdventure` can run in this mode, so callers
+can register listeners before any events fire and no command can change a flag before we check its timer.
 """
 
 from collections.abc import Iterable, Iterator
@@ -62,14 +62,13 @@ def _returning_state(party: Party | PartyState, adventure_state: AdventureState,
 def _restore(
     party: PartyState, setting: SettingState, state: AdventureState, adventure: Adventure
 ) -> tuple[PartyState, SettingState, AdventureState]:
-    """Give the party, the adventure's town, and the adventure's state this adventure's own names again.
+    """Restore local IDs in the party, town, and adventure.
 
-    What the adventure needs leaves `PartyState.needed`, because its own check covers it while it's played.
+    Remove this key from `PartyState.needed`. The active adventure checks its required items directly.
     """
     key = state.key
     town = setting.towns.get(key, TownState())
-    # Gear that a plain party brought, such as arrows for a bow of its own, has no definition but the one it was given
-    # at the hand-off, so the adventure's state keeps that under the plain id.
+    # A plain party can bring gear that neither catalog defines. Restore its definition under the local ID.
     known = _equipment_ids(load_equipment()) | {item.id for item in (*adventure.items, *state.items)}
     brought = {item.id: item for item in _local_items(key, party, town) if item.id not in known}
     state, party, town = _restore_names(state, key), _restore_names(party, key), _restore_names(town, key)
@@ -111,7 +110,7 @@ def _check_belongs(session, needed: Iterable[str]) -> None:
 
 
 def _stranger_problems(state: AdventureState, adventure: Adventure) -> list[str]:
-    """Return a message for each quest, character, and level of the state that the adventure doesn't have."""
+    """Check for mismatched quests and objectives, missing characters, and missing explored levels."""
     problems = []
     quests = {quest.id: {objective.id for objective in quest.objectives} for quest in adventure.quests}
     if {quest_id: set(quest.objectives) for quest_id, quest in state.quests.items()} != quests:
@@ -125,10 +124,10 @@ def _stranger_problems(state: AdventureState, adventure: Adventure) -> list[str]
 
 
 def _needed_problems(session, needed: Iterable[str]) -> list[str]:
-    """Return a message if the party's things under the state's key are wanted by another adventure than this one.
+    """Check that this adventure still requires each item the party reserved under its key.
 
-    A hand-off lists there what the adventure still depends on, and nothing for one that was won. An adventure comes to
-    depend on less as it's played, so an earlier state of the same adventure depends on everything the list has.
+    Another adventure can claim the same key. This check catches conflicting requirements, but an earlier
+    hand-off from the same adventure can still pass it.
     """
     from osrlib.crawl.session import _quest_item_ids
 
@@ -168,8 +167,7 @@ def _handle_resume_adventure(session, command: ResumeAdventure) -> tuple[list[Re
         event.model_copy(update={"visibility": Visibility.REFEREE}) for event in session._reveal_disguises(settled)
     ]
     events: list[Event] = [AdventureResumedEvent(rounds_away=now - left), *unseen]
-    # A trigger can keep a flag for night and day, so the latest dusk and the latest dawn count as missed marks. Any 24
-    # hours have one of each.
+    # A trigger can set a day or night flag. The last 24 hours include the latest dawn and dusk, if any.
     moments = [
         *session._dawn_and_dusk(max(left, now - ROUNDS_PER_DAY), now, sky=False),
         *session._time_elapsed(left, now, missed=True),
