@@ -10,7 +10,9 @@ from osrlib import persistence
 from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.items import GearTemplate
 from osrlib.core.ruleset import Ruleset
-from osrlib.crawl.adventure import AdventurePlacement, SitePlacement, TownSpec
+from osrlib.crawl import _limits
+from osrlib.crawl import adventure as documents
+from osrlib.crawl.adventure import AdventurePlacement, Setting, SitePlacement, TownSpec
 from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import (
     AdvanceTime,
@@ -629,6 +631,26 @@ def test_the_chart_keeps_the_name_found_even_after_a_dungeon_is_renamed():
     document["payload"]["adventures"][0]["placement"]["dungeons"]["vault"]["at"] = "0402"
     with pytest.raises(ContentValidationError, match="first.*vault"):
         load_campaign(document)
+
+
+def test_loading_checks_the_whole_setting_only_once(monkeypatch):
+    document = save_campaign(on_the_road())
+    checked, measured = [], []
+    check_map, excesses = documents._map_problems, _limits._excesses
+
+    def check(setting):
+        checked.append(setting.id)
+        return check_map(setting)
+
+    def measure(value, *args, **kwargs):
+        if isinstance(value, Setting):
+            measured.append(value.id)
+        yield from excesses(value, *args, **kwargs)
+
+    monkeypatch.setattr(documents, "_map_problems", check)
+    monkeypatch.setattr(_limits, "_excesses", measure)
+    load_campaign(document)
+    assert checked == measured == ["ashvale"]
 
 
 def test_a_campaign_document_checks_the_trip_map_and_history_together():

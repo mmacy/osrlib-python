@@ -3136,6 +3136,8 @@ def _play_reference_problems(
     magic: MagicItemCatalog,
     spells: SpellCatalog,
     placed: _Placed | None = None,
+    *,
+    setting_checked: bool = False,
 ) -> list[str]:
     """Return a line for each reference in the adventure that play or a view looks up with a lookup that raises.
 
@@ -3158,7 +3160,11 @@ def _play_reference_problems(
     _validate_disguises(monsters, errors)
     refs = _References(adventure, monsters, equipment, magic, spells, placed)
     towns = {_TOWN_REF: adventure.town}
-    if placed is not None:
+    if placed is not None and setting_checked and not any(refs.has_catalog_item(key) for key in refs.valuables):
+        # Only the home town changes. If a valuable shadows a catalog item in a damaged adventure,
+        # check every price again because a town can ask for several of that item.
+        towns = {f"town {placed.home_id!r}": placed.home}
+    elif placed is not None:
         towns = {f"town {town_id!r}": town for town_id, town in placed.towns.items()}
     for owner, town in towns.items():
         _validate_town_retainers(town, owner, refs, errors)
@@ -3236,7 +3242,9 @@ def _validate_canonical_references(
     """
     problems = []
     # An id with colons in it could make the reference of a town's feature the reference of a dungeon's too.
-    towns: dict[str | None, TownSpec] = {None: adventure.town} if placed is None else {**placed.towns}
+    towns: dict[str | None, TownSpec] = {}
+    if any(dungeon.id.partition(":")[0] == _TOWN_REF for dungeon in adventure.dungeons):
+        towns = {None: adventure.town} if placed is None else {**placed.towns}
     seen: dict[str, tuple[str, str, int, str, str]] = {
         _town_feature_ref(town_id, feature.id): (
             "feature",
@@ -4017,7 +4025,7 @@ def _place(adventure: Adventure, setting: Setting, placement: AdventurePlacement
     return placed, errors
 
 
-def _bundled_place(adventure: Adventure) -> _Placed | None:
+def _bundled_place(adventure: Adventure, *, checked_setting: Setting | None = None) -> _Placed | None:
     """Return the map that an adventure bundles, with its home town there as it is in play, or `None` without a map.
 
     Raises:
@@ -4027,7 +4035,8 @@ def _bundled_place(adventure: Adventure) -> _Placed | None:
     if adventure.setting is None or adventure.placement is None:
         return None
     placed, errors = _place(adventure, adventure.setting, adventure.placement)
-    if problems := [*_map_problems(adventure.setting), *errors]:
+    problems = errors if adventure.setting is checked_setting else [*_map_problems(adventure.setting), *errors]
+    if problems:
         raise ContentValidationError("the adventure can't be played on its map:\n" + "\n".join(problems))
     return placed
 

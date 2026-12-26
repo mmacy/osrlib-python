@@ -2225,7 +2225,8 @@ def _check_campaign_states(campaign: Campaign) -> None:
     people = party.model_copy(deep=True)
     regional = setting.model_copy(deep=True)
     for entry in campaign.adventures:
-        _refuse_over_limits(entry.adventure)
+        _refuse_over_limits(entry.adventure, checked_setting=campaign.setting)
+        placed = _bundled_place(entry.adventure, checked_setting=campaign.setting)
         state = entry.state
         saved_states = None
         if state is not None:
@@ -2235,7 +2236,6 @@ def _check_campaign_states(campaign: Campaign) -> None:
             if people.journey is not None:
                 # History checks each departure. A return starts where the party is now, even after a win
                 # underground. Check the recorded chart before emerging from a tunnel can correct it.
-                placed = _bundled_place(entry.adventure)
                 assert placed is not None
                 if people.journey.entered is not None and (
                     problems := _journey._map_state_problems(people, regional, placed)
@@ -2251,6 +2251,7 @@ def _check_campaign_states(campaign: Campaign) -> None:
             master_seed=0,
             streams=RngStreams(master_seed=0),
             _saved_states=saved_states,
+            _campaign_place=placed,
         )
         if state is None:
             continue

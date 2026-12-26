@@ -191,6 +191,7 @@ from osrlib.crawl.adventure import (
     _effective_spells,
     _equipment_ids,
     _on_dry_land,
+    _Placed,
     _play_reference_problems,
     _validate_canonical_references,
     _with_equipment,
@@ -814,6 +815,7 @@ class GameSession:
         master_seed: int,
         player_handle_key: bytes | None = None,
         _saved_states: tuple[PartyState, SettingState, AdventureState] | None = None,
+        _campaign_place: _Placed | None = None,
     ) -> None:
         """Build a session from parts you already have.
 
@@ -835,6 +837,7 @@ class GameSession:
                 deterministic key from `master_seed`. A seed-derived handle is a deterministic
                 pseudonym, not confidential from someone who knows or can guess the seed.
             _saved_states: Internal to `load_game`. Attach the validated blocks once, including the saved dungeon.
+            _campaign_place: Internal to `load_campaign`. Reuse the placement checked on the shared map.
 
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes, or if `ruleset` has `referee="absent"` with
@@ -867,7 +870,7 @@ class GameSession:
         if ruleset.referee == "absent" and ruleset.companion_control == "referee":
             raise ValueError('companion_control "referee" needs a referee, and the ruleset\'s referee is "absent"')
         _check_party(party)
-        placed = _bundled_place(adventure)
+        placed = _campaign_place or _bundled_place(adventure)
         _validate_canonical_references(adventure, placed=placed)
         self.adventure = adventure
         """The adventure being played: its town, dungeons, quests, and any content it bundles. It's
@@ -918,7 +921,16 @@ class GameSession:
         # The hours day begins and ends. A map's replace the adventure's.
         sky = adventure if placed is None else placed.setting
         self._day_hours = (sky.dawn_hour, sky.dusk_hour)
-        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items(), spells, placed):
+        lines = _play_reference_problems(
+            adventure,
+            catalog,
+            equipment,
+            load_magic_items(),
+            spells,
+            placed,
+            setting_checked=_campaign_place is not None,
+        )
+        if lines:
             raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
         # keys and effects of each spell's usages that shoot missiles, by form. Both depend on the catalog alone,
