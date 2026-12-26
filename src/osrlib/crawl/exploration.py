@@ -522,23 +522,18 @@ def _credit_exhaustion_rest(session, rest_turns: int) -> list[Event]:
 def consume_provisions(session) -> list[Event]:
     """Feed and water every living member for one day, and report who went short.
 
-    One call covers one day. The party eats and drinks from what it carries together. Each member
-    who eats takes one ration, a standard ration before an iron one, since fresh food spoils first.
-    A member who carries a ration eats from their own pack. A member who carries none eats from the
-    pack of the companion who carries the most rations at that moment, the first in marching order
-    among equals. When the party's rations don't cover every member, every ration is eaten, and they
-    go to the members with the most days in a row without food, then to the first in marching
-    order, so a party on short rations takes turns going hungry. One waterskin that any member
-    carries waters the whole party, and it isn't used up, so carrying one covers every day. In town
-    nobody goes short: a member eats their own ration if they carry one, and a member with none is
-    fed anyway and takes nothing from a companion. A dead member's pack is never drawn on. A
-    petrified member is stone with their pack, so they neither eat nor drink, get no event, keep
-    their days without food and water as they were, and their rations and waterskin don't count for
-    the party. Deciding who eats and drinks rolls no dice.
+    Each marching day adds one chance to forage. At a meal outside town, roll for one pending day.
+    Add any food found to the rations in the party's packs to decide who eats. When food runs short, feed the
+    members who have gone longest without food first, breaking ties in marching order. Among those who eat,
+    give foraged food to members without rations first, then to the others in marching order. Discard any surplus.
 
-    A party that has marched on a setting's map since its last meal has foraged along the way, so its next meal
-    outside town rolls for that first. What it found feeds the members who carry no ration of their own before the
-    others, and saves their rations. Nobody can store the rest.
+    Each remaining eater takes a ration from their own pack if possible. Otherwise use the pack with the most
+    rations left, breaking ties in marching order. Use standard rations before iron ones. One waterskin supplies
+    everyone and never runs out. In town, cancel pending foraging rolls. Each member eats their own ration if
+    they have one, and the town feeds everyone else and provides water.
+
+    Ignore dead members' packs. Petrified members neither eat nor drink. Their supplies don't count, they get
+    no event, and their days without food and water stay unchanged.
 
     [`GameSession.advance_rounds`][osrlib.crawl.session.GameSession.advance_rounds] calls this each
     time the clock crosses into a new day, and every command that passes time goes through it, so
@@ -648,7 +643,7 @@ def consume_provisions(session) -> list[Event]:
 
 
 def _forage(session) -> tuple[int, list[Event]]:
-    """Return how many people the party's foraging feeds at this meal, and the event of it.
+    """Return the number of meals found and any foraging event for this meal.
 
     The party forages once for each marching day. A meal in town needs nothing from the wilds.
     """
@@ -665,14 +660,10 @@ def _forage(session) -> tuple[int, list[Event]]:
 
 
 def _plan_meals(session, members: list, in_town: bool, foraged: int) -> dict[str, tuple | None]:
-    """Who eats today and whose ration each eats, as `{eater id: (pack holder, item id)}`, before anything is taken.
+    """Who eats today and which pack supplies each ration.
 
-    In town each member eats their own ration and nobody else's. Outside town the eaters come from `_food_eaters`.
-    What the party `foraged` feeds that many of them, first those who carry no ration, and their entry is `None`.
-    Each other eater who carries a ration eats their own first, and
-    then each eater left, in marching order, eats from the pack that holds the most rations after the eating so far,
-    the first in marching order among equals. A pack gives a standard ration before an iron one. The rations the plan
-    counts are the ones the eaters carry, so every planned ration is there to take.
+    An entry of `None` means the member eats foraged food. In town, members without entries eat at the town's expense.
+    Outside town only members with entries eat.
     """
     stocks = {member.id: _ration_counts(member) for member in members}
     meals: dict[str, tuple | None] = {}
@@ -720,17 +711,14 @@ def _ration_counts(member) -> dict[str, int]:
 
 
 def _food_eaters(members: list, rations: int, deprivation: Mapping) -> list:
-    """The members who eat at a feeding outside town with `rations` rations among them, in marching order.
+    """Choose who eats outside town, in marching order.
 
-    When the rations cover every member, everyone eats. Otherwise exactly `rations` members eat: those with the most
-    days in a row without food in `deprivation`, then the first in marching order, so a party on short rations takes
-    turns. `consume_provisions` calls this with the session's deprivation counts, and the player view's
-    `SuppliesView.food_short_first_ids` calls it for the first feeding the rations don't cover, so the two can't
-    disagree. It sorts the members once, so its cost doesn't grow with the number of rations.
+    When food runs short, prioritize the longest hungry, then marching order. The player view uses the same
+    rule to forecast shortages from packed rations alone. The actual meal can include foraged food.
 
     Args:
         members: The provisioned members, in marching order.
-        rations: The rations they carry, standard and iron together.
+        rations: Number of meals available from all sources included in this calculation.
         deprivation: Each member's `DeprivationState` by id. A member with no entry has gone 0 days without food.
 
     Returns:

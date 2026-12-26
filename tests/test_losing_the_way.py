@@ -331,7 +331,7 @@ def test_the_players_learn_where_a_lost_party_fell_when_another_carries_on():
     events = play(game, CarryOn(character_ids=(MAGE,)))
     bearings = found(events)
     assert (bearings.at, bearings.reckoned, bearings.reason) == ("0306", "0906", "fall")
-    assert format_message(bearings) == "The party fell on hex 0306. It believed that it was on hex 0906."
+    assert format_message(bearings) == "The party fell on hex 0306. It thought it was on hex 0906."
     kinds = [event.event_type for event in events]
     assert kinds.index("items_dropped") < kinds.index("bearings_found") < kinds.index("member_removed")
     travel = game.view("player").travel

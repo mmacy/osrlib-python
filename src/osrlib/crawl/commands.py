@@ -3612,16 +3612,15 @@ class Travel(Command):
     Each order covers at most one hex. The slowest member and the terrain of the hex the party leaves determine the
     time. Following a road replaces the terrain cost. If the party stops short, progress counts toward leaving in
     any direction. Check [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] before sending the next order.
-    [`TravelView.moves`][osrlib.crawl.views.TravelView.moves] has what each march would take, and why the session would
-    refuse it.
 
-    The party can lose its way without knowing it, and come to another hex than the one it makes for. The referee rolls
-    once on each marching day, on the first march that can go astray. A march can't if it follows a road, a trail, or a
-    river, heads toward a landmark in sight, leaves settled land or a city, or has a
-    [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when]. The players find out when they see something that
-    shows them where they are.
+    Read [`TravelView.moves`][osrlib.crawl.views.TravelView.moves] for time estimates and refusals.
+    The game checks for a wrong turn on the first risky hex crossing of each marching day. Following a road,
+    trail, or river, heading closer to a visible landmark, leaving settled land or a city, or travelling with a
+    [guide][osrlib.crawl.adventure.AdventurePlacement.guided_when] prevents a wrong turn on that step.
+    The party can lose its way without knowing it.
 
-    The party forages on each day that it marches, which takes no time and can save rations at its next meal.
+    The party forages once per marching day, including a forced march. This takes no time and can save rations
+    at the next meal outside town.
 
     A day's march is 8 hours, or 12 with `forced`. The next one begins after a night's or a day's
     [`Rest`][osrlib.crawl.commands.Rest] and a dawn. The party owes a full day's rest when it marches past
@@ -3651,11 +3650,10 @@ class Travel(Command):
         [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] when the party comes to owe a day's rest. Then a
         [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent].
 
-        If the party reached another hex, these follow: a referee's
-        [`CourseRolledEvent`][osrlib.crawl.events.CourseRolledEvent] for the day's roll, a referee's
-        [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] with the true hex, a
-        [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] if a lost party finds out where it is, and a
-        [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] with the hex where the party believes it is.
+        On arrival the referee receives a [`CourseRolledEvent`][osrlib.crawl.events.CourseRolledEvent] only
+        if this crossing required a roll, then a [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent] with
+        the true address. A [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] reports any correction
+        before [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] gives the players their estimated position.
 
     Examples:
         ```python
@@ -3674,7 +3672,8 @@ class Travel(Command):
 
     command_type: Literal["travel"] = "travel"
     direction: HexDirection
-    """The side of the hex to leave by."""
+    """The intended direction from [`MoveView.direction`][osrlib.crawl.views.MoveView.direction].
+    A lost party can cross another side of the hex."""
     forced: bool = False
     """Allow up to 12 hours of marching today. Set this on each order that needs time beyond hour eight."""
 
@@ -3743,9 +3742,9 @@ class LeaveDungeon(Command):
         If the party had dungeon fatigue, a [`FatigueEvent`][osrlib.crawl.events.FatigueEvent] with code
         `exploration.fatigue.recovered` follows. The party then receives a
         [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` set to
-        `"wilderness"`, and the events of its arrival on the exit hex, as
-        [`Travel`][osrlib.crawl.commands.Travel] lists them. A party that came to another hex underground gets its
-        bearings there.
+        `"wilderness"`. The referee gets a [`HexReachedEvent`][osrlib.crawl.events.HexReachedEvent].
+        Emerging on another hex restores bearings. A [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent]
+        reports any correction before [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent].
 
     Examples:
         ```python

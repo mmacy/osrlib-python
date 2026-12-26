@@ -413,13 +413,17 @@ class TravelDay(_Model):
     slept: bool = False
     """Whether the party has completed a night's or a day's rest since the day began."""
     veer: Literal[-1, 0, 1] | None = Field(default=None, exclude_if=lambda value: value is None)
-    """The day's error in direction, in steps of 60°: `-1` to the left of the way the party means to go, `1` to the
-    right, and `0` for a party that keeps its course. `None` until the day's first step that can go astray, which rolls
-    for it with [`roll_losing_direction`][osrlib.core.wilderness.roll_losing_direction]. The players never learn it."""
+    """The referee's result from [`roll_losing_direction`][osrlib.core.wilderness.roll_losing_direction].
+    Until the first risky crossing it's `None`. On each risky crossing that day, `-1` means turn 60° left,
+    `1` means turn 60° right, and `0` means go straight. Never expose this field to players."""
 
 
 class KnownSite(_Model):
-    """A dungeon entrance known to the party, listed in [`RegionState.sites`][osrlib.crawl.states.RegionState.sites]."""
+    """A dungeon entrance known to the party.
+
+    Read [`RegionState.sites`][osrlib.crawl.states.RegionState.sites] for confirmed sites and
+    [`ChartNote.sites`][osrlib.crawl.states.ChartNote.sites] for those discovered while lost.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -428,7 +432,7 @@ class KnownSite(_Model):
     name: str
     """The dungeon's name when the party found it."""
     at: HexAddress
-    """The hex its entrance is on."""
+    """The true entrance hex. For players, use [`SiteView.at`][osrlib.crawl.views.SiteView.at]."""
 
 
 class ChartNote(_Model):
@@ -453,10 +457,11 @@ class ChartNote(_Model):
 
 
 class Journey(_Model):
-    """Where the party is on a setting's map, how far it has come, and the rest it owes.
+    """The party's true position, progress, chart notes, and rest owed on a setting's map.
 
     Read [`PartyState.journey`][osrlib.crawl.states.PartyState.journey] on the server. The true position in `at`
-    is private. Send players the [player view][osrlib.crawl.views.PlayerView] and player-visible events.
+    is private. Send players [`PlayerView.travel`][osrlib.crawl.views.PlayerView.travel] and only the events
+    returned by [`player_copy`][osrlib.crawl.events.player_copy].
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -464,7 +469,7 @@ class Journey(_Model):
     setting: _Key
     """The [`Setting.id`][osrlib.crawl.adventure.Setting.id] of the map."""
     at: HexAddress
-    """The address of the party's hex, also while it's in a town or a dungeon there."""
+    """The party's true hex, including in town or underground. Never use it for the player marker."""
     town: str | None = Field(default=None, min_length=1)
     """The [`SettingTown.id`][osrlib.crawl.adventure.SettingTown.id] of the town the party is in, or `None` when it's on
     the road or in a dungeon."""
@@ -472,9 +477,8 @@ class Journey(_Model):
     """Divide by [`HEX_PARTS`][osrlib.core.wilderness.HEX_PARTS] for the fraction of this hex already crossed.
     Progress counts in any direction and resets to zero on the next hex."""
     reckoned: HexAddress | None = Field(default=None, exclude_if=not_)
-    """Where the party believes it is, or `None` when it has its bearings and `at` is what it believes. It can equal
-    `at` for a party that went astray and came back on its course by chance. A party that comes to another hex
-    underground has the hex where it went in here until it comes out."""
+    """The party's estimate, or `None` when it has its bearings. It can equal `at` if the party happens to return
+    to its intended course. After a tunnel crossing, the estimate stays at the entry hex until the party emerges."""
     notes: list[ChartNote] = Field(default=[], exclude_if=not_)
     """The hexes that the party has charted since it last had its bearings, each a
     [`ChartNote`][osrlib.crawl.states.ChartNote], in the order it came to them."""
@@ -485,8 +489,8 @@ class Journey(_Model):
     overmarched: bool = False
     """Whether the party has made a forced march since its last full day's rest, so that it owes one."""
     forages: int = Field(default=0, ge=0, exclude_if=not_)
-    """How many days' foraging the party hasn't eaten yet. Each marching day adds one, and each meal outside town takes
-    one and rolls for it."""
+    """Pending foraging rolls. Each marching day adds one. Each meal outside town resolves one if available.
+    A meal in town cancels them all."""
 
 
 # ---------------------------------------------------------------------------- the blocks

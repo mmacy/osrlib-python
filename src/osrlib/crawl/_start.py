@@ -124,7 +124,7 @@ def _start(
         exploration._clear_fatigue(session)
         if state.expedition is None:
             session.snapshot_treasure()
-    # A start reports no events. A lost party that finds its bearings here has its chart right in the first view.
+    # Opening a game emits no events. The first player view includes any correction to the chart.
     _journey._survey(session)
     return session
 

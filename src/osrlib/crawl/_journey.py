@@ -1,12 +1,11 @@
-"""Keep the party's place on a setting's map: the town, the dungeon, or the hex it's in, and where it believes it is.
+"""Track the party's true position and the position it marks on the chart.
 
-`_open_place` puts the party where a game starts. After that, `_enter_town`, `_take_road`, and `_go_underground` are the
-only functions that move it from one kind of place to another, so the journey, the location, and the mode agree.
+`_open_place` sets the initial position. After that, `_enter_town`, `_take_road`, and `_go_underground` update the
+journey, location, and mode together.
 
-A lost party has a true hex, `Journey.at`, and a believed one, `Journey.reckoned`. Everything that the players learn
-about the hex comes from `_sight`, which looks at the true hex, and has the believed address on it. `_survey` compares
-that with the chart, and nothing compares `at` with `reckoned`: a party that came back on its course by chance is still
-lost, so nothing tells the players the difference.
+`_sight` describes the surroundings at `Journey.at` without giving an address. While lost, the party charts those
+surroundings at `Journey.reckoned`. `_survey` checks for evidence of a mistake. The two addresses can coincide
+by chance without the party regaining its bearings.
 """
 
 from typing import Literal, NamedTuple
@@ -152,9 +151,9 @@ def _take_road(
 ) -> list[Event]:
     """Put the party outdoors, on the hex `at` or on the one it's in, and return the events of its arrival.
 
-    A party that walks to `at` has gone `way` and takes the hex for `believed`. Without `believed`, a referee puts the
-    party on `at`, and it knows where it is. Going outdoors clears dungeon fatigue. Marching to the next hex leaves the
-    marching penalty in place.
+    For a march, `way` is the actual direction and `believed` is the party's estimate of its destination.
+    Supplying `at` alone means a referee placed the party there with its bearings.
+    Going outdoors clears dungeon fatigue. The marching penalty still applies.
     """
     from osrlib.crawl.exploration import _clear_fatigue
 
@@ -194,7 +193,7 @@ def _take_road(
 
 
 def _go_underground(session, dungeon_id: str, *, placed: bool = False) -> list[Event]:
-    """Note on the journey that the party is in a dungeon, and return the events of a lost party that learns where.
+    """Update the true hex on dungeon entry and report any correction after a referee placement.
 
     The party is on the dungeon's hex, or where it was if the dungeon isn't on the map. A tunnel to another hex says
     nothing about where it leads, so the players' map keeps the party where it went in. A party that a referee has
@@ -331,7 +330,7 @@ def _survey(session, came: _Arrival | None = None) -> list[Event]:
 def _new_sites(session, *, charted: bool = False) -> list[KnownSite]:
     """Return the sites that the chart lacks and the party sees here, or those that the placement charts from the start.
 
-    A charted site goes on the chart at its true address as soon as its condition holds, wherever the party is.
+    Outside a dungeon, a charted site appears at its true address when its condition holds, even at a distance.
     """
     at = _journey(session).at
     known = _known_chart(session).sites()
@@ -364,7 +363,7 @@ def _what_tells(session, journey: Journey, came: _Arrival | None) -> _Reason | N
         return "landmark"
     if _guided(session):
         return "guide"
-    # A party that came by a tunnel came out where it didn't go in. It marched to every hex that it has a note of.
+    # A tunnel can change the true hex without a march. In that case there's no note for the new position.
     if came != "marched" and _note_here(journey) is None:
         return "arrival"
     chart = _known_chart(session)
@@ -389,7 +388,7 @@ def _what_tells(session, journey: Journey, came: _Arrival | None) -> _Reason | N
 
 
 def _get_bearings(session, reason: _Reason) -> list[Event]:
-    """Tell a lost party where it is and put its chart right. Return the event, or none when nothing was wrong."""
+    """Correct the chart and report a change to the marker or to any earlier entry."""
     journey = _journey(session)
     believed = journey.reckoned
     if believed is None:

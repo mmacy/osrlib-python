@@ -57,7 +57,7 @@ If you read JSON fields directly, check the document's [schema version](#schema-
 | [`adventure`][osrlib.crawl.adventure.Adventure] | The adventure, including the setting and placement used for play. The save stores the pair once even when you supplied it separately. You don't need a separate adventure file to resume play. |
 | `run` | The ruleset, mode, open encounter or battle, held commands, master seed, RNG stream positions, supplied player-handle key in hex, `command_log`, and optional `event_log` and `opening`. |
 
-In [overland travel](overland-travel.md), `party_state.journey` records the current hex, progress across it, time marched, and rest owed. Keep that state on the server. [`replay_session`][osrlib.persistence.replay_session] starts from the opening position, including a start on the road. Use osrlib 3.2 or later to load games on a map. Games without a map still use schema 6 and can load 3.1 saves.
+In [overland travel](overland-travel.md), `party_state.journey` records the true hex, progress across it, time marched, and rest owed. It also preserves the party's estimate (`reckoned`), discoveries made while lost (`notes`), the day's deviation (`day.veer`), and pending foraging rolls (`forages`). Keep that state on the server. [`replay_session`][osrlib.persistence.replay_session] starts from the opening position, including a start on the road. Use osrlib 3.2 or later to load games on a map. Games without a map still use schema 6 and can load 3.1 saves.
 
 For example, read the mode from `document["payload"]["run"]["mode"]` and the elapsed rounds from `document["payload"]["party_state"]["clock"]["rounds"]`. In Python you can still read `restored.mode` and `restored.clock.rounds` directly.
 
