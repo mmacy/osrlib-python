@@ -57,6 +57,7 @@ first, then the session and the modules it runs.
 | --- | --- |
 | [`osrlib.crawl.dungeon`][] | Build dungeon levels from cells, edges, doors, areas, and traps. |
 | [`osrlib.crawl.adventure`][] | Combine dungeons and a town into an adventure a session can play, and validate it. |
+| [`osrlib.crawl.region`][] | Draw the hex map of a setting, and measure distances and directions on it. |
 | [`osrlib.crawl.party`][] | Put characters in marching order, and move them as one group. |
 | [`osrlib.crawl.review`][] | Find what's wrong with an adventure that loads, before play. |
 | [`osrlib.crawl.party_generation`][] | Roll a ready-made party, outfitted and with spells memorized. |

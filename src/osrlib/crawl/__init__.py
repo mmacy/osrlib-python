@@ -15,7 +15,9 @@ The crawl framework has these modules:
   play changes that content.
 - [`osrlib.crawl.adventure`][osrlib.crawl.adventure]: combine dungeons and a town into an
   [`Adventure`][osrlib.crawl.adventure.Adventure], the document a session plays, and check it with
-  [`validate_adventure`][osrlib.crawl.adventure.validate_adventure].
+  [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]. It also has the
+  [`Setting`][osrlib.crawl.adventure.Setting], a hex map with towns where a party can play several adventures.
+- [`osrlib.crawl.region`][osrlib.crawl.region]: draw the map of a setting, and measure distances and directions on it.
 - [`osrlib.crawl.review`][osrlib.crawl.review]: find what's wrong with an adventure that loads, such as a last quest
   nobody can complete, a trigger that waits for a flag nothing sets, or a text only a referee would read.
 - [`osrlib.crawl.party`][osrlib.crawl.party]: put characters in a
