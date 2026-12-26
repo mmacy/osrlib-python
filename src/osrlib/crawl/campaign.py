@@ -42,7 +42,7 @@ from osrlib.crawl.adventure import (
 from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession, _canonical
-from osrlib.crawl.states import AdventureState, ChartNote, PartyState, RegionState, SettingState
+from osrlib.crawl.states import AdventureState, ChartNote, Journey, PartyState, RegionState, SettingState
 from osrlib.crawl.views import CampaignAdventureView, CampaignRunView, CampaignView, ChartView, _chart_view
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import StartRefused
@@ -141,6 +141,14 @@ def _digest(opening: dict[str, Any]) -> str:
     state = {name: value for name, value in opening["adventure_state"].items() if name != "listener_state"}
     hashed = _canonical({**opening, "adventure_state": state})
     return hashlib.sha256(json.dumps(hashed, sort_keys=True).encode()).hexdigest()
+
+
+def _previous_march(journey: Journey) -> Journey | None:
+    """Keep the previous march until the first opening chooses a home town, without bringing along chart notes."""
+    if journey.day is None and not journey.days_marched and not journey.overmarched:
+        return None
+    fields = {"setting", "at", "day", "days_marched", "overmarched"}
+    return Journey.model_validate(journey.model_dump(include=fields))
 
 
 class Campaign(_Model):
@@ -256,6 +264,7 @@ class Campaign(_Model):
         To preserve the clock, ID counters, active effects, and items needed by unfinished adventures,
         pass the [`PartyState`][osrlib.crawl.states.PartyState] from a hand-off after settling any open trip.
         A new campaign starts with fresh town records and a fresh chart even on the same map.
+        On a map, the party keeps its marching day and any rest it owes.
 
         Args:
             name: Display name of 1 to 200 characters.
@@ -289,6 +298,13 @@ class Campaign(_Model):
         game = GameSession.new(starting, _stand_in(), seed=0, ruleset=ruleset)
         if isinstance(party, Party):
             _refuse_unready(game.party_state, game.setting_state, None, None, continued=True)
+        elif setting is not None and party.journey is not None:
+            march = _previous_march(party.journey)
+            if march is not None and march.day is not None and march.day.began > party.clock.rounds:
+                raise StartRefused(
+                    "the marching day began after the current round", [Rejection(code="session.start.party_invalid")]
+                )
+            game.party_state.journey = march
         return cls(
             id=id,
             name=name,
@@ -343,8 +359,10 @@ class Campaign(_Model):
         ):
             raise ValueError(f"adventure key {key!r} is already in use")
         if adventure.setting is not None and placement is None:
+            if self.setting is None:
+                raise ValueError("to play this adventure, start the campaign with its bundled setting")
             if self.setting != adventure.setting:
-                raise ValueError("the adventure bundles a different setting from the campaign's")
+                raise ValueError("the adventure bundles a different setting. To play it here, pass a placement")
             placement = adventure.placement
         if placement is None:
             validate_adventure(adventure, load_monsters(), load_equipment())
@@ -488,7 +506,7 @@ class Campaign(_Model):
         visibility = Visibility(visibility)
         referee = visibility is Visibility.REFEREE
         opened = {run.key for run in self.runs}
-        journey = self.party_state.journey
+        journey = self.party_state.journey if self.setting_state.regions else None
         chart = None
         if self.setting is not None:
             region = self.setting_state.regions.get(self.setting.id, RegionState())
@@ -546,8 +564,13 @@ class Campaign(_Model):
             raise StartRefused(", ".join(problem.code for problem in problems), problems)
         assert entry is not None
         party = self.party_state
-        if not self.from_party_state and not self.setting_state.towns:
-            party = party.model_copy(update={"start_hour": entry.adventure.start_hour})
+        if not self.setting_state.towns:
+            if not self.from_party_state:
+                party = party.model_copy(update={"start_hour": entry.adventure.start_hour})
+            elif party.journey is not None and self.setting is not None and entry.placement is not None:
+                home = self.setting.town(entry.placement.town)
+                journey = party.journey.model_copy(update={"setting": self.setting.id, "at": home.at, "town": home.id})
+                party = party.model_copy(update={"journey": journey})
         return GameSession.new(
             party,
             entry.adventure,
@@ -741,20 +764,20 @@ class Campaign(_Model):
         return (
             before.towns.keys() <= after.towns.keys()
             and not _journey._session_place_problems(game)
-            and self._map_matches(after, game.party_state, played)
+            and self._map_problem(after, game.party_state, played) is None
         )
 
-    def _map_matches(self, state: SettingState, party: PartyState, played: set[str]) -> bool:
+    def _map_problem(self, state: SettingState, party: PartyState, played: set[str]) -> str | None:
         """Check every town and known entrance against the map and the adventures played there."""
         setting, journey = self.setting, party.journey
         if setting is None or journey is None or journey.setting != setting.id or state.regions.keys() != {setting.id}:
-            return False
+            return "the journey or region doesn't match the campaign setting"
         region = state.regions[setting.id]
         towns = {_journey._town_key(setting.id, town.id) for town in setting.towns}
         if not state.towns.keys() <= towns or region.sites.keys() != played:
-            return False
+            return "the towns or chart don't match the adventures played"
         if not self.from_party_state and any(record.town not in state.towns for record in party.away):
-            return False
+            return "a party member stayed in an unknown town"
         # Index by both names. Two adventures can each have a dungeon called "mine".
         expected = {}
         required = set()
@@ -763,24 +786,25 @@ class Campaign(_Model):
                 continue
             placement = entry.placement
             if placement is None or _journey._town_key(setting.id, placement.town) not in state.towns:
-                return False
+                return f"adventure {entry.key!r} has no recorded home town"
             for dungeon in entry.adventure.dungeons:
                 if site := placement.dungeons.get(dungeon.id):
-                    expected[entry.key, dungeon.id] = (site.at, dungeon.name.strip())
+                    expected[entry.key, dungeon.id] = site.at
                     if site.charted and site.shown_when is None:
                         required.add((entry.key, dungeon.id))
         for record in (region, *journey.notes):
             for key, sites in record.sites.items():
                 if key not in played:
-                    return False
+                    return f"the chart names an unplayed adventure {key!r}"
                 for site in sites:
-                    if isinstance(record, ChartNote) and record.at != site.at:
-                        return False
                     pair = key, site.dungeon_id
-                    if expected.pop(pair, None) != (site.at, site.name):
-                        return False
+                    if expected.pop(pair, None) != site.at or (isinstance(record, ChartNote) and record.at != site.at):
+                        return f"adventure {key!r} has an invalid chart entry for dungeon {site.dungeon_id!r}"
                     required.discard(pair)
-        return not required
+        if required:
+            key, dungeon_id = min(required)
+            return f"adventure {key!r} is missing the chart entry for dungeon {dungeon_id!r}"
+        return None
 
     def close(self, session: GameSession) -> None:
         """Record the outcome and transfer the party, setting state, and adventure progress to the campaign.
@@ -903,11 +927,18 @@ class Campaign(_Model):
             raise ValueError("the party's clock disagrees with the run history")
         journey = self.party_state.journey
         if self.setting is None or latest is None:
-            if self.setting_state.towns.keys() != last.keys() or self.setting_state.regions or journey is not None:
+            if self.setting_state.towns.keys() != last.keys() or self.setting_state.regions:
                 raise ValueError("the towns or map don't match the adventures played")
+            if journey is not None and (
+                self.setting is None
+                or not self.from_party_state
+                or journey != _previous_march(journey)
+                or (journey.day is not None and journey.day.began > clock)
+            ):
+                raise ValueError("only a previous party's marching day can precede the first hand-off on a map")
         else:
-            if not self._map_matches(self.setting_state, self.party_state, set(last)):
-                raise ValueError("the map doesn't match the adventures played")
+            if problem := self._map_problem(self.setting_state, self.party_state, set(last)):
+                raise ValueError(problem)
             current = states[latest.key]
             if journey is None or current is None or current.dungeon.location.town_id != journey.town:
                 raise ValueError("the journey doesn't match the last hand-off")

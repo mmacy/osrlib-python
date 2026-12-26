@@ -451,7 +451,7 @@ The party forfeits any open trip's award. Everyone in the fallen party leaves fo
 
 ## Start from a hand-off
 
-If you already ended a standalone game, pass `game.hand_off().party_state` or the result of [`load_party_state`][osrlib.persistence.load_party_state] to `Campaign.start`. Supply the ruleset you want to use. The party retains its clock, starting hour, effects, characters who stayed in town, and items needed by earlier adventures. Finish any open trip first. Even if you supply the same setting, a new campaign starts with fresh town records and the initial chart, without any adventures or run history. Keep the earlier game save if you need those records.
+If you already ended a standalone game, pass `game.hand_off().party_state` or the result of [`load_party_state`][osrlib.persistence.load_party_state] to `Campaign.start`. Supply the ruleset you want to use. The party retains its clock, starting hour, effects, characters who stayed in town, and items needed by earlier adventures. Finish any open trip first. On a map, the party starts in the first adventure's home town with the same marching day and any rest it still owes. Even if you supply the same setting, a new campaign starts with fresh town records and the initial chart, without any adventures or run history. Keep the earlier game save if you need those records.
 
 ## Recover when the game save is lost
 
