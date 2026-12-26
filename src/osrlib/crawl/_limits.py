@@ -8,13 +8,14 @@ therefore use all the memory there is.
 
 from collections.abc import Iterable, Iterator, Mapping
 from functools import cache
-from typing import NamedTuple, TypeAliasType, get_args
+from typing import NamedTuple
 
 from pydantic import BaseModel
 
 from osrlib.core.items import _EquipmentTemplate, _item_plural
-from osrlib.core.monsters import MonsterTemplate, _regular_plural
-from osrlib.core.spells import SpellTemplate
+from osrlib.core.monsters import MonsterAbility, MonsterTemplate, _regular_plural
+from osrlib.core.spells import SpellEffect, SpellTemplate
+from osrlib.crawl._names import _local_template, _models, _names_in, _qualified_id
 from osrlib.crawl._unknown_fields import _location
 from osrlib.crawl.commands import ApplyHazard, SetFlag
 from osrlib.crawl.dungeon import DescriptionVariant, KeyedEncounter, LastingModifier, TrapEffect, TrapSpec
@@ -127,13 +128,43 @@ def _plan(model: type[BaseModel]) -> tuple[tuple[str, _Limit | None], ...]:
     )
 
 
-def _models(annotation: object) -> list[type[BaseModel]]:
-    """Return the models that a field's annotation names."""
-    if isinstance(annotation, TypeAliasType):
-        return _models(annotation.__value__)
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return [annotation]
-    return [model for argument in get_args(annotation) for model in _models(argument)]
+def _refuse_overlong_names(block: BaseModel) -> None:
+    """Check qualified references even when the block supplies no corresponding template."""
+    for role, name in _names_in(block):
+        if role == "effect":
+            # A spell or disease can supply a free-form kind. Only a lasting modifier embeds an ID here.
+            if not name.startswith(_LASTING_MODIFIER_PREFIX):
+                continue
+            name = name.removeprefix(_LASTING_MODIFIER_PREFIX)
+        if len(name) > _ID.most and (parts := _qualified_id(name)) and len(parts[1]) > _ID.most:
+            raise ContentValidationError(f"save has an overlong qualified reference, {_ID.has} characters")
+
+
+def _authored_ids(value: object, name: str = "", limit: _Limit | None = None) -> Iterator[str]:
+    """Visit the ids and references checked by the adventure limits, leaving display text alone."""
+    if isinstance(value, BaseModel):
+        if isinstance(value, SpellEffect | MonsterAbility):
+            for role, kind in sorted(_names_in(value)):
+                if role == "effect":
+                    yield _measured("kind", kind)
+        for field, own in _plan(type(value)):
+            if own is None or own is _ID:
+                yield from _authored_ids(getattr(value, field), field, own)
+    elif isinstance(value, str) and limit is _ID:
+        yield _measured(name, value)
+    elif isinstance(value, Mapping):
+        if name in _KEYED_FIELDS:
+            yield from value.keys()
+        for entry in value.values():
+            yield from _authored_ids(entry, name, limit)
+    elif isinstance(value, tuple | list):
+        for entry in value:
+            yield from _authored_ids(entry, name, limit)
+
+
+def _reserved_id(adventure: BaseModel) -> str | None:
+    """Return the first authored id that has the form reserved for a name from another adventure."""
+    return next((text for text in _authored_ids(adventure) if _qualified_id(text)), None)
 
 
 def _derived_plural(model: BaseModel, name: str) -> bool:
@@ -199,8 +230,8 @@ def _refuse_over_limits(adventure: BaseModel) -> None:
 
 # ---------------------------------------------------------------------------- the templates that a game carries
 
-_TEMPLATES = (MonsterTemplate, _EquipmentTemplate)
-"""The templates that a monster or a stack of items has a copy of."""
+_TEMPLATES = (MonsterTemplate, _EquipmentTemplate, SpellTemplate)
+"""The templates carried by a monster, a stack of items, or a state block."""
 
 
 @cache
@@ -229,7 +260,10 @@ def _template_excesses(value: object, seen: dict[str, BaseModel]) -> Iterator[_E
     if isinstance(value, _TEMPLATES):
         template_id = getattr(value, "id", "")
         if seen.get(template_id) != value:
-            found = list(_excesses(value))
+            measured = value
+            if isinstance(value, _EquipmentTemplate | SpellTemplate) and _qualified_id(template_id):
+                measured = _local_template(value)
+            found = list(_excesses(measured))
             if not found:
                 seen[template_id] = value
             yield from found

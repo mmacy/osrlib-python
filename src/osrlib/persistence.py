@@ -93,7 +93,7 @@ from osrlib.core.tables import ReactionResult
 from osrlib.crawl import _companions, _peril
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
-from osrlib.crawl._limits import _refuse_over_limits, _template_lines
+from osrlib.crawl._limits import _refuse_over_limits, _refuse_overlong_names, _template_lines
 from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
@@ -104,7 +104,7 @@ from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.hiring import _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
 from osrlib.crawl.session import GameSession, _adventure_digest, _check_party
-from osrlib.crawl.states import AdventureState, Expedition, PartyState, SettingState, _Opening
+from osrlib.crawl.states import AdventureState, Expedition, PartyState, SettingState, TownState, _Opening
 from osrlib.crawl.tactical import TacticalBattle
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
@@ -648,7 +648,7 @@ def _npc_cast_problems(session: GameSession, grid: TacticalBattle) -> list[str]:
             problems.append(f"battle grid round npc_casts names {npc_id!r}, which is no NPC adventurer of the battle")
             continue
         try:
-            session.effective_spells.get(declared.spell_id).mode(declared.spell_mode)
+            session._all_spells.get(declared.spell_id).mode(declared.spell_mode)
         except ValueError:
             unknown_spell = f"{declared.spell_id!r} in mode {declared.spell_mode!r}"
             problems.append(f"battle grid round npc_casts gives {npc_id!r} the unknown spell {unknown_spell}")
@@ -847,17 +847,20 @@ def _flag_round_problems(flag_rounds: dict[str, int], flags: dict[str, str | int
     return problems
 
 
-_LEGACY_DEFAULTS: dict[type[_Model], frozenset[str]] = {
-    PartyState: frozenset({"player_effect_ids"}),
-    AdventureState: frozenset({"flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}),
+_OPTIONAL_STATE_FIELDS: dict[type[_Model], frozenset[str]] = {
+    PartyState: frozenset({"items", "spells", "player_effect_ids"}),
+    TownState: frozenset({"items", "spells"}),
+    AdventureState: frozenset(
+        {"items", "spells", "flag_rounds", "fired_triggers", "journal", "quests", "joined_characters"}
+    ),
 }
-"""State fields that can be absent after migrating an older save."""
+"""Saves omit empty definition lists. The other fields can be absent after migrating an older save."""
 
 
 def _require_saved_fields(block: _Model, path: str) -> None:
     """Refuse missing state even when a new game would supply a default."""
     model = type(block)
-    missing = model.model_fields.keys() - block.model_fields_set - _LEGACY_DEFAULTS.get(model, frozenset())
+    missing = model.model_fields.keys() - block.model_fields_set - _OPTIONAL_STATE_FIELDS.get(model, frozenset())
     if missing:
         raise ContentValidationError(f"save {path} is missing required fields: {', '.join(sorted(missing))}")
 
@@ -867,6 +870,7 @@ def _check_party_state(state: PartyState) -> int:
     _require_saved_fields(state, "party_state")
     items = _check_numbers(party_state=state)
     _check_party(state.party)
+    _refuse_overlong_names(state)
     problems = [
         f"the counter of {prefix!r} ids is out of range: it can be from 0 to {_MOST_IDS}"
         for prefix, count in state.allocator.counters.items()
@@ -909,6 +913,7 @@ def _check_setting_state(state: SettingState) -> None:
     for key, town in state.towns.items():
         _require_saved_fields(town, f"setting_state.towns.{key}")
         _refuse_oversized_hiring(town.applicants)
+        _refuse_overlong_names(town)
         if lines := _template_lines(applicants=town.applicants):
             raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))
 
@@ -916,6 +921,7 @@ def _check_setting_state(state: SettingState) -> None:
 def _check_adventure_state(state: AdventureState) -> None:
     """Check creature ids and the templates carried by monsters and adventurers."""
     _require_saved_fields(state, "adventure_state")
+    _refuse_overlong_names(state)
     monsters, npcs = list(state.monsters.values()), list(state.npcs.values())
     if lines := _template_lines(monsters=monsters, npcs=npcs):
         raise ContentValidationError("a template in the save is over a limit:\n" + "\n".join(lines))

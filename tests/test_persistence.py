@@ -604,6 +604,9 @@ class TestSchemaSix:
         assert migrate_5_to_6(old) == migrated
 
         party = migrated["party_state"]
+        town = migrated["setting_state"]["towns"]["the-test-delve"]
+        for block in (party, town, migrated["adventure_state"]):
+            assert block["items"] == block["spells"] == []
         packs = [member["inventory"] for member in party["party"]["members"]]
         assert packs[0]["items"][0]["instance_id"] == key
         assert packs[0]["wielded"][0]["instance_id"] == "magic-item-0002"

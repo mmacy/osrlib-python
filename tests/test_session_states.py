@@ -38,7 +38,7 @@ from osrlib.crawl.states import (
     _adventure_key,
 )
 from osrlib.errors import ContentValidationError
-from osrlib.persistence import _LEGACY_DEFAULTS, _check_party_state, _Run, load_game, save_game
+from osrlib.persistence import _OPTIONAL_STATE_FIELDS, _check_party_state, _Run, load_game, save_game
 
 LEAD = "character-0001"
 
@@ -73,6 +73,9 @@ THE_RUN = {
 SCRATCH = {
     # Built from the adventure and the shipped catalogs.
     "_adventure_index",
+    "_all_equipment",
+    "_all_spells",
+    "_carried_spells",
     "_authored_pieces",
     "_equipment_catalog",
     "_missile_effects",
@@ -107,6 +110,12 @@ SCRATCH = {
 """Temporary values, caches, and registered code excluded from saves."""
 
 NO_FORWARD = {
+    ("party_state", "items"),
+    ("party_state", "spells"),
+    ("_town_state", "items"),
+    ("_town_state", "spells"),
+    ("adventure_state", "items"),
+    ("adventure_state", "spells"),
     ("party_state", "expedition"),
     ("party_state", "fallen"),
     ("party_state", "provisions_day"),
@@ -221,7 +230,7 @@ class TestEveryAttributeHasOnePlace:
         }
         assert required.keys() == set(BLOCKS.values())
         for model, fields in required.items():
-            optional = _LEGACY_DEFAULTS.get(model, frozenset())
+            optional = _OPTIONAL_STATE_FIELDS.get(model, frozenset())
             assert fields.isdisjoint(optional)
             assert fields | optional == model.model_fields.keys(), model.__name__
         assert {name for name, field in _Run.model_fields.items() if not field.is_required()} == {

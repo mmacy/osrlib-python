@@ -614,7 +614,7 @@ def _npc_cure(session, grid: TacticalBattle, npc, living: list) -> NpcCast | Non
     """
     from osrlib.crawl.battle import _npc_cure_spell
 
-    cure = _npc_cure_spell(npc, session.effective_spells)
+    cure = _npc_cure_spell(npc, session._all_spells)
     if cure is None:
         return None
     spell, mode_key = cure
@@ -639,7 +639,7 @@ def _npc_offense(session, grid: TacticalBattle, npc, stream) -> NpcCast | None:
     """
     from osrlib.crawl.battle import _npc_offensive_spell
 
-    offense = _npc_offensive_spell(npc, session.effective_spells)
+    offense = _npc_offensive_spell(npc, session._all_spells)
     if offense is None:
         return None
     spell, mode_key = offense
@@ -820,7 +820,7 @@ def _heals(session, cast: NpcCast | None) -> bool:
     """Whether a declared cast is a cure."""
     if cast is None:
         return False
-    mode = session.effective_spells.get(cast.spell_id).mode(cast.spell_mode)
+    mode = session._all_spells.get(cast.spell_id).mode(cast.spell_mode)
     return mode.effect is not None and mode.effect.kind == "heal"
 
 

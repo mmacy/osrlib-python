@@ -68,6 +68,7 @@ print(session.flags is session.adventure_state.flags, session.flags)
 
 import re
 import unicodedata
+from operator import not_
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, field_validator
@@ -76,7 +77,11 @@ from osrlib.core.character import AbilityScoreRolls, Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import EffectsLedger
 from osrlib.core.frozen import _Model
+from osrlib.core.items import ItemTemplate
 from osrlib.core.monsters import IdAllocator, MonsterInstance
+from osrlib.core.spells import SpellTemplate
+from osrlib.crawl._limits import _template_lines
+from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._ref_lists import _RefList
 from osrlib.crawl.dungeon import DungeonState
 from osrlib.crawl.hiring import Applicant, _refuse_shared_applicant_ids
@@ -346,11 +351,38 @@ class Expedition(_Model):
     [`GameSession.defeated_monsters`][osrlib.crawl.session.GameSession.defeated_monsters]."""
 
 
-class PartyState(_Model):
+class _WithDefinitions(_Model):
+    """Definitions from other adventures that this block needs to stand alone."""
+
+    items: tuple[ItemTemplate, ...] = Field(default=(), exclude_if=not_)
+    """Equipment definitions from other adventures, including ammunition for weapons in use.
+    Each [`ItemTemplate`][osrlib.core.items.ItemTemplate] needs a distinct qualified ID such as
+    `@mines/silver-key`. Defaults to an empty tuple. Saves omit this field when empty."""
+    spells: tuple[SpellTemplate, ...] = Field(default=(), exclude_if=not_)
+    """Spell definitions from other adventures, including spells that produced active effects.
+    Each [`SpellTemplate`][osrlib.core.spells.SpellTemplate] needs a distinct qualified ID such as
+    `@mines/glow`. Defaults to an empty tuple. Saves omit this field when empty."""
+
+    @field_validator("items", "spells")
+    @classmethod
+    def _foreign_definitions[T: (ItemTemplate, SpellTemplate)](cls, value: tuple[T, ...]) -> tuple[T, ...]:
+        ids = {entry.id for entry in value}
+        if len(ids) != len(value) or not all(_qualified_id(name) for name in ids):
+            raise ValueError("carried definitions need distinct qualified ids")
+        if lines := _template_lines(definitions=value):
+            raise ValueError("\n".join(lines))
+        return value
+
+
+class PartyState(_WithDefinitions):
     """The party's members, clock, ID counters, effects, and current trip.
 
     Read [`GameSession.party_state`][osrlib.crawl.session.GameSession.party_state] to inspect the party
     and track time across trips, including days spent in town.
+
+    `items` and `spells` are tuples of equipment and spell definitions from other adventures. For
+    example, `items` can include the ammunition for a bow even if the party has no arrows left.
+    Each tuple requires distinct IDs of the form `@<key>/<id>`. Saves omit empty tuples.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -402,12 +434,16 @@ class PartyState(_Model):
     [`PlayerView.party_fallen`][osrlib.crawl.views.PlayerView.party_fallen]."""
 
 
-class TownState(_Model):
+class TownState(_WithDefinitions):
     """Applicants, departed candidates, hiring ill will, and the recruit waiting in one town.
 
     Look up the town by adventure key in [`SettingState.towns`][osrlib.crawl.states.SettingState.towns].
     To see hiring information alongside each employer's reputation, read
     [`GameSession.hiring`][osrlib.crawl.session.GameSession.hiring]. Duplicate applicant IDs fail validation.
+
+    `items` and `spells` are tuples of equipment and spell definitions from other adventures that
+    the town needs, such as an applicant's gear. Each tuple requires distinct IDs of the
+    form `@<key>/<id>`. Saves omit empty tuples. These definitions add no shop stock or starting spells.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -446,11 +482,15 @@ class SettingState(_Model):
     Use `session.setting_state.towns[session.adventure_state.key]` to retrieve it."""
 
 
-class AdventureState(_Model):
+class AdventureState(_WithDefinitions):
     """Changes to one adventure's maps, creatures, and story.
 
     Read [`GameSession.adventure_state`][osrlib.crawl.session.GameSession.adventure_state] for the current
     state and [`GameSession.adventure`][osrlib.crawl.session.GameSession.adventure] for the original content.
+
+    `items` and `spells` are tuples of equipment and spell definitions from other adventures.
+    For example, `items` can include the definition of a bow the party dropped here. Each tuple
+    requires distinct IDs of the form `@<key>/<id>`. Saves omit empty tuples.
     """
 
     model_config = ConfigDict(validate_assignment=True, validate_default=True)
