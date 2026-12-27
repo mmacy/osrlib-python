@@ -3,7 +3,7 @@
 ## Move your files from 3.2.0
 
 1. **Upgrade readers first.** Back up your files. Upgrade every game, editor and service that reads them before writing with 4.0. Earlier engines raise [`SaveVersionError`][osrlib.errors.SaveVersionError] for every schema 7 document, even an adventure. Retain the originals if you still support older readers.
-2. **Load saves with [`load_game`][osrlib.persistence.load_game].** The engine migrates a copy, applying [earlier migrations](determinism-saves-replay.md#load-an-older-save) before `migrate_6_to_7` updates the event log. The five save blocks and command log stay the same. Call [`save_game`][osrlib.persistence.save_game] to write the upgraded save.
+2. **Load saves with [`load_game`][osrlib.persistence.load_game].** The engine migrates a copy, applying [earlier migrations](determinism-saves-replay.md#load-an-older-save) before `migrate_6_to_7` updates the event log in `run`. The save keeps the same [five blocks](determinism-saves-replay.md#read-the-save-payload) and the command log is unchanged. Call [`save_game`][osrlib.persistence.save_game] to write the upgraded save.
 3. **Use the same loaders for other files.** Schema 6 characters, parties, party states, campaigns, settings, adventures and content packs load unchanged. You don't need to rewrite them.
 
 ## Update your game
@@ -48,6 +48,14 @@ A loop that sends `ResolveBattleRound` while the mode is `battle` can stop halfw
 
 - In `battle`, [closing stops at 120 feet](tactical-combat.md#close-to-120-feet) from a group with a living monster willing to fight. A melee attack from farther away gets `combat.attack.out_of_reach` even with `move="close"`. Offer a move alone or a ranged attack. A member can still close to strike a fleeing group or a fallen monster in a group with no survivors.
 - In `tactical`, another `ResolveBattleRound` gets `session.command.wrong_mode`. Reread the view for positions, bodies, rates, ranges and group distances. Leave [approaching groups](tactical-combat.md#track-approaching-groups) out of target lists, even during the round at 120 feet. Use [the tactical turn loop](tactical-combat.md#build-a-turn-loop-from-the-previews), starting with `DeclareTacticalRound` between rounds.
+
+In 3.2.0, an [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] you registered for a group applied throughout a hex fight. In 4.0, the session stops calling it as soon as the grid opens. Monsters then use the same [built-in behavior](tactical-combat.md#monster-behavior-and-battle-endings) as on a dungeon grid.
+
+Check how your client handles referee commands and events on a hex with tactical combat enabled.
+
+- A referee can now [supply a battlefield](tactical-combat.md#a-battlefield-the-referee-supplies) in `encounter` or `battle` mode. In 3.2.0, the session refused `SetBattlefield` in both modes on a hex.
+- If you match every event type and code, handle [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] (`tactical.group.approached`) and the `tactical.field.open` code on [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent].
+- Groups that won't fight leave before the [opening `PartyRanksChangedEvent`](views-and-visibility.md#render-maps-encounters-and-battle-positions). If the battle starts on the grid, use the field and placement events instead.
 
 See [a fight that switches after two rounds](overland-travel.md#close-with-an-orc-on-the-road).
 

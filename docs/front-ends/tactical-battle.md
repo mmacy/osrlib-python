@@ -42,7 +42,7 @@ If you adapt the app for a [wilderness encounter](../guides/overland-travel.md#c
 
 ## Draw the field from the player view
 
-If you add [overland travel](../guides/overland-travel.md#fight-in-the-open), open the grid only when `view.mode == "tactical"`. On a hex, even a game with tactical combat enabled uses `"battle"`. Show groups and distances in feet and submit one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for the whole party. `view.encounter.tactical` is then `None`.
+A [fight on a hex](../guides/overland-travel.md#fight-in-the-open) can start in `"battle"` mode. In that mode, `view.encounter.tactical` is `None`. Show groups and distances in feet and submit one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for the whole party each round. Draw the grid only when `view.mode == "tactical"`.
 
 Members and monsters need short names a player can type. A member goes by a number in marching order, and a monster by a letter taken from its id, which the session numbers in the order it spawns monsters, so the letter never changes during the battle:
 

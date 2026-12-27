@@ -978,20 +978,13 @@ Wilderness Adventuring triples distances outdoors.
 
 > **Ranges and movement rates:** Are measured in yards, instead of feet. This means that ranges and movement rates are tripled.
 
-With `combat_mode="tactical"`, osrlib uses tripled rates and ranges while the battle is abstract. When a group willing to fight comes within 120 feet of a living member, the battle moves to a grid of 5-foot squares and uses dungeon rates and ranges. A member who moved 120 feet per round now moves 40 feet, or eight squares in a straight line. The battle stays on the grid until it ends.
+With `combat_mode="tactical"`, osrlib triples rates and ranges until a group willing to fight is within 120 feet of a living party member. The battle then uses dungeon rates and ranges on a grid of 5-foot squares until it ends. With `combat_mode="abstract"`, the tripled rates and ranges apply throughout the battle.
 
-Four rulings let the sides meet on the grid without waiting for distant groups.
-
-- Before the grid opens, both sides stop closing at 120 feet from opponents willing to fight. A member can still close to 5 feet to strike a fleeing group or a fallen monster in a group with no survivors.
-- The party forms ranks again on the open field. Each nearby group forms up at its distance from the nearest member, rounded up to at least one square. On a field the referee supplies, groups gather at the monsters' anchor instead.
-- A group still in the fight more than 120 feet away approaches off the field at the tripled rate. It stops at 120 feet and tries to enter at the next declaration. If the field is full, it waits there until a square opens. It can't attack or be attacked until it enters.
-- If no living monster remains on the grid or waits to enter and no group has reached 120 feet after movement, the nearest group with a living monster jumps to 120 feet regardless of speed. The party still gets a round of warning.
-
-A wilderness encounter can start 240 yards away. A client on a phone would need room for 144 squares just to show the gap. The 120-foot limit lets the client show the distances a dungeon encounter can roll. Dungeon Adventuring puts wandering monsters "2d6 × 10 feet away".
+A wilderness encounter can start 240 yards away, a gap of 144 squares of 5 feet each. A battlefield that large is unusable on a client with a small viewport, such as a phone. Starting the grid at 120 feet limits the gap to distances a dungeon encounter can roll. Dungeon Adventuring puts wandering monsters "2d6 × 10 feet away".
 
 Running the Game gives a tabletop scale of "5 yards for outdoor encounters". osrlib uses 5-foot squares outdoors because areas and melee reach still use feet.
 
-With `combat_mode="abstract"`, the tripled rates and ranges apply throughout the battle.
+The [limit on closing](guides/tactical-combat.md#close-to-120-feet) lets the sides meet on the grid. Nearby groups [form up on the field](guides/tactical-combat.md#fight-on-an-open-field) while [distant groups approach](guides/tactical-combat.md#track-approaching-groups), so the fight can start before everyone arrives.
 
 Locked by `test_travel.py::TestEncountersOnTheRoad::test_a_tactical_battle_on_a_hex_moves_to_the_grid_at_120_feet`.
 
@@ -2097,7 +2090,7 @@ Locked by `test_party_columns.py`.
 The Combat page says "Movement rate: Combatants can move up to their encounter movement rate each round." The Encounters page sets that rate: "During encounters, a character can move up to one third of their base movement rate per round in feet". The rate belongs to the combatant, so each member moves at their rate, not the party's.
 
 - A member's encounter rate is a third of their movement rate after encumbrance, doubled while *haste* is on them. The player view reports it in `MemberView.encounter_rate_feet`.
-- A declaration with `move="close"` and `action="move"` or `action="attack"` moves only the member who declares it, toward the group in `target_group_id`. The member normally stops 5 feet from that group or the first living group in the way that hasn't fled. Before [a fight on a hex moves to the grid](#close-combat-on-a-hex-uses-dungeon-distances), check each intervening group and the target separately. Stop 120 feet from a group with a living monster willing to fight. A member can close to 5 feet against a fleeing group or a target group with no living monsters. A close never moves a member back. The session reports no move for a member already at the limit or closer.
+- A declaration with `move="close"` and `action="move"` or `action="attack"` moves only the member who declares it, toward the group in `target_group_id`. The member normally stops 5 feet from that group or the first living group in the way that hasn't fled. In a tactical game on a hex, the [120-foot limit](guides/tactical-combat.md#close-to-120-feet) lets the sides meet on the grid.
 - A fighting withdrawal or a retreat that not every declarer makes moves its member back alone (see [A member who withdraws alone](#a-member-who-withdraws-alone)).
 - In the party's movement step, the members who fall back alone move first and the members who close move next, each in marching order. A `MemberMovedEvent` (`battle.member.moved`) reports each member whose advance changes. A member who can't move stays where they are.
 - A monster group moves as one body, because its monsters share one stat block. The first `MonsterAction` with `kind="close"` in the group's actions, by a monster that can move, moves the group, at that monster's encounter rate in the mode chosen as [A monster moves in its fastest mode that works in a dungeon](#a-monster-moves-in-its-fastest-mode-that-works-in-a-dungeon) describes, doubled when every living monster of the group is hasted.
@@ -2428,7 +2421,7 @@ When a declaration sets both `target_group_id` and `targets`, the session uses t
 
 The Combat page gives monsters the same movement and melee rules as characters, and the Encounters page leaves their tactics to the referee: "The referee determines monsters' reaction to the party." osrlib reads them this way:
 
-- A group's `close` action, a `MonsterAction` with `kind="close"`, moves it up to one encounter rate toward the nearest living member it can see. The group normally stops 5 feet away. Before [a fight on a hex moves to the grid](#close-combat-on-a-hex-uses-dungeon-distances), a group willing to fight stops 120 feet away. A group already that close stays put and the session reports no move.
+- A group's `close` action, a `MonsterAction` with `kind="close"`, moves it up to one encounter rate toward the nearest living member it can see. The group normally stops 5 feet away. In a tactical game on a hex, [the same closing limit applies to both sides](guides/tactical-combat.md#close-to-120-feet).
 - A member who is invisible doesn't stop a group, because the group can't see them. So a group can pass an invisible thief and close on the members behind. A member turned to stone does stop a group, so a statue in a corridor still stops it.
 - A thief who is hiding does stop a group, because hiding changes only which member the monsters pick to attack (see [A back-stab needs surprised monsters or a hiding thief](#a-back-stab-needs-surprised-monsters-or-a-hiding-thief)).
 - When the group can see no member, it moves toward the party line and stops the same distance from it.
@@ -3939,7 +3932,7 @@ A battle on a battlefield built from the dungeon map moves the members across th
 
 ### The tactical battle: a combatant with no square waits to enter
 
-[`place_combatants`][osrlib.crawl.tactical.place_combatants] leaves a combatant unplaced when its side runs out of ground, as a party of four does in a narrow dead end. The SRD has no battle map, so what happens to such a combatant is osrlib's ruling. It waits off the field, in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting], and takes no turn. At the start of a round on the open field, waiting monsters try the east edge first, nearest the monsters' anchor at `(36, 12)` and then north in a tie. If that edge is full, or for any other entry, a waiting combatant tries its side's anchor and the eight squares around it, clockwise from the direction of the other anchor. If those squares are taken, the combatant waits in a dungeon. On a hex it takes the nearest free square anywhere on the field. Reinforcements queue for the next round, except that groups more than 120 feet away on a hex [approach first](guides/tactical-combat.md#track-approaching-groups). A waiting combatant who dies or whose group flees leaves the queue. Locked by `test_tactical_battle.py::TestEntering` and `test_tactical_battle.py::TestApproaching`.
+[`place_combatants`][osrlib.crawl.tactical.place_combatants] leaves a combatant unplaced when its side runs out of ground, as a party of four does in a narrow dead end. The SRD has no battle map, so what happens to such a combatant is osrlib's ruling. It waits off the field, in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting], and takes no turn. In a dungeon, a waiting combatant tries its side's anchor and the eight squares around it at the start of a round, clockwise from the direction of the other anchor. On a hex, [reinforcements enter as long as there's a free square](guides/tactical-combat.md#track-approaching-groups), so occupying the anchor and its neighbours can't block them. A waiting combatant who dies or whose group flees leaves the queue. Locked by `test_tactical_battle.py::TestEntering` and `test_tactical_battle.py::TestApproaching`.
 
 ### The tactical battle: the monsters' default moves
 
