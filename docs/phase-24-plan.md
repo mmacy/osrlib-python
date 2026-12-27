@@ -10,7 +10,7 @@ The baseline is osrlib 3.2.0 (`f8cf0343`), where a battle on a hex is abstract f
 - **The battle never moves back.** Once it's on the grid, it stays there until it ends.
 - **The grid uses dungeon numbers.** A square is 5 feet, as it is everywhere in osrlib. Movement and ranges are no longer tripled.
 - **osrlib builds the field.** It's 37 by 25 squares with no walls. Building it takes no random draw and needs no referee.
-- **Groups farther away arrive later.** They approach off the field, where they can't attack or be attacked, until they come within 120 feet. They enter in the round after that.
+- **Groups farther away arrive later.** They approach off the field, where they can't attack or be attacked, until they come within 120 feet. They enter in the round after that, at the edge of the field.
 - **Every edge of the field is an exit.** When the party leaves, it goes through the wilderness evasion roll and day of flight that follow a retreat in 3.2.
 - **`"tactical"` covers every battle.** There's no new ruleset field and no new command. This design needs no schema change.
 
@@ -169,7 +169,7 @@ An approaching group is recorded in a new optional field, `TacticalBattle.approa
 While a group is approaching:
 
 - It can't attack or cast, and nobody can target it. Neither side can attack the other without reply.
-- `EncounterGroupView.approaching` is true in the player view, and `EncounterGroupView.distance_feet` shows its distance when it has a living monster. The distance is measured from the party's anchor, not from the nearest member. The referee view contains `EncounterState` and `BattleState`, so a referee reads `TacticalBattle.approaching`.
+- `EncounterGroupView.approaching` is true in the player view, and `EncounterGroupView.distance_feet` shows its distance when it has a living monster. The distance is measured from the party's anchor, not from the nearest member. The referee view contains `EncounterState` and `BattleState`, so a referee reads `TacticalBattle.approaching`. Both stay true and at 120 feet while a group that has arrived waits for the next round, so a client that loads a save in that round still shows what's coming.
 - The players see it even when all its monsters are invisible. In the abstract phase, `GroupMovedEvent` and the player view already show the count and distance of every group, whatever the party can see. An invisible monster's entry onto the field is for the referee only, as in a dungeon.
 - It still counts toward the end of the battle as it does in 3.2, so the battle doesn't end in victory while a living monster is out there.
 
@@ -177,18 +177,23 @@ While a group is approaching:
 
 ### Approach and arrival
 
-Approach happens at the start of each round the party declares, after waiting combatants enter and before initiative. A group that arrives therefore enters in the next round, and the party always has a round between hearing that a group is 120 feet away and seeing it on the field. Approach doesn't happen in a round the monsters are held, or in a free round for the monsters.
+Approach happens at the start of each round the party declares, before initiative. The groups that arrived in an earlier round and the waiting combatants enter first, and then the other approaching groups move. A group that arrives therefore enters in the next round, and the party always has a round between hearing that a group is 120 feet away and seeing it on the field. Approach doesn't happen in a round the monsters are held, or in a free round for the monsters.
 
 1. **A group that has become a runner has escaped if its movement rate is above 0 and one of its monsters can move,** with `MonsterEscapedEvent`, after `_leave_helpless_behind` has split off the monsters that can't move.
 2. **Each other approaching group moves** by three times the encounter rate of its slowest living monster that can move, because it's still at outdoor distances. The move stops at 120 feet. A group with no monster that can move stays where it is. A new event, `GroupApproachedEvent` with the code `tactical.group.approached`, reports the group and its distance after the move to the players, once.
-3. **A group at 120 feet has arrived.** It leaves `approaching`, and its living monsters join `waiting`. They enter around the monsters' anchor at the start of the next round, with `tactical.combatant.entered`, as reinforcements do in 3.2. Until then `EncounterGroupView.distance_feet` is `None`, as for any waiting group. Its fallen monsters lie at the monsters' anchor.
-4. **An empty field brings the next group.** If no living monster is on the field and none is waiting, the nearest approaching group with a living monster arrives at once, at 120 feet, whatever its rate, and enters in the next round. A waiting monster whose group has fled has left the queue by then, so it doesn't delay the arrival. Ties go to encounter order. The party waits at most one round for an empty field to fill, and a group that can't move can't keep a battle open. A group with no living monster stays in `approaching` until one of its monsters rises.
+3. **A group at 120 feet has arrived.** It stays in `approaching` at 120 feet, where it can't attack or be attacked, until the next round is declared. Then it leaves `approaching`, and its living monsters enter with `tactical.combatant.entered`, as reinforcements do in 3.2, and take their turns in that round. Its fallen monsters lie at the monsters' anchor. On the open field, the group comes on at the east edge, 150 feet from where the party formed up, so its distance can be higher after it enters than the 120 feet reported before.
+4. **An empty field brings the next group.** If no living monster is on the field, none is waiting, and no other group is at 120 feet, the nearest approaching group with a living monster arrives at once, at 120 feet, whatever its rate, and enters in the next round. A waiting monster whose group has fled has left the queue by then, so it doesn't delay the arrival. Ties go to encounter order. The party waits at most one round for an empty field to fill, and a group that can't move can't keep a battle open. A group with no living monster stays in `approaching` until one of its monsters rises.
 
-Approach takes no draw. A save made between a group's arrival and its entry stores the group's monsters in `waiting`.
+Approach takes no draw. A save made between a group's arrival and its entry stores the group in `approaching` at 120 feet, and it loads to the same views.
 
 ### Entering a crowded field
 
-In 3.2, a waiting combatant enters at its side's anchor or one of the eight squares around it and waits when all nine are taken. On a hex, a waiting combatant that finds all nine taken enters at the free square nearest the anchor, over the whole field. The party therefore can't hold a group off the field by standing on the monsters' anchor. A combatant waits only when the field has no free square, which a supplied field smaller than the battle can cause, as in 3.2. The open field has 925 squares and exits on every side, so it can't stall this way. #1064 covers the supplied field.
+In 3.2, a waiting combatant enters at its side's anchor or one of the squares next to it, up to nine in all, and waits when they're taken. A hex battle changes this in two ways:
+
+- **On the open field, a waiting monster takes a square on the east edge first.** It enters at the free square of column 36 nearest the monsters' anchor, and the northern one of two at the same distance. A group therefore comes on beside a party that stands at the edge, not behind it. Column 36 has 25 squares. The rule for other fields applies only when they're all taken. A field from the referee has no such edge, so it uses that rule from the start.
+- **A waiting combatant that finds its anchor and the squares next to it taken enters at the free square nearest the anchor,** over the whole field. The party therefore can't hold a group off the field by standing on the monsters' anchor.
+
+A combatant waits only when the field has no free square, which a supplied field smaller than the battle can cause, as in 3.2. An arrived group with no square to enter stays at 120 feet. The open field has 925 squares and exits on every side, so it can't stall this way. #1064 covers the supplied field.
 
 ### Reinforcements and NPC parties
 
@@ -288,7 +293,7 @@ A dungeon level with `light="open_sky"` is still a dungeon level. Its battles st
 
 ## Saves and replay
 
-This design needs no schema change. The guide to saves says that new optional fields can use the same version, and that renaming a field, removing one, or changing its meaning requires a new one. This design adds two optional fields and one event, and every existing field keeps its meaning. `range_scale` is still the multiplier in force, and `EncounterGroup.distance_feet` is still the group's distance when the grid opened.
+This design needs no schema change. osrlib is on schema 7 for reasons of its own (#1068), and a 3.2.0 save loads through that migration. The guide to saves says that new optional fields can use the same version, and that renaming a field, removing one, or changing its meaning requires a new one. This design adds two optional fields and one event, and every existing field keeps its meaning. `range_scale` is still the multiplier in force, and `EncounterGroup.distance_feet` is still the group's distance when the grid opened.
 
 `_open_state_problems` in `persistence.py` keeps its checks for towns, dungeon references, and pursuit, and changes these:
 
@@ -334,11 +339,11 @@ Extend the existing files. No golden file changes, and the suite needs no new sw
 | `test_travel.py`, the short bow test | `SetBattlefield` is accepted before the battle. The other assertions stay, because a battle at 450 feet is still abstract. |
 | `test_travel.py` | The last member leaves by an edge with a group still approaching, and the evasion roll and day of flight follow. The flight clears a supplied field. With no pursuer, the party gets away with no roll. |
 | `test_travel.py`, a new campfire test on the grid | The fire lights a group with a monster 20 feet from the party's anchor but not one 45 feet from it. The existing abstract campfire test stays. |
-| `test_tactical_battle.py` | An approaching group moves, shows its distance, arrives, and enters at the east edge in the next round. The players hear of a group of invisible monsters as they do in the abstract phase. The group doesn't move while the monsters are held. It arrives at once when the field is empty and nothing is waiting, and doesn't when a nearer group is waiting, unless that group has fled. A runner with a movement rate of 0 doesn't escape. A group spawned on the grid at 60 feet and one at 300 feet take their two paths, each monster queued once. A group that splits off an approaching group approaches at the same distance, and the battle ends when both are dead. |
+| `test_tactical_battle.py` | An approaching group moves, shows its distance, arrives, and enters at the east edge in the next round. The players hear of a group of invisible monsters as they do in the abstract phase. The group doesn't move while the monsters are held. It arrives at once when the field is empty and nothing is waiting, and doesn't when a nearer group is waiting, unless that group has fled. A runner with a movement rate of 0 doesn't escape. A group spawned on the grid at 60 feet and one at 300 feet take their two paths, each monster queued once. A group at 120 feet is still marked as approaching, also after a save and a load. A group that splits off an approaching group approaches at the same distance, and the battle ends when both are dead. |
 | `test_tactical_battle.py` | `SetBattlefield` works before the switch and twice after it, and is refused once a round on the grid is declared. The player's copy of `tactical.field.open` has the width and height. A `SpawnMonsters` that causes the switch ends with the placement events and the distance of each approaching group. |
-| `test_tactical_battle.py` | A monster killed in the abstract phase lies on the field after the switch and can be targeted there. A waiting monster enters beyond the nine squares when the party fills them. |
+| `test_tactical_battle.py` | A monster killed in the abstract phase lies on the field after the switch and can be targeted there. A waiting monster on the open field enters at the free square of the east edge nearest the anchor, and next to the edge when all 25 squares there are taken. On a supplied field, it enters at the anchor, next to it, or at the nearest free square. |
 | `test_tactical_magic.py` | A stationary *silence* stops a member's cast and an NPC's cast on a hex. |
-| `test_persistence.py`, with one new file in `tests/saves` | A 3.2.0 save in the middle of a hex battle under a tactical ruleset loads, plays an abstract round, and moves to the grid. A save with a group approaching loads and plays on. A save whose `approaching` names a group on the field is refused. A save taken after `SetGroupMorale` makes an approaching group flee loads. |
+| `test_persistence.py`, with one new file in `tests/saves` | A 3.2.0 save in the middle of a hex battle under a tactical ruleset loads, plays an abstract round, and moves to the grid. A save with a group approaching loads and plays on. A save whose `approaching` names a group on the field, or whose open round is the one in `opened_after`, is refused. A save taken after `SetGroupMorale` makes an approaching group flee loads. |
 
 ## Work
 

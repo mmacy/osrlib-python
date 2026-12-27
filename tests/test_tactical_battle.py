@@ -58,7 +58,7 @@ from osrlib.crawl.events import (
     player_copy,
 )
 from osrlib.crawl.session import MONSTER_ACTION_STREAM
-from osrlib.crawl.tactical import CombatantSquare
+from osrlib.crawl.tactical import CombatantSquare, SuppliedField, open_field
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, replay_game, save_game, session_state
 from test_battle import hold_all
@@ -849,12 +849,14 @@ class TestApproaching:
         arrived = [*play(session, DeclareTacticalRound()), *finish_round(session)]
         assert (approached(arrived), entered(arrived)) == ([(far.id, 120)], [])
         assert not any(getattr(event, "attacker_id", None) in far.monster_ids for event in arrived)
-        assert (session.battle.grid.waiting, shown(session)[1]) == (far.monster_ids, (None, False))
-        load_game(save_game(session))
+        assert (session.battle.grid.waiting, shown(session)[1]) == ([], (120, True)), "it's still on its way"
+        views = [session.view(viewer) for viewer in Visibility]
+        session = load_game(save_game(session))
+        assert [session.view(viewer) for viewer in Visibility] == views
         came = play(session, DeclareTacticalRound())
         assert (approached(came), entered(came)) == ([], far.monster_ids)
         squares = [event.square for event in came if event.code == "tactical.combatant.entered"]
-        assert squares == [(36, 12), (35, 12)], "they come on at the east edge, wherever the party is"
+        assert squares == [(36, 12), (36, 11)], "they come on at the east edge, wherever the party is"
         assert "approaching" not in save_game(session)["payload"]["run"]["battle"]["grid"]
 
     def test_the_nearest_group_arrives_at_once_when_no_monster_is_left_on_the_field(self):
@@ -959,6 +961,37 @@ class TestApproaching:
         placed = next(event for event in session.event_log if event.code == "tactical.combatant.entered")
         assert placed.square == (x, y - 2), "the first of the nearest, by row and then column"
 
+    @pytest.mark.parametrize(
+        ("supplied", "taken", "expected"),
+        [
+            (False, [(36, 12), (36, 11), (36, 13), (35, 12)], [(36, 10), (36, 14), (36, 9)]),
+            (False, [(36, y) for y in range(25)], [(35, 12), (35, 11), (35, 13)]),
+            (True, [(36, 12), (36, 11), (36, 13), (35, 12)], [(35, 11), (35, 13), (36, 10)]),
+        ],
+        ids=["edge-first", "edge-full", "supplied"],
+    )
+    def test_later_monsters_fill_the_edge_of_the_open_field_first(self, supplied, taken, expected):
+        session = hex_session(attackers("orc", max(1, len(taken) - 4), 120))
+        if supplied:
+            field = open_field()
+            play(session, SetBattlefield(**{name: getattr(field, name) for name in SuppliedField.model_fields}))
+        crowd = [who.replace("-", "_") for who in session.battle.grid.positions]
+        put(session, **dict(zip(crowd, taken, strict=False)))
+        play(session, reinforcements(60, count=3), DeclareTacticalRound())
+        squares = [event.square for event in session.event_log if event.code == "tactical.combatant.entered"]
+        assert squares == expected
+
+    def test_a_group_with_no_free_square_to_enter_stays_120_feet_away(self):
+        session = hex_session(attackers("orc", 1, 120))
+        pair = Battlefield(width=2, height=1)
+        play(session, SetBattlefield(battlefield=pair, party_anchor=(0, 0), monster_anchor=(1, 0)), reinforcements(600))
+        play(session, SetGroupMorale(group_id=session.encounter.groups[0].id, score=2))
+        for _ in range(3):
+            events = [*play(session, DeclareTacticalRound()), *finish_round(session)]
+            assert (shown(session)[1], session.battle.grid.waiting[2:]) == ((120, True), [])
+        assert not approached(events)
+        load_game(save_game(session))
+
 
 class TestTheSwitch:
     def test_a_monster_that_fell_before_it_lies_on_the_field(self):
@@ -981,6 +1014,14 @@ class TestTheSwitch:
         blow = TacticalAction(character_id=FIGHTER, action="attack", targets=(slain,))
         struck = play(session, TakeTacticalAction(action=blow))
         assert "battle.fallen.struck" in [event.code for event in struck]
+
+    def test_it_reports_how_far_a_group_is_from_the_member_who_went_to_meet_it(self):
+        session = hex_session(attackers("orc", 1, 600))
+        far = session.encounter.groups[0]
+        ahead = BattleDeclaration(character_id=FIGHTER, action="move", move="close", target_group_id=far.id)
+        play(session, ResolveBattleRound(declarations=hold_all(session, extra=(ahead,))))
+        assert far.distance_feet == 480, "from the party line"
+        assert approached(play(session, reinforcements(90))) == [(far.id, 360)]
 
     def test_a_spawn_near_the_party_causes_it(self):
         session = hex_session(attackers("orc", 1, 600))

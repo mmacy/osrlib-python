@@ -822,7 +822,7 @@ def _approach_problems(
 ) -> list[str]:
     """Return a message for each way a grid on a hex disagrees with the battle about the rounds and groups before it.
 
-    A group still on its way to the field hasn't fled, is more than 120 feet away, and has no monster on the field,
+    A group still on its way to the field hasn't fled, is at least 120 feet away, and has no monster on the field,
     waiting, or gone by an exit. Every monster of any other group that hasn't fled is in one of those places, because
     nothing would ever bring it into the battle. That includes the dead, who can rise again. A grid in a dungeon has
     no such group, and it opens before the battle's first round.
@@ -844,7 +844,7 @@ def _approach_problems(
     for group_id, feet in grid.approaching.items():
         if group_id not in groups:
             problems.append(f"battle grid has {group_id!r} approaching, which is no group still in the battle")
-        elif feet <= OPEN_FIELD_FEET:
+        elif feet < OPEN_FIELD_FEET:
             problems.append(
                 f"battle grid has {group_id!r} approaching from {feet} feet, near enough to be on the field"
             )

@@ -17,6 +17,7 @@ from osrlib.crawl.commands import (
     AdvanceTime,
     AwardXP,
     BattleDeclaration,
+    DeclareTacticalRound,
     EngageBattle,
     EnterDungeon,
     ForceDoor,
@@ -588,8 +589,12 @@ class TestABattleOnAHex:
 
         refused("approaching", lambda grid: grid["approaching"].update({near.id: 200}))
         refused("approaching", lambda grid: grid["approaching"].update({"group-9999": 200}))
-        refused("approaching", lambda grid: grid["approaching"].update({far.id: 120}))
+        refused("approaching", lambda grid: grid["approaching"].update({far.id: 119}))
         refused("opened_after", lambda grid: grid.update(opened_after=99))
+        session.battle.monsters_hold_rounds = 1
+        assert session.execute(DeclareTacticalRound()).accepted
+        opened = session.battle.round
+        refused("the round being played on the grid", lambda grid: grid.update(opened_after=opened))
         kill(session.combatant(near.monster_ids[0]))
         refused("no place for", lambda grid: grid["positions"].pop(near.monster_ids[0]))
         refused("already on the field, waiting", lambda grid: grid["waiting"].append(far.monster_ids[0]))

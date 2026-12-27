@@ -5738,8 +5738,8 @@ class CombatantPlacedEvent(Event):
     [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] re-places combatants before round 1, and when a
     regenerating creature stands up on a nearby free square because its corpse's square is occupied. Emitted with
     `tactical.combatant.entered` by [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] when a
-    combatant in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] enters at the start of a
-    round.
+    combatant in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting], or in a group that reached
+    120 feet on its way to the field, enters at the start of a round.
 
     Examples:
         ```python
@@ -5877,8 +5877,10 @@ class GroupApproachedEvent(Event):
       distance changed.
 
     A group at 120 feet has arrived. Its monsters enter the field when the next round is declared, each with a
-    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] at `tactical.combatant.entered`, around the
-    monsters' anchor. On the open field, that's the middle of the east edge.
+    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] at `tactical.combatant.entered`. On the open
+    field, they come on at the east edge, which is 150 feet from where the party formed up. The group's distance can
+    therefore be higher once it's on the field than the 120 feet reported here. On a field from
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], they come on around its monsters' anchor.
 
     Examples:
         ```python

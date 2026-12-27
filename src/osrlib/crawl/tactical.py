@@ -1934,7 +1934,8 @@ class TacticalBattle(_Model):
     """Party formation anchor square, where waiting party members enter at the start of later rounds."""
     monster_anchor: Square
     """Monster anchor square, where waiting or spawned monsters enter at the start of later rounds, whatever distance
-    they were spawned at. It's on the east edge of an [`open_field`][osrlib.crawl.tactical.open_field]."""
+    they were spawned at. On an [`open_field`][osrlib.crawl.tactical.open_field], it's in the middle of the east edge,
+    and monsters fill the edge outward from it before they take any other square."""
     positions: dict[str, CombatantSquare] = {}
     """Combatant [`CombatantSquare`][osrlib.crawl.tactical.CombatantSquare] entries keyed by ID in arrival order.
 
@@ -1945,7 +1946,9 @@ class TacticalBattle(_Model):
     """Combatant IDs queued off-grid (from initial overflow or mid-battle
     [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]); each enters before initiative at the start of a round, on
     its side's anchor or a free square next to it. When those are taken, it waits on in a dungeon, and on a hex it
-    enters on the nearest free square of the field."""
+    enters on the nearest free square of the field. On an [`open_field`][osrlib.crawl.tactical.open_field], a monster
+    tries every square of the east edge first. The monsters of a group that's still in `approaching` aren't listed
+    here."""
     left: list[LeftField] = []
     """Combatants that crossed an exit out of the battle, in departure order."""
     round: TacticalRound | None = None
@@ -1968,12 +1971,13 @@ class TacticalBattle(_Model):
     it's above 0."""
     approaching: dict[str, int] = Field(default={}, exclude_if=lambda groups: not groups)
     """Each monster group on a wilderness hex that's still on its way to the field, keyed by group ID, with its distance
-    from the party's anchor in feet, always more than [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET].
+    from the party's anchor in feet, never less than [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET].
 
     Such a group can't attack or be targeted. It moves nearer as each round is declared, reported by
-    [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent]. At 120 feet it has arrived: its monsters join
-    `waiting`, and they enter when the next round is declared. If no living monster is on the field or waiting, the
-    nearest group arrives at once.
+    [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent]. At 120 feet it has arrived. It stays here
+    at that distance until the next round is declared, and then its monsters enter, before the other groups move. If no
+    living monster is on the field or waiting and no other group has arrived, the nearest group arrives at once.
+
     It's always empty in a dungeon, and the serialized grid has the key only when it isn't."""
 
 

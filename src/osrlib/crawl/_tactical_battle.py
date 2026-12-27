@@ -955,9 +955,15 @@ def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
     square of `_entry_squares` from their side's anchor, facing the other side's anchor, or wait on.
 
     On a hex, one that finds those squares taken enters on the free square nearest the anchor, so nobody keeps it off
-    the field by standing there. One that died while it waited lies at the anchor, so it's there if it rises.
+    the field by standing there. One that died while it waited lies at the anchor, so it's there if it rises. On the
+    open field, a monster tries every square of the east edge first, the nearest to the anchor and then the northern of
+    two, so it never comes on behind a party that stands at the edge.
     """
     on_hex = _on_hex(session)
+    edge: list[Square] = []
+    if on_hex and session.encounter.supplied_field is None:
+        x, y = grid.monster_anchor
+        edge = sorted(((x, row) for row in range(grid.battlefield.height)), key=lambda square: abs(square[1] - y))
     events: list[Event] = []
     still: list[str] = []
     for combatant_id in grid.waiting:
@@ -971,7 +977,8 @@ def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
                 _lay_bodies(session, grid, {combatant_id: anchor})
             continue
         taken = set(_present(session, grid).values())
-        square = next((sq for sq in _entry_squares(grid.battlefield, anchor, other) if sq not in taken), None)
+        entries = [*(() if member else edge), *_entry_squares(grid.battlefield, anchor, other)]
+        square = next((sq for sq in entries if sq not in taken), None)
         if square is None and on_hex:
             square = _nearest_free_square(grid.battlefield, anchor, taken)
         if square is None:

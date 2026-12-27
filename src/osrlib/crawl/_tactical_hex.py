@@ -3,7 +3,7 @@
 A wilderness encounter can open hundreds of feet apart, so a battle on a hex can start as an abstract battle. It's on
 the grid as soon as a group that will fight stands within 120 feet of a member (see `_close_in`), which can be as it
 opens, and stays there until it ends. A group farther away than that stays off the field and approaches it (see
-`_approach`). Nothing here draws a random number.
+`_approach`) until it arrives and enters (see `_enter`). Nothing here draws a random number.
 """
 
 from osrlib.core.combat import cannot_move
@@ -11,6 +11,7 @@ from osrlib.core.events import Event
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._tactical_battle import (
     _alive,
+    _enter_waiting,
     _is_member,
     _lay_bodies,
     _lay_the_fallen,
@@ -144,14 +145,39 @@ def _close_in(session) -> list[Event]:
     ]
 
 
+def _enter(session, grid: TacticalBattle) -> list[Event]:
+    """Bring the groups that have arrived, and everyone else who waits, onto the field, and return the events.
+
+    A group arrives at 120 feet and stays in `approaching` until the next round is declared, so the players still see
+    it coming. The first of its monsters to enter ends that, and any left over wait as reinforcements do. Its dead lie
+    at the monsters' anchor. A group that finds no free square stays 120 feet away.
+    """
+    from osrlib.crawl.battle import _living_monsters
+
+    arrived = {
+        group.id: (group, [monster.id for monster in _living_monsters(session, group)])
+        for group in session.encounter.groups
+        if grid.approaching.get(group.id) == OPEN_FIELD_FEET
+    }
+    grid.waiting = [*grid.waiting, *(monster_id for _, living in arrived.values() for monster_id in living)]
+    events = _enter_waiting(session, grid)
+    for group_id, (group, living) in arrived.items():
+        if living and set(living) <= set(grid.waiting):
+            grid.waiting = [combatant_id for combatant_id in grid.waiting if combatant_id not in living]
+            continue
+        grid.approaching = {key: feet for key, feet in grid.approaching.items() if key != group_id}
+        _lay_bodies(session, grid, dict.fromkeys(group.monster_ids, grid.monster_anchor))
+    return events
+
+
 def _approach(session, grid: TacticalBattle) -> tuple[list[Event], bool]:
-    """Bring the groups off the field nearer as a round is declared, and queue those that arrive for the next round.
+    """Bring the groups off the field nearer as a round is declared. One that arrives enters in the next round.
 
     A group that runs has escaped if it can move. Each other group moves at three times the encounter rate of its
     slowest monster that can move, doubled when the whole group is hasted, as when it closes in an abstract battle. It
     arrives at 120 feet. When no living monster is on the field or waiting and no group has arrived, the nearest one
-    arrives at once. The combatants who were waiting have entered by now, and those of a group that fled have left the
-    queue, so whoever still waits belongs to a group that's in the fight.
+    arrives at once. `_enter` has already brought on the groups that arrived earlier and dropped the waiting monsters of
+    a group that fled, so whoever still waits belongs to a group that's in the fight.
 
     Returns the events and whether the battle ended, as it does when the last group left has escaped.
     """
@@ -178,14 +204,10 @@ def _approach(session, grid: TacticalBattle) -> tuple[list[Event], bool]:
     coming = [group for group in groups if _living_monsters(session, group)]
     if coming and OPEN_FIELD_FEET not in after.values() and not _monsters_at_hand(session, grid):
         after[min(coming, key=lambda group: after[group.id]).id] = OPEN_FIELD_FEET
-    arrived = [group for group in groups if after[group.id] == OPEN_FIELD_FEET]
-    grid.approaching = {group_id: feet for group_id, feet in after.items() if feet > OPEN_FIELD_FEET}
+    grid.approaching = after
     events.extend(
         _approached_event(session, group, after[group.id]) for group in groups if after[group.id] != before[group.id]
     )
-    for group in arrived:
-        grid.waiting = [*grid.waiting, *(monster.id for monster in _living_monsters(session, group))]
-        _lay_bodies(session, grid, dict.fromkeys(group.monster_ids, grid.monster_anchor))
     return events, False
 
 

@@ -6138,7 +6138,8 @@ class BattleDeclaration(_Model):
       [`encounter_rate_feet`][osrlib.crawl.views.MemberView.encounter_rate_feet], how far
       they can move this round. A member can close on a group and attack it in the same round
       when their distance to it is at most that rate plus 5'. On a hex with
-      `combat_mode="tactical"`, that works only against a group that's running.
+      `combat_mode="tactical"`, that works only against a group that's running or
+      has nobody left alive.
     - `immobile` and `reloading` on the encounter view: who can't move, and who can't fire a
       reloading weapon this round.
     - Each group's [`members`][osrlib.crawl.views.EncounterGroupView.members], the individual
@@ -7400,9 +7401,11 @@ class DeclareTacticalRound(Command):
 
     Submit this command when [`TacticalView.round_open`][osrlib.crawl.views.TacticalView.round_open] is `False` (query
     [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] first for legal member
-    choices). On a hex, groups in [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] come
-    nearer. Queued reinforcements in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] enter
-    available anchor squares, [`roll_initiative`][osrlib.core.combat.roll_initiative] determines turn order (keeping
+    choices). Queued reinforcements in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] enter
+    available squares at their side's anchor. On a hex, groups in
+    [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] that reached 120 feet in an earlier
+    round enter with them. The other approaching groups then come nearer, and one that reaches 120 feet now enters next
+    round. After that, [`roll_initiative`][osrlib.core.combat.roll_initiative] determines turn order (keeping
     fixed-timing monsters such as zombies in their fixed slot, and skipping monster turns in round 1 if surprised), and
     any monster turns that precede the first acting party member resolve immediately inside this call. Advance party
     turns afterward with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
@@ -7451,8 +7454,8 @@ class DeclareTacticalRound(Command):
         [`TacticalRoundEvent`][osrlib.crawl.events.TacticalRoundEvent] (`tactical.round.opened`),
         [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] per confused combatant that saves,
         [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] per memorized cast,
-        [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] per approaching group that comes nearer,
-        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] per combatant entering from `waiting`, and
+        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] per combatant that enters the field,
+        [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] per approaching group that comes nearer, and
         [`TacticalInitiativeRolledEvent`][osrlib.crawl.events.TacticalInitiativeRolledEvent], followed by
         [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] and any leading monster turns
         ([`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent], attacks, and round/battle end events up to

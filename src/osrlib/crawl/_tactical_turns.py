@@ -31,7 +31,6 @@ from osrlib.crawl._tactical_battle import (
     _declared_move,
     _edge_between,
     _engaged_with,
-    _enter_waiting,
     _flee,
     _grid,
     _group_of,
@@ -566,7 +565,7 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
     events: list[Event] = [TacticalRoundEvent(code="tactical.round.opened", round=state.round, moves=moves), *saves]
     events.extend(_tactical_magic._declared_events(session, declarations.values()))
     # A group that arrives now enters in the next round, so the party always has a round to answer it.
-    events.extend(_enter_waiting(session, grid))
+    events.extend(_tactical_hex._enter(session, grid))
     if grid.approaching and not held:
         came, ended = _tactical_hex._approach(session, grid)
         events.extend(came)

@@ -2264,18 +2264,20 @@ class EncounterGroupView(_Model):
 
     While `approaching` is true, the number is instead the distance
     [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] reports, measured from where the party formed up
-    and always more than 120 feet, or `None` once every monster in the group is dead. The bodies of a group that was
+    and never less than 120 feet, or `None` once every monster in the group is dead. The bodies of a group that was
     more than 120 feet away when the battle moved to the grid aren't on the field, so the group has no distance unless
-    one of its monsters rises. A group that reaches 120 feet waits to enter, and it's `None` until the group is on the
-    field in the next round."""
+    one of its monsters rises."""
     approaching: bool = False
     """Whether the group is still on its way to the field, in a tactical battle on a wilderness hex.
 
     While it's true, the group's monsters have no squares. They can't attack, and the party can't target them, so list
     the group beside the battlefield and leave it out of your target lists. `distance_feet` is then measured from where
-    the party formed up on the field, not from the nearest member. It turns false when the group reaches 120 feet and
-    waits to enter, or when it gets away. It's shown for a group of invisible monsters too, as every group's distance is
-    in an abstract battle. The referee reads
+    the party formed up on the field, not from the nearest member.
+
+    At 120 feet, the group has arrived, and it enters when the next round is declared. Until then this stays true. On
+    the open field, the group comes on at the east edge, 150 feet from where the party formed up, so `distance_feet` can
+    be higher in the round it enters than it was before. It turns false when the group enters or gets away. It's shown
+    for a group of invisible monsters too, as every group's distance is in an abstract battle. The referee reads
     [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching]. A view built by osrlib 3.2.0 or
     earlier validates with it false."""
     visible_conditions: tuple[str, ...]
