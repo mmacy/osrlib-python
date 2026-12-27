@@ -8,8 +8,8 @@ its inputs, advances the game clock, or draws random numbers.
 
 Exports fall into three groups, in lifecycle order:
 
-1. **Battlefield derivation and placement** (run automatically by [`GameSession`][osrlib.crawl.session.GameSession] when
-   a dungeon tactical battle opens; call directly in map tools, tests, or custom placement):
+1. **Battlefield derivation and placement** ([`GameSession`][osrlib.crawl.session.GameSession] derives and populates
+   dungeon maps automatically; call these functions directly in map tools, tests, or custom placement):
    - [`door_edges`][osrlib.crawl.tactical.door_edges]: read open doors and discovered secret doors from
      [`DungeonState`][osrlib.crawl.dungeon.DungeonState].
    - [`derive_field`][osrlib.crawl.tactical.derive_field]: flood from the party's cell (extending corridors by
@@ -21,6 +21,11 @@ Exports fall into three groups, in lifecycle order:
    - [`place_combatants`][osrlib.crawl.tactical.place_combatants]: assign each member and monster a square and facing on
      any `Battlefield`, returning a [`Placement`][osrlib.crawl.tactical.Placement] of
      [`PlacedCombatant`][osrlib.crawl.tactical.PlacedCombatant] entries.
+   - [`open_field`][osrlib.crawl.tactical.open_field]: build an empty battlefield with anchors
+     [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET] apart.
+   - [`open_field_square`][osrlib.crawl.tactical.open_field_square] and
+     [`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field]: map each group's distance to a square and
+     place the living combatants.
 2. **Serialized battle and round state** (stored on [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] and
    [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field]; inspect directly on the
    server, or read [`TacticalView`][osrlib.crawl.views.TacticalView] for player-filtered state; mutate only via
@@ -84,8 +89,10 @@ print(placement.placed[0].facing.value, placement.placed[3].facing.value)
 """
 
 import heapq
+import itertools
 import re
 from collections.abc import Collection, Iterable, Mapping
+from functools import cache
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
@@ -101,6 +108,7 @@ from osrlib.crawl.dungeon import Direction, DungeonState, EdgeKind, LevelSpec, P
 
 __all__ = [
     "CORRIDOR_MARGIN_FEET",
+    "OPEN_FIELD_FEET",
     "CombatantSquare",
     "DerivedField",
     "Disengagement",
@@ -128,7 +136,10 @@ __all__ = [
     "choose_anchors",
     "derive_field",
     "door_edges",
+    "open_field",
+    "open_field_square",
     "place_combatants",
+    "place_on_open_field",
     "preview_tactical_area",
     "preview_tactical_declaration",
     "preview_tactical_turn",
@@ -140,6 +151,12 @@ corridors.
 
 Reserves space behind the monster anchor for full groups and behind the party anchor for rear ranks."""
 
+OPEN_FIELD_FEET = 120
+"""The grid opens at this distance in feet. The anchors on [`open_field`][osrlib.crawl.tactical.open_field] are as far
+apart."""
+
+_OPEN_SPAN = OPEN_FIELD_FEET // _kernel.SQUARE_FEET
+_OPEN_PARTY_ANCHOR = (CORRIDOR_MARGIN_FEET // _kernel.SQUARE_FEET, _OPEN_SPAN // 2)
 _CELL_FEET = 10
 _WINDOW_CELLS = _kernel.MAX_BATTLEFIELD_SIDE // 2
 """The most cells a derived field spans in either direction, so the field fits the largest battlefield."""
@@ -720,7 +737,8 @@ class PlacedCombatant(_Model):
     """Initial grid position and orientation for one combatant in a [`Placement`][osrlib.crawl.tactical.Placement].
 
     Returned in [`Placement.placed`][osrlib.crawl.tactical.Placement.placed] by
-    [`place_combatants`][osrlib.crawl.tactical.place_combatants]. Frozen.
+    [`place_combatants`][osrlib.crawl.tactical.place_combatants] and
+    [`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field]. Frozen.
 
     Raises:
         pydantic.ValidationError: If `id` or `group_id` is empty, or `square` has a negative coordinate.
@@ -739,7 +757,7 @@ class PlacedCombatant(_Model):
     model_config = ConfigDict(frozen=True)
 
     id: str = Field(min_length=1)
-    """Member or monster identifier supplied to [`place_combatants`][osrlib.crawl.tactical.place_combatants]."""
+    """Member or monster identifier supplied for placement."""
     group_id: str | None = Field(default=None, min_length=1)
     """Encounter group identifier for a monster, or `None` for a party member."""
     square: Square
@@ -755,9 +773,10 @@ class PlacedCombatant(_Model):
 
 
 class Placement(_Model):
-    """Starting positions and overflow queue produced by [`place_combatants`][osrlib.crawl.tactical.place_combatants].
+    """Starting positions and overflow queue for a tactical battle.
 
-    Frozen.
+    Returned by [`place_combatants`][osrlib.crawl.tactical.place_combatants] and
+    [`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field]. Frozen.
 
     Raises:
         pydantic.ValidationError: If `unplaced` contains an empty ID, any ID appears more than once across `placed` and
@@ -783,11 +802,12 @@ class Placement(_Model):
     model_config = ConfigDict(frozen=True)
 
     placed: tuple[PlacedCombatant, ...] = ()
-    """Combatants assigned a starting square: party members in marching order followed by monsters in group order, with
+    """Combatants assigned a starting square: party members in rank order followed by monsters in placement order, with
     distinct squares."""
     unplaced: tuple[Annotated[str, Field(min_length=1)], ...] = ()
-    """Combatant IDs that did not fit on their side's ground (party members first, then monsters); queued in
-    [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] during session play."""
+    """Combatant IDs that did not fit on their side's ground (party members first, then monsters), even if squares
+    elsewhere remain free. Session play queues them in
+    [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting]."""
 
     @model_validator(mode="after")
     def _one_square_and_one_entry_each(self) -> Self:
@@ -1265,8 +1285,7 @@ def place_combatants(
     monster_anchor = _standable(battlefield, blocked, monster_anchor, "monster_anchor")
     if party_anchor == monster_anchor:
         raise ValueError(f"the anchors are the same square, {party_anchor}")
-    if columns is not None and (type(columns) is not int or columns < 1):
-        raise ValueError(f"columns has to be None or a whole number of 1 or more, got {columns!r}")
+    _check_columns(columns)
     allowed: frozenset[Square] | None = None
     if monster_squares is not None:
         allowed = frozenset(_pair(value, "a monster square") for value in _iterable(monster_squares, "monster_squares"))
@@ -1278,11 +1297,7 @@ def place_combatants(
         if not isinstance(group, tuple | list) or len(group) != 2:
             raise ValueError(f"each group has to be a pair of a group id and its monster ids, got {group!r}")
         group_id, monster_ids = group
-        if not isinstance(group_id, str) or not group_id:
-            raise ValueError(f"a group id has to be a non-empty string, got {group_id!r}")
-        if group_id in group_ids:
-            raise ValueError(f"the group id {group_id!r} appears twice")
-        group_ids.add(group_id)
+        _id(group_id, group_ids, "group")
         monster_groups.append((group_id, tuple(_id(value, seen) for value in _iterable(monster_ids, "monster ids"))))
 
     party_costs = dict(_kernel.reachable(battlefield, party_anchor))
@@ -1290,27 +1305,178 @@ def place_combatants(
     party_squares = _ranks(party_anchor, monster_anchor, party_costs, monster_costs, columns)
     monster_squares_in_order = _spiral(monster_anchor, party_anchor, monster_costs, party_costs, allowed)
 
+    party = [
+        PlacedCombatant(id=member, square=square, facing=_kernel.facing_toward(square, monster_anchor))
+        for member, square in zip(members, party_squares, strict=False)
+    ]
+    monsters, overflow = _place_monsters(monster_groups, monster_squares_in_order, party_anchor)
+    return Placement(placed=(*party, *monsters), unplaced=(*members[len(party_squares) :], *overflow))
+
+
+def open_field() -> SuppliedField:
+    """Build a 37 by 25 battlefield with an exit on every boundary edge.
+
+    The anchors lie on the middle row, with [`CORRIDOR_MARGIN_FEET`][osrlib.crawl.tactical.CORRIDOR_MARGIN_FEET]
+    of ground behind each. Pass the result to [`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field].
+
+    Returns:
+        A [`SuppliedField`][osrlib.crawl.tactical.SuppliedField] with no walls or blocked squares.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import open_field
+
+        field = open_field()
+        print(field.party_anchor, field.monster_anchor, len(field.battlefield.exits))
+        # (6, 12) (30, 12) 124
+        ```
+    """
+    return _build_open_field()
+
+
+@cache
+def _build_open_field() -> SuppliedField:
+    """Build the frozen field once, including the boundary edges checked during placement."""
+    x, y = _OPEN_PARTY_ANCHOR
+    width, height = 2 * x + _OPEN_SPAN + 1, 2 * y + 1
+    exits = (
+        *(_kernel.edge_key((col, 0), Facing.NORTH) for col in range(width)),
+        *(_kernel.edge_key((col, height - 1), Facing.SOUTH) for col in range(width)),
+        *(_kernel.edge_key((0, row), Facing.WEST) for row in range(height)),
+        *(_kernel.edge_key((width - 1, row), Facing.EAST) for row in range(height)),
+    )
+    return SuppliedField(
+        battlefield=Battlefield(width=width, height=height, exits=exits),
+        party_anchor=_OPEN_PARTY_ANCHOR,
+        monster_anchor=(x + _OPEN_SPAN, y),
+    )
+
+
+def open_field_square(gap_feet: int) -> Square:
+    """Find the square a group forms around on the [`open_field`][osrlib.crawl.tactical.open_field].
+
+    Args:
+        gap_feet: Distance from the nearest living member, in feet.
+
+    Returns:
+        The square east of the party's anchor at that distance, rounded up to at least one 5-foot square.
+
+    Raises:
+        ValueError: Unless the gap is an integer from 0 to [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET].
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import open_field_square
+
+        print(open_field_square(0), open_field_square(11))
+        # (7, 12) (9, 12)
+        ```
+    """
+    if type(gap_feet) is not int or not 0 <= gap_feet <= OPEN_FIELD_FEET:
+        raise ValueError(f"gap_feet has to be a whole number from 0 to {OPEN_FIELD_FEET}, got {gap_feet!r}")
+    x, y = _OPEN_PARTY_ANCHOR
+    offset = (gap_feet + _kernel.SQUARE_FEET - 1) // _kernel.SQUARE_FEET
+    return (x + max(1, offset), y)
+
+
+def place_on_open_field(
+    field: SuppliedField,
+    member_ids: Iterable[str],
+    groups: Iterable[tuple[str, int, Iterable[str]]],
+    *,
+    columns: int | None = None,
+) -> Placement:
+    """Form the party in east-facing ranks and place each monster group at its own distance.
+
+    Ranks extend west as in [`place_combatants`][osrlib.crawl.tactical.place_combatants]. Groups form up in order of
+    increasing gap, with encounter order breaking ties. Each group takes only free squares strictly nearer its own
+    [`open_field_square`][osrlib.crawl.tactical.open_field_square] than the party's anchor, nearest first. Ties in
+    walking cost go clockwise from west, then by `(y, x)`. Monsters face the party's anchor.
+
+    Args:
+        field: The field returned by [`open_field`][osrlib.crawl.tactical.open_field].
+        member_ids: Living members in the order to fill ranks, front first.
+        groups: `(group_id, gap_feet, living_monster_ids)` triples in encounter order.
+        columns: Party rank width, or `None` to use the full width.
+
+    Returns:
+        A [`Placement`][osrlib.crawl.tactical.Placement] with overflow IDs in
+        [`unplaced`][osrlib.crawl.tactical.Placement.unplaced].
+
+    Raises:
+        ValueError: If the field differs from the open field, the collections or triples are malformed, an ID is
+            empty or duplicated, a gap isn't a whole number from 0 to 120, or a supplied width isn't a positive integer.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import open_field, place_on_open_field
+
+        groups = (("wolves", 60, ("wolf",)), ("orcs", 5, ("orc",)))
+        result = place_on_open_field(open_field(), ("fighter",), groups)
+        print([(entry.id, entry.square) for entry in result.placed])
+        # [('fighter', (6, 12)), ('orc', (7, 12)), ('wolf', (18, 12))]
+        ```
+    """
+    if field != open_field():
+        raise ValueError("field has to be the field returned by open_field()")
+    _check_columns(columns)
+    seen: set[str] = set()
+    members = tuple(_id(value, seen) for value in _iterable(member_ids, "member_ids"))
+    group_ids: set[str] = set()
+    ordered: list[tuple[int, Square, str, tuple[str, ...]]] = []
+    for group in _iterable(groups, "groups"):
+        if not isinstance(group, tuple | list) or len(group) != 3:
+            raise ValueError(f"each group has to give a group id, gap in feet and monster ids, got {group!r}")
+        group_id, gap, monster_ids = group
+        _id(group_id, group_ids, "group")
+        anchor = open_field_square(gap)
+        monsters = tuple(_id(value, seen) for value in _iterable(monster_ids, "monster ids"))
+        if monsters:
+            ordered.append((gap, anchor, group_id, monsters))
+    ordered.sort(key=lambda entry: entry[0])
+
+    # On open ground the unobstructed distance is the walking cost.
+    battlefield = field.battlefield
+    party = field.party_anchor
+    party_costs = {
+        (x, y): _kernel.distance_points(party, (x, y))
+        for y in range(battlefield.height)
+        for x in range(battlefield.width)
+    }
+    ranks = _ranks(party, field.monster_anchor, party_costs, enemy_costs={}, columns=columns)
+    placed = [
+        PlacedCombatant(id=member, square=square, facing=Facing.EAST)
+        for member, square in zip(members, ranks, strict=False)
+    ]
+    unplaced = list(members[len(ranks) :])
+    # Consecutive gaps can round to the same square. Share one spiral until the anchor changes.
+    for anchor, at_anchor in itertools.groupby(ordered, key=lambda entry: entry[1]):
+        occupied = {entry.square for entry in placed}
+        free = {square: _kernel.distance_points(anchor, square) for square in party_costs if square not in occupied}
+        squares = _spiral(anchor, party, free, party_costs, allowed=None)
+        here = ((group_id, ids) for _, _, group_id, ids in at_anchor)
+        arrivals, overflow = _place_monsters(here, squares, party)
+        placed.extend(arrivals)
+        unplaced.extend(overflow)
+    return Placement(placed=tuple(placed), unplaced=tuple(unplaced))
+
+
+def _place_monsters(
+    groups: Iterable[tuple[str, Iterable[str]]], squares: Iterable[Square], party_anchor: Square
+) -> tuple[list[PlacedCombatant], list[str]]:
+    """Fill one spiral in group order, facing the party's anchor."""
     placed: list[PlacedCombatant] = []
     unplaced: list[str] = []
-    for member, square in zip(members, party_squares, strict=False):
-        placed.append(PlacedCombatant(id=member, square=square, facing=_kernel.facing_toward(square, monster_anchor)))
-    unplaced.extend(members[len(party_squares) :])
-    queue = iter(monster_squares_in_order)
-    for group_id, monster_ids in monster_groups:
+    queue = iter(squares)
+    for group_id, monster_ids in groups:
         for monster in monster_ids:
             square = next(queue, None)
             if square is None:
                 unplaced.append(monster)
                 continue
-            placed.append(
-                PlacedCombatant(
-                    id=monster,
-                    group_id=group_id,
-                    square=square,
-                    facing=_kernel.facing_toward(square, party_anchor),
-                )
-            )
-    return Placement(placed=tuple(placed), unplaced=tuple(unplaced))
+            facing = _kernel.facing_toward(square, party_anchor)
+            placed.append(PlacedCombatant(id=monster, group_id=group_id, square=square, facing=facing))
+    return placed, unplaced
 
 
 def _room_cells(entry: Position, room: int, area_of: Mapping[Position, int], kind: Any) -> set[Position]:
@@ -1443,11 +1609,16 @@ def _iterable(value: object, name: str) -> Iterable[Any]:
     return value
 
 
-def _id(value: object, seen: set[str]) -> str:
+def _check_columns(columns: int | None) -> None:
+    if columns is not None and (type(columns) is not int or columns < 1):
+        raise ValueError(f"columns has to be None or a whole number of 1 or more, got {columns!r}")
+
+
+def _id(value: object, seen: set[str], kind: str = "combatant") -> str:
     if not isinstance(value, str) or not value:
-        raise ValueError(f"a combatant id has to be a non-empty string, got {value!r}")
+        raise ValueError(f"a {kind} id has to be a non-empty string, got {value!r}")
     if value in seen:
-        raise ValueError(f"the combatant id {value!r} appears twice")
+        raise ValueError(f"the {kind} id {value!r} appears twice")
     seen.add(value)
     return value
 
