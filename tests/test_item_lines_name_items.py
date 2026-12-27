@@ -36,7 +36,7 @@ def test_one_item_and_several():
     assert format_message(one) == f"{LEAD} acquires a torch."
     several = ItemAcquiredEvent(
         character_id=LEAD,
-        item_ids=("torch", "magic-item-0003", "valuable-0001", "valuable-0002", "valuable-0007"),
+        item_ids=("torch",) * 6 + ("magic-item-0003", "valuable-0001", "valuable-0002", "valuable-0007"),
         item_quantities={"torch": 6, "magic-item-0003": 1, "valuable-0001": 1, "valuable-0002": 1, "valuable-0007": 1},
         item_names={
             "torch": "torch",
@@ -123,12 +123,11 @@ OLD_PURCHASE = {
 """A purchase of two lots of torches and a sword, as osrlib 2.18.0 wrote it: one id for each lot, no unit counts."""
 
 
-def test_an_old_purchase_names_its_lots_without_a_number():
-    """A 2.18.0 purchase lists `torch` once per lot of six, so its line can't count the torches."""
+def test_a_purchase_from_before_unit_counts_uses_shop_lot_sizes():
     event = parse_any_event(OLD_PURCHASE)
-    assert format_message(event) == f"{LEAD} acquires torches and sword."
-    one_lot = parse_any_event({**OLD_PURCHASE, "item_ids": ["torch"]})
-    assert format_message(one_lot) == f"{LEAD} acquires torch."
+    assert event.item_ids == ("torch",) * 12 + ("sword",)
+    assert parse_any_event(event.model_dump(mode="json")) == event
+    assert format_message(event) == f"{LEAD} acquires 12 torches and a sword."
 
 
 def test_a_new_purchase_counts_its_units():

@@ -33,9 +33,9 @@ You can use osrlib in several ways:
 
 ## Installation
 
-If your game uses tactical combat on a hex map, follow [Upgrading to osrlib 4.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-4/) to update your battle loop and replay older fights.
+Upgrade all readers before writing documents with osrlib 4.0. Earlier versions can't read schema 7. Follow [Upgrading to osrlib 4.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-4/) to update your event handlers, player view, and battle loop on a hex map and to replay older fights.
 
-Moving from 2.x? Follow [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-3/) before writing new saves or adventures. Older versions can't read schema 6.
+Moving from 2.x? Start with [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-3/) before writing new saves or adventures.
 
 osrlib requires Python 3.14 or later, and its only runtime dependency is [pydantic](https://docs.pydantic.dev/). Public APIs follow semantic versioning.
 
@@ -165,7 +165,7 @@ assert rolls_a == rolls_b
 
 **To resume play**, use `save_game` and `load_game`.
 
-Store the whole JSON-compatible dictionary from `save_game`, including its `schema_version` and `engine_version`. The [schema 6 save payload](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/#read-the-save-payload) groups the current party, town, and explored dungeon under `party_state`, `setting_state`, and `adventure_state`. The `adventure` block includes the setting and placement used for play, if any. The `run` block includes the seed, RNG stream positions, `command_log`, and optional `event_log`.
+Store the whole JSON-compatible dictionary from `save_game`, including its `schema_version` and `engine_version`. The [schema 7 save payload](https://mmacy.github.io/osrlib-python/guides/determinism-saves-replay/#read-the-save-payload) groups the current party, town, and explored dungeon under `party_state`, `setting_state`, and `adventure_state`. The `adventure` block includes the setting and placement used for play, if any. The `run` block includes the seed, RNG stream positions, `command_log`, and optional `event_log`.
 
 Pass the dictionary to `load_game` to upgrade older saves and resume play without rerunning commands. Register your event listeners and custom monster AI policies (`action_policies`) again before the next command.
 

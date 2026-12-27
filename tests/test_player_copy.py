@@ -894,7 +894,6 @@ _allow(
     "CombatantBlockedEvent.problem",
     "MonsterDefeatedEvent.outcome",
     "HealingPurchasedEvent.service",
-    "GameOverEvent.reason",
 )
 _allow(
     "an opaque handle, a group id, or a family id, which the player view shows",

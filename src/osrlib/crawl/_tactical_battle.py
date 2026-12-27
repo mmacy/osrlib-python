@@ -44,7 +44,10 @@ _EDGE = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*):(north|west)")
 
 
 def _fights_on_grid(session) -> bool:
-    """Whether a battle that opens now is fought on a grid: the ruleset asks for it and the party is in a dungeon."""
+    """Whether a battle that opens now is on a grid at any distance: the ruleset asks for one, in a dungeon.
+
+    For a battle on a hex, `_tactical_hex._close_in` decides.
+    """
     return session.ruleset.combat_mode == "tactical" and session.dungeon_state.location.kind == "dungeon"
 
 
@@ -952,9 +955,15 @@ def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
     square of `_entry_squares` from their side's anchor, facing the other side's anchor, or wait on.
 
     On a hex, one that finds those squares taken enters on the free square nearest the anchor, so nobody keeps it off
-    the field by standing there. One that died while it waited lies at the anchor, so it's there if it rises.
+    the field by standing there. One that died while it waited lies at the anchor, so it's there if it rises. On the
+    open field, a monster tries every square of the east edge first, the nearest to the anchor and then the northern of
+    two, so it never comes on behind a party that stands at the edge.
     """
     on_hex = _on_hex(session)
+    edge: list[Square] = []
+    if on_hex and session.encounter.supplied_field is None:
+        x, y = grid.monster_anchor
+        edge = sorted(((x, row) for row in range(grid.battlefield.height)), key=lambda square: abs(square[1] - y))
     events: list[Event] = []
     still: list[str] = []
     for combatant_id in grid.waiting:
@@ -968,7 +977,8 @@ def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
                 _lay_bodies(session, grid, {combatant_id: anchor})
             continue
         taken = set(_present(session, grid).values())
-        square = next((sq for sq in _entry_squares(grid.battlefield, anchor, other) if sq not in taken), None)
+        entries = [*(() if member else edge), *_entry_squares(grid.battlefield, anchor, other)]
+        square = next((sq for sq in entries if sq not in taken), None)
         if square is None and on_hex:
             square = _nearest_free_square(grid.battlefield, anchor, taken)
         if square is None:
@@ -1063,7 +1073,8 @@ def _flee(session, grid: TacticalBattle) -> list[Event]:
     exit gets the whole arrival of a step when the flight ends, from `encounter._leave_through_door`.
     An exit through a door that stands open is shut behind the party, as an `Evade` through a door shuts it, unless
     the door is wedged, and the chase then reads the door (see `encounter._door_check`). A supplied field has no
-    cells, so the party stays where it is and flees in no direction. Every group's gap is
+    cells, so the party stays where it is and flees in no direction, and on a hex it then runs for a day as
+    `encounter._start_flight` decides. Every group's gap is
     its walk to that exit (see `_flight_gap`). The members still on the field, who can't move, are carried, as an
     `Evade` carries them, and nothing is dropped.
     """

@@ -199,7 +199,7 @@ def _lift_fall(session) -> list[Event]:
 def _end_in_defeat(session) -> list[Event]:
     """End the session in `game_over`. The caller has recorded the fall."""
     session.mode = SessionMode.GAME_OVER
-    return [GameOverEvent(reason="the party has fallen", cause="party_fallen")]
+    return [GameOverEvent(cause="party_fallen")]
 
 
 # ---------------------------------------------------------------------------- leaving

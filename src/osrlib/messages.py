@@ -378,10 +378,6 @@ def _item_parts(event: Any, ids: Any) -> list[str]:
     phrase from `valuable_phrases` as it is, and every other item takes its name from `item_names` and
     `item_names_plural`, so an unidentified item keeps its masked name. An event recorded before the events named
     their items has no `item_names`, and its parts are its ids, as they were.
-
-    A purchase lists an id once for each lot it bought, such as `torch` once for six torches, so a purchase recorded
-    before the events stated `item_quantities` gives no unit count. Its parts are the names without a number, the
-    plural name when the purchase listed the id more than once.
     """
     names = getattr(event, "item_names", None) or {}
     if not names:
@@ -389,7 +385,6 @@ def _item_parts(event: Any, ids: Any) -> list[str]:
     plurals = getattr(event, "item_names_plural", None) or {}
     phrases = getattr(event, "valuable_phrases", None) or {}
     quantities = getattr(event, "item_quantities", None) or {}
-    numbered = bool(quantities) or getattr(event, "origin", None) != "purchase"
     counts: dict[str, int] = {}
     for item_id in ids:
         counts[item_id] = counts.get(item_id, 0) + 1
@@ -402,24 +397,23 @@ def _item_parts(event: Any, ids: Any) -> list[str]:
         name = names.get(item_id, item_id)
         part = parts.setdefault(f"name:{name}", [name, plurals.get(item_id, name), 0])
         part[2] += quantities.get(item_id, listed)
-    return [_counted(name, plural, count, numbered) for name, plural, count in parts.values()]
+    return [_counted(name, plural, count) for name, plural, count in parts.values()]
 
 
-def _counted(name: str, plural: str | None, count: int, numbered: bool = True) -> str:
+def _counted(name: str, plural: str | None, count: int) -> str:
     """One part of an item list: `"6 torches"`, `"an iron spike"`, or a phrase as it is when `plural` is `None`.
 
     A count of one takes "a" or "an" when its name starts with a lowercase letter, as in `"a potion"`, and prints the
     name alone when it starts with an uppercase letter or a digit, as in `"Brass key"` or `"50' coil of rope"`. A
-    larger count prints the number and the plural name. When `numbered` is `False`, the part has no number and no
-    article: the name for a count of one, and the plural name for more.
+    larger count prints the number and the plural name.
     """
     if plural is None:
         return name
     if count == 1:
-        if numbered and name[:1].islower():
+        if name[:1].islower():
             return f"{'an' if name[0] in 'aeiou' else 'a'} {name}"
         return name
-    return f"{count} {plural}" if numbered else plural
+    return f"{count} {plural}"
 
 
 def _destroyed_parts(event: Any) -> list[str]:
@@ -703,10 +697,9 @@ def _group_moved(event: Any) -> str:
 
 
 def _group_approached(event: Any) -> str:
-    """The line for a group off the field, like `"The 3 wolves (group-0002) approach and are now 240' away."`."""
+    """The line for a group off the field, like `"The 3 wolves (group-0002) are now 240' away."`."""
     group, plural = _group(event)
-    verbs = _verb(plural, "approaches and is", "approach and are")
-    return f"{_capital(group)} {verbs} now {event.distance_feet}' away."
+    return f"{_capital(group)} {_verb(plural, 'is', 'are')} now {event.distance_feet}' away."
 
 
 def _fled(event: Any) -> str:
@@ -1247,9 +1240,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"The fight closes in on open ground, {event.width} by {event.height} squares."
     ),
     "tactical.field.supplied": lambda event: f"The fight takes place on a {event.width} by {event.height} map.",
-    "tactical.field.stored": lambda event: (
-        f"The coming fight will take place on a {event.width} by {event.height} map."
-    ),
+    "tactical.field.stored": lambda event: f"Tactical combat will take place on a {event.width} by {event.height} map.",
     "tactical.group.approached": _group_approached,
     "battle.ended.victory": lambda event: "The battle is won.",
     "battle.ended.fled": lambda event: "The party flees the battle.",
@@ -1367,9 +1358,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + f", at round {event.rounds_total}."
     ),
     "session.game_over": lambda event: (
-        "The game is over: the party has fallen."
-        if event.cause == "party_fallen"
-        else f"The game is over: {event.reason}."
+        "The game is over: the party has fallen." if event.cause == "party_fallen" else "The game is over."
     ),
     "adjudication.dice_rolled": lambda event: (
         f"Referee rolls {event.expression}: [{', '.join(str(die) for die in event.rolls)}]"

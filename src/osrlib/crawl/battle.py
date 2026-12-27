@@ -108,7 +108,7 @@ line is one. The
 [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) lists each one.
 
 There's no command to end a battle. A round of an abstract battle, or any command in a tactical
-battle, ends it in one of three ways:
+battle, ends it in one of three ways. Moving from the abstract battle to a grid doesn't end it:
 
 - Every party member is dead or turned to stone. The battle and the encounter close, and the
   session moves to `game_over`.
@@ -122,8 +122,9 @@ battle, ends it in one of three ways:
 You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.events]:
 
 - [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] when the battle opens, with every
-  member's advance and each group's distance and members, followed by a `PartyRanksChangedEvent`
-  with the opening ranks.
+  member's advance and each group's distance and members. A `PartyRanksChangedEvent` with the
+  opening ranks follows in an abstract battle, and a
+  [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] on a grid.
 - [`BattleRoundEvent`][osrlib.crawl.events.BattleRoundEvent] at the start of each round.
 - [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] for each spell declared that
   round.
@@ -179,7 +180,8 @@ A round follows the OSE SRD's combat sequence:
    back-stab from hiding needs no place in the front rank.
 5. On the monsters' turn, the session checks each group's morale, then resolves the actions each
    group's policy chose, in order. A group that closes stops within 5' of the nearest member it can
-   see, and its monsters can attack in the same round. A monster's melee attack resolves only when
+   see, or 120' from them before a battle on a hex moves to the grid. Once within 5', its monsters
+   can attack in the same round. A monster's melee attack resolves only when
    the monster has a place to strike, and only against a member in the party's front
    rank toward the group who stands within 5' of it.
 6. An attack with a weapon that has the `slow` quality comes last, after both sides have acted. So does a
@@ -595,7 +597,8 @@ distance against that weapon's ranges.
 """
 
 FLEE_EXIT_FEET = 120
-"""The escape distance in feet for a routed group in a dungeon. On a wilderness hex it's 360 feet.
+"""The escape distance in feet for a routed group in an abstract battle in a dungeon. On a wilderness hex it's 360
+feet. In a tactical battle, a routed group escapes across an exit instead.
 
 A group that fails a morale check turns and runs its full movement rate each round. Once it
 stands beyond the limit for this battle from every living party member, as
@@ -863,19 +866,17 @@ class MonsterAction(_Model):
     kind: str  # close | breath | melee | shoot | curse | hold | wake | npc_shoot | npc_cast | npc_drink
     """What the monster does:
 
-    - `"close"` moves the whole group up to one encounter movement rate, the acting monster's,
-      toward the nearest living member it can see. The group stops as soon as it's within
-      [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] of that member, so it never
-      moves past a member it can see, and it reaches that member in as many rounds as its rate
-      needs. An invisible member doesn't stop it, and a member turned to stone does. The move is
-      toward the party line, unless the group passed the member while they were invisible. When
-      the member stands behind the line and the group would stop behind it, the line moves back
-      first, as
-      [`BattleState.advance_feet`][osrlib.crawl.battle.BattleState.advance_feet] describes, so a
-      group's distance never goes below zero. With no member it can see, the group moves toward
-      the line and stops 5' from it. A group already within 5' of a member it can see doesn't
-      move, and the session emits no event for it. Only the first `"close"` in a group's actions
-      for a round moves the group.
+    - `"close"` moves the whole group up to one encounter movement rate, the acting monster's, toward the nearest living
+      member it can see. The group stops as soon as it's within
+      [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] of that member, so it never moves past a member it can
+      see, and it reaches that member in as many rounds as its rate needs. Before a battle on a hex moves to the grid,
+      it stops 120 feet from them. An invisible member doesn't stop it, and a member turned to stone does. The move is
+      toward the party line, unless the group passed the member while they were invisible. When the member stands behind
+      the line and the group would stop behind it, the line moves back first, as
+      [`BattleState.advance_feet`][osrlib.crawl.battle.BattleState.advance_feet] describes, so a group's distance never
+      goes below zero. With no member it can see, the group moves toward the line and stops 5' from it. A group already
+      within 5' of a member it can see doesn't move, and the session emits no event for it. Only the first `"close"` in
+      a group's actions for a round moves the group.
     - `"melee"` attacks `target_id`. The session resolves it only if the target stands in the
       group's front rank within 5' of it when the action comes up, as
       [`group_front_rank`][osrlib.crawl.battle.group_front_rank] reports. So a `"melee"` after the
@@ -2346,7 +2347,7 @@ def _monster_movement_mode(template: MonsterTemplate) -> MovementMode:
 
 
 def _encounter_rate(member_or_monster, session) -> int:
-    """Return feet per round before haste, tripling the usual encounter rate on a wilderness hex."""
+    """Return feet per round before haste, tripling the usual encounter rate on a wilderness hex, except on a grid."""
     if isinstance(member_or_monster, MonsterInstance):
         rate = _monster_movement_mode(member_or_monster.template).encounter_rate_feet
     else:
@@ -2770,12 +2771,13 @@ def _first_row_seen(session, group, placement: _Placement) -> list:
 def _closing_stop(session, group) -> int:
     """How near a member and this group come to each other by closing, in feet.
 
-    It's 5 feet. Before a battle on a hex moves to the grid, it's 120 feet for a group that doesn't run, so the two
-    sides meet on the grid (see `_tactical_hex._awaits_grid`). The call reads state and takes no draw.
+    It's 5 feet. Before a battle on a hex moves to the grid, it's 120 feet for a group that has a living monster and
+    doesn't run, so the two sides meet on the grid (see `_tactical_hex._awaits_grid`). A member can still walk up to a
+    group of the dead and strike one, so it doesn't rise again. The call reads state and takes no draw.
     """
     from osrlib.crawl import _tactical_hex
 
-    if _tactical_hex._awaits_grid(session) and not _group_runs(session, group):
+    if _tactical_hex._awaits_grid(session) and _living_monsters(session, group) and not _group_runs(session, group):
         return _tactical_hex.OPEN_FIELD_FEET
     return MELEE_RANGE_FEET
 
@@ -4052,7 +4054,7 @@ def _back_stabbers(session, declarers) -> tuple[str, ...]:
 
 
 def start_battle(session, *, party_free_round: bool = False, monsters_free_round: bool = False) -> list[Event]:
-    """Start a battle on the session's open encounter and put the session in `battle` mode.
+    """Start a battle on the session's open encounter and put the session in `battle` or `tactical` mode.
 
     Don't call this in normal play. Execute [`EngageBattle`][osrlib.crawl.commands.EngageBattle]
     instead, and the session calls this for you. It also calls this when the monsters attack and
@@ -4064,8 +4066,9 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     The session needs an open encounter, because the battle uses that encounter's groups and their
     distances, and it must not have a battle open already. When this function returns, the session
     is in `battle` mode, or in `tactical` mode when the battle opens on a grid, and `session.battle` contains a
-    [`BattleState`][osrlib.crawl.battle.BattleState]. From there, each round is one
-    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command.
+    [`BattleState`][osrlib.crawl.battle.BattleState]. From there, each round in `battle` mode is one
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command, and each round in `tactical` mode opens
+    with [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound].
 
     A group with a morale score of 2 never fights, so it flees as soon as the battle starts. That
     can end the battle before any round. When a cleric turned only part of a group, the turned
@@ -4075,7 +4078,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
 
     - The monsters' free round runs inside this call, before the party can act.
     - On the party's free round, the monsters don't act in the first round, which you resolve
-      with the first `ResolveBattleRound`.
+      with the first `ResolveBattleRound`, or play on the grid.
       [`BattleState.monsters_hold_rounds`][osrlib.crawl.battle.BattleState.monsters_hold_rounds]
       counts the rounds in which the monsters still don't act.
 
@@ -4088,14 +4091,13 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
 
     Returns:
         The opening events: the [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent], the
-        [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] that states the ranks as
-        an abstract battle opens or the [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent]
-        and placements of a grid, a
+        [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] that states the ranks as an abstract
+        battle opens or the [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] and placements of a grid, a
         [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] followed by a
-        [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] for each group that ran at
-        once, the events of the monsters' free round, including the clock advancing one round, and a
-        [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] when the opening alone ends the
-        battle.
+        [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] for each group that ran at once (on a hex under
+        `combat_mode="tactical"`, these come before the ranks or the grid), the events of the monsters' free round,
+        including the clock advancing one round, and a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] when
+        the opening alone ends the battle.
 
     Raises:
         ValueError: If no encounter is open on the session, or if a battle is already open on it. The
@@ -7256,6 +7258,12 @@ def _note_split(session, source, group) -> None:
         grid.approaching = {**grid.approaching, group.id: grid.approaching[source.id]}
 
 
+def _split_distance(session, group) -> int:
+    """How far away a group that has split off stands: its approach distance on its way to the grid, or its own."""
+    grid = session.battle.grid if session.battle is not None else None
+    return group.distance_feet if grid is None else grid.approaching.get(group.id, group.distance_feet)
+
+
 def _party_acts_first(initiative, by_member) -> bool:
     """Whether the party's block comes before the block of the monster groups that rolled.
 
@@ -10103,7 +10111,7 @@ def _leave_helpless_behind(session, group) -> list[Event]:
             label_plural=stay_behind.label_plural,
             count=len(left_ids),
             monster_ids=tuple(left_ids),
-            distance_feet=stay_behind.distance_feet,
+            distance_feet=_split_distance(session, stay_behind),
             source_count=_living_count(session, group),
         )
     ]
@@ -10190,7 +10198,7 @@ def _split_off_shaken(session) -> list[Event]:
                 group_id=runners.id,
                 source_group_id=group.id,
                 monster_ids=tuple(shaken_ids),
-                distance_feet=runners.distance_feet,
+                distance_feet=_split_distance(session, runners),
                 **_group_fields(session, runners),
                 source_count=_living_count(session, group),
             )

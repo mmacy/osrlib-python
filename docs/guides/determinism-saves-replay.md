@@ -47,7 +47,7 @@ assert save_game(restored) == document
 
 ### Read the save payload
 
-If you read JSON fields directly, check the document's [schema version](#schema-versions-and-migrations) first. In schema 6, `document["payload"]` contains five blocks. [`session_state`][osrlib.persistence.session_state] returns the same five blocks without the document envelope.
+If you read JSON fields directly, check the document's [schema version](#schema-versions-and-migrations) first. In schema 7, `document["payload"]` contains five blocks. [`session_state`][osrlib.persistence.session_state] returns the same five blocks without the document envelope.
 
 | Block | What to read here |
 | --- | --- |
@@ -59,7 +59,7 @@ If you read JSON fields directly, check the document's [schema version](#schema-
 
 For [overland travel](overland-travel.md), keep [`party_state.journey`][osrlib.crawl.states.Journey] on the server. It records the party's true hex (`at`), its estimate while lost (`reckoned`), and discoveries made while lost (`notes`). Underground, `entered` preserves the true entry hex even if a tunnel changes `at`.
 
-The journey also records progress across the hex, time marched, rest owed, the day's deviation (`day.veer`), and pending foraging rolls (`forages`). [`replay_session`][osrlib.persistence.replay_session] starts from the opening position, including a start on the road. Map saves require at least osrlib 3.2. Use 4.0 or later to load a save with [a grid or a stored battlefield on a hex](#resume-a-battle-on-a-hex). Games without a map still use schema 6 and can load 3.1 saves.
+The journey also records progress across the hex, time marched, rest owed, the day's deviation (`day.veer`), and pending foraging rolls (`forages`). [`replay_session`][osrlib.persistence.replay_session] starts from the opening position, including a start on the road. You can still load games saved by osrlib 3.2 on a map and games saved by 3.1 without one. Use 4.0 or later to load a save with [a grid or a stored battlefield on a hex](#resume-a-battle-on-a-hex).
 
 For example, read the mode from `document["payload"]["run"]["mode"]` and the elapsed rounds from `document["payload"]["party_state"]["clock"]["rounds"]`. In Python you can still read `restored.mode` and `restored.clock.rounds` directly.
 
@@ -69,7 +69,7 @@ Keep the complete save on the server or with the referee. It includes hidden con
 
 Call [`save_campaign`][osrlib.persistence.save_campaign] after adding or placing an adventure and after opening, closing, or abandoning a run. [Save the open game separately](campaigns.md#decide-what-to-save) to resume play. A campaign save includes the latest hand-off, even when the party left an adventure on the road with a trip still open.
 
-On a [campaign map](campaigns.md#play-on-a-map), `payload.setting` contains the setting once. Each placed entry in `payload.adventures` has its `placement` alongside `adventure`, even if the author bundled both documents. [`load_campaign`][osrlib.persistence.load_campaign] restores the pair on each placed adventure and checks the party's journey, open trip, towns, and known sites against the map and run history. Use osrlib 3.2 or later to load these campaigns. Campaigns saved by 3.1 still load without a map under schema 6.
+On a [campaign map](campaigns.md#play-on-a-map), `payload.setting` contains the setting once. Each placed entry in `payload.adventures` has its `placement` alongside `adventure`, even if the author bundled both documents. [`load_campaign`][osrlib.persistence.load_campaign] restores the pair on each placed adventure and checks the party's journey, open trip, towns, and known sites against the map and run history. You can still load campaigns saved by 3.2 on a map and campaigns saved by 3.1 without one.
 
 Look up changes in `campaign.setting_state.regions[setting.id]`. [`RegionState.flags`][osrlib.crawl.states.RegionState.flags] contains the setting's flag values and [`flag_rounds`][osrlib.crawl.states.RegionState.flag_rounds] records when each was last written. An adventure's saved values reflect its last visit. Opening it again updates [shared flags](gates-triggers-quests.md#share-a-flag-between-adventures) from the region.
 
@@ -130,14 +130,20 @@ If you're moving from 2.38.0, follow [Upgrading to osrlib 3.0](upgrading-to-3.md
 
 Every stamped document has four keys, `kind`, `schema_version`, `engine_version`, and `payload`. [`stamp_document`][osrlib.versioning.stamp_document] creates this envelope and [`check_document`][osrlib.versioning.check_document] checks it.
 
-- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] is `6` for every document kind, including adventures, settings, characters, parties, campaigns, content packs, and saves. New optional fields can use the same version. Renaming a field, removing one, or changing its meaning requires a new version.
+- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] is `7` for every document kind, including adventures, settings, characters, parties, campaigns, content packs, and saves. New optional fields can use the same version. Renaming a field, removing one, or changing its meaning requires a new version.
 - [`engine_version`][osrlib.versioning.engine_version] identifies the installed package. Loading can work across releases even when a rules change would alter the outcome of a replay.
 
-**Engines before osrlib 3.0 refuse schema 6 documents** with [`SaveVersionError`][osrlib.errors.SaveVersionError], even for an adventure whose content hasn't changed. If you publish adventures for older games, retain the original documents for those readers.
+**Engines before osrlib 4.0 refuse schema 7 documents** with [`SaveVersionError`][osrlib.errors.SaveVersionError], even for an adventure whose content hasn't changed. If you publish adventures for older games, retain the original documents for those readers.
 
 ### Load an older save
 
 Pass the original document to `load_game`. It runs [`MIGRATIONS`][osrlib.persistence.MIGRATIONS] on a copy of the payload, one schema version at a time. To store the upgraded document, call `save_game` on the result. Changing the version stamp alone leaves the old fields in place.
+
+[`migrate_6_to_7`][osrlib.persistence.migrate_6_to_7] changes only the saved event log. It removes the English `reason` from game endings and expands purchase lots to individual units in purchase order. The command log still lists lots.
+
+If you store events separately, [`parse_any_event`][osrlib.crawl.events.parse_any_event] reads the old records too. Both readers recognize `"the party has fallen"` as `cause="party_fallen"` and use the shop's lot sizes for purchases that omit `item_quantities`. Records from osrlib 1.x lack `origin`, so a purchase can look identical to a grant. Both readers leave those IDs unchanged.
+
+Re-saving a pre-2.19.0 purchase with osrlib 2.19.0 through 3.2.0 added `"item_quantities": {}` but kept one ID per lot. `load_game` expands the purchase by matching the buyer and ordered IDs to a logged `purchase_equipment` command. On a separate event log, `parse_any_event` has no command log to compare and leaves the re-saved purchase listed by lot.
 
 [`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6] groups the flat fields into the five blocks and repairs older saves as it goes.
 
