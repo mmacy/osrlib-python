@@ -1973,12 +1973,18 @@ class TacticalBattle(_Model):
     """Each monster group on a wilderness hex that's still on its way to the field, keyed by group ID, with its distance
     from the party's anchor in feet, never less than [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET].
 
-    Such a group can't attack or be targeted. It moves nearer as each round is declared, reported by
-    [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent]. At 120 feet it has arrived. It stays here
-    at that distance until the next round is declared, and then its monsters enter, before the other groups move. If no
-    living monster is on the field or waiting and no other group has arrived, the nearest group arrives at once.
+    An approaching group can't attack, cast, or be targeted. Before initiative,
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] tries to place waiting combatants and
+    groups that already reached 120 feet. If none of a group's living monsters fit, it stays here at 120 feet.
+    Once one enters, any others that couldn't fit join [`waiting`][osrlib.crawl.tactical.TacticalBattle.waiting].
+    If all died at 120 feet, the session removes the group from this map and places its dead at the monsters' anchor.
 
-    It's always empty in a dungeon, and the serialized grid has the key only when it isn't."""
+    Unless surprise holds the monsters this round, the remaining groups then approach. If no living monster is
+    on the field or waiting and no group has arrived, the nearest group with a living monster reaches 120 feet
+    at once. A [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] reports each changed distance.
+    A free round for the monsters skips both entry and approach.
+
+    This mapping is empty in a dungeon. The session omits it from saves when it's empty."""
 
 
 # ---------------------------------------------------------------------- previews

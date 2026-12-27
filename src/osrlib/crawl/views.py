@@ -923,15 +923,19 @@ class MemberView(_Model):
 
     It's a third of the member's movement rate after encumbrance, doubled while *haste* is on them. On a hex this
     already includes the outdoor multiplier, so a 40-foot move becomes 120 feet. In a tactical battle on a hex, there's
-    no multiplier, and it's 40 feet again. In an abstract battle, a member who declares `move="close"` moves up to this
-    far toward the group, and stops 5' from it, or 120' from it before a battle on a hex moves to the grid. So a member
-    can close on a group and attack it in the same round when their distance to it, in
-    [`EncounterGroupView.member_distance_feet`][osrlib.crawl.views.EncounterGroupView.member_distance_feet], is at most
-    this rate plus 5'. Use it to offer "close in and attack" only to the members who can reach.
+    no multiplier, and it's 40 feet again.
 
-    It doesn't account for conditions. A member who can't move this round, like one held by a web,
-    still has a rate here, and
-    [`EncounterView.immobile`][osrlib.crawl.views.EncounterView.immobile] lists them."""
+    In abstract combat, compare this rate with the distance in
+    [`EncounterGroupView.member_distance_feet`][osrlib.crawl.views.EncounterGroupView.member_distance_feet].
+    A member who declares `move="close"` can make a normal melee attack in the same round only if the target
+    is within this rate plus 5 feet and the member reaches the front rank. Another group can block the way.
+
+    Before a battle on a hex moves to the grid, check the target and each intervening group. The member stops
+    120 feet from a group with a living monster willing to fight, well outside melee reach. A member can still
+    close to 5 feet to attack a fleeing group or a fallen monster in a group with no survivors.
+
+    A member who can't move still has a rate here. Check
+    [`EncounterView.immobile`][osrlib.crawl.views.EncounterView.immobile] before offering a move."""
     race: str = ""
     """The character's race id, like `"human"` or `"dwarf"`, as in
     [`Character.race`][osrlib.core.character.Character.race]."""
@@ -2274,10 +2278,10 @@ class EncounterGroupView(_Model):
     the group beside the battlefield and leave it out of your target lists. `distance_feet` is then measured from where
     the party formed up on the field, not from the nearest member.
 
-    At 120 feet, the group has arrived, and it enters when the next round is declared. Until then this stays true. On
-    the open field, the group comes on at the east edge, 150 feet from where the party formed up, so `distance_feet` can
-    be higher in the round it enters than it was before. It turns false when the group enters or gets away. It's shown
-    for a group of invisible monsters too, as every group's distance is in an abstract battle. The referee reads
+    At 120 feet, the group has arrived. This stays true if the field is full at the next declaration. It turns
+    false when the first monster enters, the group escapes, or the session places the bodies after all have died.
+    On the open field, monsters try the east edge first, 150 feet from where the party formed up, so
+    `distance_feet` can increase on entry. Even invisible groups appear while approaching. The referee reads
     [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching]. A view built by osrlib 3.2.0 or
     earlier validates with it false."""
     visible_conditions: tuple[str, ...]
@@ -3027,10 +3031,11 @@ class TacticalEffectView(_Model):
 class TacticalBodyView(_Model):
     """Fallen monster or NPC corpse in [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies].
 
-    Lists every fallen monster or NPC adventurer of the encounter on the battlefield (whether lit or unlit), at the
-    square where it fell. Corpses never block movement or sight, and party members can target them via
-    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] (such as burning a fallen troll with a torch, a
-    thrown oil flask, or a *fire ball*), or name them with a damaging spell such as *magic missile*. Frozen.
+    Use `square` to locate the body, even in darkness. A creature that dies on the field lies where it fell.
+    On a hex, one that died before entry can lie at its group's starting square or at the monsters' anchor.
+    Corpses block neither movement nor sight. Use
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] to burn a fallen troll with a torch,
+    a thrown oil flask, or a *fire ball*, or target it with a damaging spell such as *magic missile*. Frozen.
 
     Examples:
         ```python
@@ -3205,12 +3210,16 @@ class TacticalView(_Model):
     effects: tuple[TacticalEffectView, ...] = ()
     """Visible *web* and burning-oil hazards touching `seen` in creation order (`()` on custom battlefields)."""
     bodies: tuple[TacticalBodyView, ...] = ()
-    """Fallen monster and NPC corpses on the battlefield (lit or unlit) in position order; every body's square is
-    included in `seen`.
+    """Fallen monsters and NPC adventurers on the field, in position order, even in darkness.
 
-    When a battle on a hex moves to the grid, the monsters that fell in the abstract battle are listed here if their
-    group is within 120 feet. No placement event reports them, so read this after the move. A body whose group was
-    farther away isn't on the field."""
+    The list excludes party members and groups that have escaped. On a map derived from a dungeon,
+    [`seen`][osrlib.crawl.views.TacticalView.seen] includes each body's square. On an open or supplied field,
+    the party sees the whole map and `seen` is `None`.
+
+    When a battle on a hex moves to the grid, read this list for monsters that fell before the switch.
+    The session places the dead of groups within 120 feet without a placement event. An approaching group's
+    dead appear at the monsters' anchor when the first survivor enters. If the last survivor dies at 120 feet,
+    the bodies appear there at the next declaration."""
 
 
 class ObjectiveView(_Model):

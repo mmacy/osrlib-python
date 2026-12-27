@@ -64,8 +64,8 @@ These commands have additional restrictions.
   `battle`, and `tactical`, because it closes the open encounter.
 - [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] is legal only in `encounter`,
   `battle`, and `tactical`, because it rules on a group of the open encounter.
-- [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] is legal only in `encounter` and
-  `tactical`, because it gives the open encounter's fight its map.
+- With `combat_mode="tactical"`, the referee can use `SetBattlefield` to stage a map in `encounter` or in
+  `battle` on a hex, or to replace the map in `tactical` before the first grid round starts.
 - [`AddMember`][osrlib.crawl.commands.AddMember],
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
   [`JoinParty`][osrlib.crawl.commands.JoinParty], and
@@ -176,7 +176,8 @@ The commands, grouped by what the party is doing:
   the only play command that gives the party an order in `battle`. Most referee commands, including
   [`EndEncounter`][osrlib.crawl.commands.EndEncounter], work in `battle` too.
 - Fighting on a grid (`tactical`): [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
-  [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
+  [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
+  [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
   [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn], when the ruleset's
   [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. The referee command
   [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] supplies the map.
@@ -10386,15 +10387,14 @@ class SpawnMonsters(Command):
     - The group rolls no surprise and no reaction. It shares the encounter's surprise and its
       stance, which is the monsters' reaction to the party. So when the party surprised the
       monsters already there, and they can't act for a round, the new group can't act either.
-    - The command takes no time and runs no round. The group first acts in the next round,
-      when the monster side acts.
-    - In `tactical`, the group's monsters wait off the field and enter it at the start of the next round, on the
-      squares nearest the monsters' anchor, as
-      [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] describes. On a hex, a group more than
-      120 feet away approaches first, as
-      [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] describes.
+    - The command takes no time and runs no round. The new group can act no sooner than the next round.
+    - In `tactical`, a monster can act only once it enters the field. The session tries to place monsters in
+      [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] before initiative each round.
+      On a hex, a group more than 120 feet away joins
+      [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] first. It has to reach
+      120 feet and wait at least one round for entry.
     - In `battle` on a hex, when [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, a
-      group that will fight and is within 120 feet of a member moves the battle to the grid at once, and the session
+      group that will fight and is within 120 feet of a living member moves the battle to the grid, and the session
       enters `tactical`.
     - No group can join a dungeon or wilderness chase. On a hex, the referee can add a group again
       once the party stops or the pursuers catch up.
@@ -10428,9 +10428,11 @@ class SpawnMonsters(Command):
         [`EncounterGroupJoinedEvent`][osrlib.crawl.events.EncounterGroupJoinedEvent], which
         the players see. When the group joins a battle and its morale score is 2, it gets away
         at once, because a monster with that score won't fight. A `MonsterFledEvent` and then
-        a `MonsterEscapedEvent` follow. When the group moves a battle on a hex to the grid, a
-        [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] and a
-        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] for each combatant come last.
+        a `MonsterEscapedEvent` follow. When the group brings a battle on a hex to the grid, the session emits a
+        [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent], a
+        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] for each living combatant it places,
+        then a [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] for each approaching group
+        with a living monster.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
@@ -10463,10 +10465,10 @@ class SpawnMonsters(Command):
     distance_feet: int = Field(ge=0)
     """How far away the monsters appear, in feet. On a hex, 450 puts them 150 yards away.
 
-    The distance doesn't place a group that joins a battle already on a grid. That group enters at the monsters' anchor
-    when the next round is declared, wherever the anchor is. On a hex, a group spawned more than 120 feet away first
-    approaches from that distance, as [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching]
-    describes.
+    On an existing grid, this distance doesn't determine the entry square. On a hex, a group more than 120 feet
+    away joins [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] first.
+    Other reinforcements queue for the next round. See
+    [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] for where they enter.
 
     In a dungeon, a new encounter opens at this distance, and
     a group that joins an open encounter starts at it, unless the space around the party is

@@ -1853,7 +1853,8 @@ class EncounterGroupJoinedEvent(Event):
     battle is open, after the [`MonstersSpawnedEvent`][osrlib.crawl.events.MonstersSpawnedEvent]
     for the same monsters. The players learn of the new group from this event, as they learn of
     the first groups from [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent].
-    The session rolls no surprise or reaction for the group. The group acts from the next round.
+    The session rolls no surprise or reaction for the group. Its monsters can act from the next round
+    in abstract combat. On a grid, each must enter the field before it can act.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.group.joined"})
@@ -5734,10 +5735,11 @@ class CombatantMovedEvent(Event):
 class CombatantPlacedEvent(Event):
     """Placement or round-start entry of a combatant onto the tactical battlefield.
 
-    Emitted with `tactical.combatant.placed` when a tactical battle opens or a battle on a hex moves to the grid, when
-    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] re-places combatants before round 1, and when a
-    regenerating creature stands up on a nearby free square because its corpse's square is occupied. Emitted with
-    `tactical.combatant.entered` by [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] when a
+    The session emits `tactical.combatant.placed` when the grid opens, when
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] replaces the map before the first grid round, and
+    when a regenerating creature rises on a nearby square because its corpse's square is occupied.
+
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] emits `tactical.combatant.entered` when a
     combatant in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting], or in a group that reached
     120 feet on its way to the field, enters at the start of a round.
 
@@ -5821,18 +5823,22 @@ class BattlefieldSetEvent(Event):
     - `tactical.field.open`: when a battle on a wilderness hex starts on or moves to the empty
       [`open_field`][osrlib.crawl.tactical.open_field]. It's the same size in every battle, so `player_copy` keeps
       `width` and `height`. The session's [`mode`][osrlib.crawl.session.GameSession.mode] is `tactical` from here on.
-      The party forms up again around its anchor, wherever its members stood in the abstract battle, and each group
-      within 120 feet stands as far from the anchor as it was from the nearest member. A
-      [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] gives the distance of each living group farther
-      away.
-    - `tactical.field.supplied`: when a tactical battle opens on, moves to, or is replaced before its first round by a
-      custom [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield].
+      The party forms up around its anchor. Each group within 120 feet forms around the square east of that
+      anchor at its distance from the nearest living member, rounded up to at least one 5-foot square. See
+      [`open_field_square`][osrlib.crawl.tactical.open_field_square].
+    - `tactical.field.supplied`: when the grid opens on a custom map or the referee replaces the map with
+      [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] before the first grid round.
     - `tactical.field.stored`: when `SetBattlefield` stages a custom map for tactical combat, in `encounter` mode or
       in `battle` mode on a hex.
 
-    A [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] follows for each living combatant on the field.
-    The dead get none, so read them from [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]. Render the
-    battlefield from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical].
+    When the grid opens or the referee replaces it, a
+    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] follows for each living combatant placed.
+    When the grid opens on a hex, a [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] follows
+    the placements for each approaching group with a living monster. Storing a map places nobody.
+
+    The dead get no placement event. [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists
+    fallen monsters and NPC adventurers on the field and excludes dead party members. Render the battlefield
+    from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical].
 
     Examples:
         ```python
@@ -5876,11 +5882,11 @@ class GroupApproachedEvent(Event):
     - By [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], before initiative, when the group's
       distance changed.
 
-    A group at 120 feet has arrived. Its monsters enter the field when the next round is declared, each with a
-    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] at `tactical.combatant.entered`. On the open
-    field, they come on at the east edge, which is 150 feet from where the party formed up. The group's distance can
-    therefore be higher once it's on the field than the 120 feet reported here. On a field from
-    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], they come on around its monsters' anchor.
+    A group at 120 feet has arrived. Its monsters try to enter at the next declaration. Each that finds room
+    gets a [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] with `tactical.combatant.entered`.
+    On the open field, monsters try the east edge first, 150 feet from where the party formed up. The group's
+    distance can therefore increase on entry. On a field from
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], monsters try their anchor first.
 
     Examples:
         ```python

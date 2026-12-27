@@ -984,7 +984,7 @@ Four rulings let the sides meet on the grid without waiting for distant groups.
 
 - Before the grid opens, both sides stop closing at 120 feet from opponents willing to fight. A member can still close to 5 feet to strike a fleeing group or a fallen monster in a group with no survivors.
 - The party forms ranks again on the open field. Each nearby group forms up at its distance from the nearest member, rounded up to at least one square. On a field the referee supplies, groups gather at the monsters' anchor instead.
-- A group still in the fight more than 120 feet away approaches off the field at the tripled rate. It stops at 120 feet for one round and enters at the start of the next declared round. It can't attack or be attacked until it enters.
+- A group still in the fight more than 120 feet away approaches off the field at the tripled rate. It stops at 120 feet and tries to enter at the next declaration. If the field is full, it waits there until a square opens. It can't attack or be attacked until it enters.
 - If no living monster remains on the grid or waits to enter and no group has reached 120 feet after movement, the nearest group with a living monster jumps to 120 feet regardless of speed. The party still gets a round of warning.
 
 A wilderness encounter can start 240 yards away. A client on a phone would need room for 144 squares just to show the gap. The 120-foot limit lets the client show the distances a dungeon encounter can roll. Dungeon Adventuring puts wandering monsters "2d6 × 10 feet away".
