@@ -1,0 +1,536 @@
+{
+  "kind": "save",
+  "schema_version": 6,
+  "engine_version": "3.2.0",
+  "payload": {
+    "party_state": {
+      "party": {
+        "members": [
+          {
+            "id": "character-0001",
+            "name": "Ylva",
+            "class_id": "fighter",
+            "custom_class": null,
+            "race": "human",
+            "level": 1,
+            "xp": 0,
+            "scores": {
+              "str": 11,
+              "int": 11,
+              "wis": 11,
+              "dex": 11,
+              "con": 11,
+              "cha": 11
+            },
+            "alignment": "lawful",
+            "extra_languages": [],
+            "max_hp": 6,
+            "current_hp": 6,
+            "nonregen_damage": 0,
+            "inventory": {
+              "items": [
+                {
+                  "instance_type": "item",
+                  "template": {
+                    "item_type": "gear",
+                    "id": "torch",
+                    "name": "Torches (6)",
+                    "display_name": "torch",
+                    "display_name_plural": "torches",
+                    "cost_gp": 1,
+                    "lot_size": 6,
+                    "capacity_coins": null,
+                    "combat": {
+                      "damage": "1d4",
+                      "qualities": [
+                        "melee"
+                      ],
+                      "missile_ranges": null
+                    },
+                    "params": {
+                      "brightness": "flame",
+                      "burn_turns": 6,
+                      "light_radius_feet": 30
+                    },
+                    "overrides_applied": [
+                      "display_name",
+                      "display_name_plural"
+                    ]
+                  },
+                  "quantity": 6
+                },
+                {
+                  "instance_type": "item",
+                  "template": {
+                    "item_type": "weapon",
+                    "id": "sword",
+                    "name": "Sword",
+                    "display_name": "sword",
+                    "display_name_plural": "swords",
+                    "cost_gp": 10,
+                    "weight_coins": 60,
+                    "damage": "1d8",
+                    "qualities": [
+                      "melee"
+                    ],
+                    "missile_ranges": null,
+                    "material": "standard",
+                    "overrides_applied": []
+                  },
+                  "quantity": 1
+                },
+                {
+                  "instance_type": "item",
+                  "template": {
+                    "item_type": "gear",
+                    "id": "torch",
+                    "name": "Torches (6)",
+                    "display_name": "torch",
+                    "display_name_plural": "torches",
+                    "cost_gp": 1,
+                    "lot_size": 6,
+                    "capacity_coins": null,
+                    "combat": {
+                      "damage": "1d4",
+                      "qualities": [
+                        "melee"
+                      ],
+                      "missile_ranges": null
+                    },
+                    "params": {
+                      "brightness": "flame",
+                      "burn_turns": 6,
+                      "light_radius_feet": 30
+                    },
+                    "overrides_applied": [
+                      "display_name",
+                      "display_name_plural"
+                    ]
+                  },
+                  "quantity": 6
+                },
+                {
+                  "instance_type": "item",
+                  "template": {
+                    "item_type": "ammunition",
+                    "id": "arrows",
+                    "name": "Arrows (quiver of 20)",
+                    "display_name": "arrow",
+                    "display_name_plural": "arrows",
+                    "cost_gp": 5,
+                    "lot_size": 20,
+                    "weight_coins": 0,
+                    "material": "standard",
+                    "fired_by": [],
+                    "overrides_applied": []
+                  },
+                  "quantity": 20
+                },
+                {
+                  "instance_type": "item",
+                  "template": {
+                    "item_type": "gear",
+                    "id": "torch",
+                    "name": "Torches (6)",
+                    "display_name": "torch",
+                    "display_name_plural": "torches",
+                    "cost_gp": 1,
+                    "lot_size": 6,
+                    "capacity_coins": null,
+                    "combat": {
+                      "damage": "1d4",
+                      "qualities": [
+                        "melee"
+                      ],
+                      "missile_ranges": null
+                    },
+                    "params": {
+                      "brightness": "flame",
+                      "burn_turns": 6,
+                      "light_radius_feet": 30
+                    },
+                    "overrides_applied": [
+                      "display_name",
+                      "display_name_plural"
+                    ]
+                  },
+                  "quantity": 6
+                },
+                {
+                  "instance_type": "item",
+                  "template": {
+                    "item_type": "weapon",
+                    "id": "sword",
+                    "name": "Sword",
+                    "display_name": "sword",
+                    "display_name_plural": "swords",
+                    "cost_gp": 10,
+                    "weight_coins": 60,
+                    "damage": "1d8",
+                    "qualities": [
+                      "melee"
+                    ],
+                    "missile_ranges": null,
+                    "material": "standard",
+                    "overrides_applied": []
+                  },
+                  "quantity": 1
+                },
+                {
+                  "instance_type": "item",
+                  "template": {
+                    "item_type": "gear",
+                    "id": "torch",
+                    "name": "Torches (6)",
+                    "display_name": "torch",
+                    "display_name_plural": "torches",
+                    "cost_gp": 1,
+                    "lot_size": 6,
+                    "capacity_coins": null,
+                    "combat": {
+                      "damage": "1d4",
+                      "qualities": [
+                        "melee"
+                      ],
+                      "missile_ranges": null
+                    },
+                    "params": {
+                      "brightness": "flame",
+                      "burn_turns": 6,
+                      "light_radius_feet": 30
+                    },
+                    "overrides_applied": [
+                      "display_name",
+                      "display_name_plural"
+                    ]
+                  },
+                  "quantity": 6
+                },
+                {
+                  "instance_type": "item",
+                  "template": {
+                    "item_type": "ammunition",
+                    "id": "arrows",
+                    "name": "Arrows (quiver of 20)",
+                    "display_name": "arrow",
+                    "display_name_plural": "arrows",
+                    "cost_gp": 5,
+                    "lot_size": 20,
+                    "weight_coins": 0,
+                    "material": "standard",
+                    "fired_by": [],
+                    "overrides_applied": []
+                  },
+                  "quantity": 20
+                }
+              ],
+              "purse": {
+                "pp": 0,
+                "gp": 6,
+                "ep": 0,
+                "sp": 0,
+                "cp": 0
+              },
+              "valuables": [],
+              "worn_armour": null,
+              "shield": null,
+              "wielded": [],
+              "rings": []
+            },
+            "carrying_treasure": false,
+            "conditions": [],
+            "stat_modifiers": [],
+            "spell_book": [],
+            "memorized_spells": []
+          }
+        ],
+        "columns": null
+      },
+      "clock": {
+        "rounds": 0
+      },
+      "start_hour": 8,
+      "allocator": {
+        "counters": {
+          "character": 1
+        }
+      },
+      "ledger": {
+        "effects": []
+      },
+      "player_effect_ids": {},
+      "death_records": {},
+      "deprivation": {},
+      "reputation": {},
+      "turns_since_rest": 0,
+      "sleep_count": 0,
+      "last_prepared_sleep": {},
+      "provisions_day": 0,
+      "expedition": null,
+      "fallen": [],
+      "needed": {}
+    },
+    "setting_state": {
+      "towns": {
+        "crypt": {
+          "applicants": [],
+          "ill_will": false,
+          "departed_candidates": [],
+          "recruit": null
+        }
+      }
+    },
+    "adventure_state": {
+      "key": "crypt",
+      "opened_round": 0,
+      "left_round": null,
+      "concluded_by": null,
+      "concluded_round": null,
+      "won_round": null,
+      "dungeon": {
+        "location": {
+          "kind": "town",
+          "dungeon_id": null,
+          "level_number": null,
+          "position": null,
+          "facing": null
+        },
+        "explored": {},
+        "seen": {},
+        "doors": {},
+        "sprung_traps": [],
+        "removed_traps": [],
+        "found_traps": [],
+        "trap_doors": {},
+        "unnoticed_traps": [],
+        "reset_traps": [],
+        "trap_beliefs": {},
+        "found_tricks": [],
+        "found_caches": [],
+        "found_transitions": [],
+        "emptied_caches": [],
+        "piles": {},
+        "generated_caches": {},
+        "generated_treasure_areas": [],
+        "generated_lair_hoards": [],
+        "resolved_encounters": [],
+        "keyed_groups": {},
+        "entry_checked_area": null,
+        "entry_found_away": null,
+        "listen_attempts": {},
+        "search_attempts": {},
+        "inspect_attempts": {},
+        "removal_attempts": {},
+        "lock_failures": {}
+      },
+      "monsters": {},
+      "npcs": {},
+      "flags": {},
+      "flag_rounds": {},
+      "fired_triggers": [],
+      "quests": {},
+      "journal": [],
+      "joined_characters": {},
+      "alerted_areas": [],
+      "heard_areas": [],
+      "odometer_thirds": 0,
+      "wandering_counter": 0,
+      "noise_since_check": false,
+      "parked_effects": [],
+      "parked_player_effect_ids": {},
+      "listener_state": {}
+    },
+    "adventure": {
+      "name": "Crypt",
+      "description": "",
+      "hooks": [],
+      "party": null,
+      "referee_sections": [],
+      "roster": [],
+      "town": {
+        "name": "Home",
+        "description": "",
+        "description_when": [],
+        "referee_notes": "",
+        "services": [],
+        "travel_turns": {
+          "crypt": 1
+        },
+        "healing_prices": {}
+      },
+      "dungeons": [
+        {
+          "id": "crypt",
+          "name": "Crypt",
+          "description": "",
+          "referee_notes": "",
+          "levels": [
+            {
+              "number": 1,
+              "width": 1,
+              "height": 1,
+              "edges": {},
+              "areas": [],
+              "features": [],
+              "transitions": [],
+              "wandering": {
+                "chance_in_six": 1,
+                "interval_turns": 2,
+                "table": null,
+                "enabled": true
+              },
+              "entrance": [
+                0,
+                0
+              ],
+              "name": "",
+              "description": "",
+              "referee_notes": "",
+              "guidance": "",
+              "light": "dark"
+            }
+          ]
+        }
+      ],
+      "monsters": [],
+      "items": [],
+      "spells": [],
+      "triggers": [],
+      "quests": [],
+      "start_hour": 8,
+      "dawn_hour": 6,
+      "dusk_hour": 18
+    },
+    "run": {
+      "master_seed": 7,
+      "ruleset": {
+        "hp_reroll_at_first_level": false,
+        "max_hp_at_first_level": false,
+        "ability_score_method": "3d6",
+        "encumbrance": "basic",
+        "variable_weapon_damage": true,
+        "individual_initiative": false,
+        "thac0_arithmetic": false,
+        "weapon_reload": false,
+        "hd5_counts_as_magical": false,
+        "magic_item_death_save": true,
+        "xp_award_timing": "on_return",
+        "deprivation_penalties": false,
+        "aoe_friendly_fire": true,
+        "formation_width_limit": true,
+        "failed_trap_removal_springs": true,
+        "back_stab_engaged_foe": true,
+        "back_stab_needs_both_skills": true,
+        "combat_mode": "abstract",
+        "tactical_side_turns": "phases",
+        "readying_takes_action": true,
+        "retainer_xp_pct": 50,
+        "retainer_peril_checks": true,
+        "companion_control": "referee",
+        "referee": "present",
+        "retainer_adventure_checks": true,
+        "forced_doors_stay_unstuck": false
+      },
+      "mode": "town",
+      "encounter": null,
+      "battle": null,
+      "rng_streams": {},
+      "command_log": [
+        {
+          "command_type": "purchase_equipment",
+          "source": null,
+          "character_id": "character-0001",
+          "item_ids": [
+            "torch",
+            "sword",
+            "torch",
+            "arrows"
+          ]
+        },
+        {
+          "command_type": "purchase_equipment",
+          "source": null,
+          "character_id": "character-0001",
+          "item_ids": [
+            "torch",
+            "sword",
+            "torch",
+            "arrows"
+          ]
+        }
+      ],
+      "event_log": [
+        {
+          "code": "exploration.item.acquired",
+          "visibility": "player",
+          "event_type": "item_acquired",
+          "character_id": "character-0001",
+          "item_ids": [
+            "torch",
+            "sword",
+            "torch",
+            "arrows"
+          ],
+          "item_quantities": {},
+          "coins_gp_value": 0,
+          "coins": {
+            "pp": 0,
+            "gp": 0,
+            "ep": 0,
+            "sp": 0,
+            "cp": 0
+          },
+          "origin": "purchase",
+          "item_names": {
+            "torch": "torch",
+            "sword": "sword",
+            "arrows": "arrow"
+          },
+          "item_names_plural": {
+            "torch": "torches",
+            "sword": "swords",
+            "arrows": "arrows"
+          },
+          "valuable_names": {},
+          "valuable_phrases": {},
+          "valuable_authored_ids": {}
+        },
+        {
+          "code": "exploration.item.acquired",
+          "visibility": "player",
+          "event_type": "item_acquired",
+          "character_id": "character-0001",
+          "item_ids": [
+            "torch",
+            "sword",
+            "torch",
+            "arrows"
+          ],
+          "item_quantities": {},
+          "coins_gp_value": 0,
+          "coins": {
+            "pp": 0,
+            "gp": 0,
+            "ep": 0,
+            "sp": 0,
+            "cp": 0
+          },
+          "origin": "purchase",
+          "item_names": {
+            "torch": "torch",
+            "sword": "sword",
+            "arrows": "arrow"
+          },
+          "item_names_plural": {
+            "torch": "torches",
+            "sword": "swords",
+            "arrows": "arrows"
+          },
+          "valuable_names": {},
+          "valuable_phrases": {},
+          "valuable_authored_ids": {}
+        }
+      ]
+    }
+  }
+}

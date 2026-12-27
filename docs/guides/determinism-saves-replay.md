@@ -139,7 +139,9 @@ Pass the original document to `load_game`. It runs [`MIGRATIONS`][osrlib.persist
 
 [`migrate_6_to_7`][osrlib.persistence.migrate_6_to_7] changes only the saved event log. It removes the English `reason` from game endings and expands purchase lots to individual units in purchase order. The command log still lists lots.
 
-If you store events separately, [`parse_any_event`][osrlib.crawl.events.parse_any_event] reads the old records too. For logs from before 2.19.0, it recognizes `"the party has fallen"` as `cause="party_fallen"` and uses the shop's lot sizes for purchases without counts. Records from osrlib 1.x lack `origin`, so a purchase can look identical to a grant. The reader leaves those IDs unchanged.
+If you store events separately, [`parse_any_event`][osrlib.crawl.events.parse_any_event] reads the old records too. Both readers recognize `"the party has fallen"` as `cause="party_fallen"` and use the shop's lot sizes for purchases that omit `item_quantities`. Records from osrlib 1.x lack `origin`, so a purchase can look identical to a grant. Both readers leave those IDs unchanged.
+
+Re-saving a pre-2.19.0 purchase with osrlib 2.19.0 through 3.2.0 added `"item_quantities": {}` but kept one ID per lot. `load_game` expands the purchase by matching the buyer and ordered IDs to a logged `purchase_equipment` command. On a separate event log, `parse_any_event` has no command log to compare and leaves the re-saved purchase listed by lot.
 
 [`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6] groups the flat fields into the five blocks and repairs older saves as it goes.
 

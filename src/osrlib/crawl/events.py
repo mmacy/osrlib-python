@@ -1019,7 +1019,12 @@ class ItemAcquiredEvent(Event):
     `{"torch": 6, "magic-item-0003": 1}`. A purchase of one lot of torches gives `{"torch": 6}`, and so does a grant
     of six torches. Every magic item and valuable is one unit of its own id. Word a line from it with `item_names` and
     `item_names_plural`, as in "Wren acquires 6 torches". It's empty when only coins changed hands.
-    Events from osrlib 2.18.0 or earlier lack counts. The reader fills them in for purchases from the shop."""
+
+    Purchases before 2.19.0 omit `item_quantities`, so readers infer the shop's lot sizes. Re-saving the game
+    with 2.19.0 through 3.2.0 wrote `{}` instead. [`load_game`][osrlib.persistence.load_game] expands each such
+    purchase by matching the buyer and ordered IDs to a logged command. On a separate event log,
+    [`parse_any_event`][osrlib.crawl.events.parse_any_event] has no command log to compare and leaves
+    a re-saved purchase with `{}` listed by lot."""
     coins_gp_value: int = 0
     """The coins acquired, converted to their value in gold pieces, and zero when only items
     changed hands."""
@@ -6377,7 +6382,9 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
 
     When reading an older log, the parser infers [`GameOverEvent.cause`][osrlib.crawl.events.GameOverEvent.cause]
     from the old reason. It expands purchase lots to one ID per unit in
-    [`ItemAcquiredEvent.item_ids`][osrlib.crawl.events.ItemAcquiredEvent.item_ids].
+    [`ItemAcquiredEvent.item_ids`][osrlib.crawl.events.ItemAcquiredEvent.item_ids]. A re-saved purchase with
+    empty [`item_quantities`][osrlib.crawl.events.ItemAcquiredEvent.item_quantities] stays listed by lot.
+    Use `load_game` on the save to match it to its command.
 
     A newer osrlib can add event types, and message codes on an existing type, within the same
     schema version. For an `event_type` this version has no class for, or a well-formed `code` that

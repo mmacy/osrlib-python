@@ -369,13 +369,22 @@ def migrate_5_to_6(payload: dict) -> dict:
         raise ContentValidationError(f"save payload failed validation: {_parse_problems(error)}") from error
 
 
+def _purchase_key(entry: dict) -> tuple[str, tuple[str, ...]] | None:
+    """Match the buyer and ordered lots, leaving malformed records for the parsers."""
+    buyer = entry.get("character_id")
+    items = entry.get("item_ids")
+    if isinstance(buyer, str) and isinstance(items, (list, tuple)) and all(isinstance(item, str) for item in items):
+        return buyer, tuple(items)
+    return None
+
+
 def migrate_6_to_7(payload: dict) -> dict:
     """Update game endings and purchases in a schema 6 save's event log.
 
     [`load_game`][osrlib.persistence.load_game] runs this step automatically. It uses the same
     [`parse_any_event`][osrlib.crawl.events.parse_any_event] reader as a standalone log. A game ending
     loses its English `reason` after the reader infers any missing `cause`. A purchase lists each unit
-    in lot order. The command still lists lots.
+    in lot order. The command still lists lots and identifies purchases re-saved with empty counts.
 
     Args:
         payload: The payload of a schema 6 save. The migration leaves it unchanged.
@@ -387,15 +396,31 @@ def migrate_6_to_7(payload: dict) -> dict:
         ContentValidationError: If a known game ending or purchase fails validation.
     """
     payload = copy.deepcopy(payload)
-    for entry in _dicts(_entries(payload.get("run"), "event_log")):
+    run = payload.get("run")
+    purchases = Counter(
+        key
+        for command in _dicts(_entries(run, "command_log"))
+        if command.get("command_type") == "purchase_equipment" and (key := _purchase_key(command)) is not None
+    )
+    for entry in _dicts(_entries(run, "event_log")):
         if entry.get("event_type") == "game_over":
             event = parse_any_event(entry)
             if isinstance(event, GameOverEvent):
                 entry["cause"] = event.cause
                 entry.pop("reason", None)
         elif entry.get("event_type") == "item_acquired" and entry.get("origin") == "purchase":
-            event = parse_any_event(entry)
+            # Re-saving a pre-2.19 purchase filled in {} without expanding its lots. Each command
+            # accounts for one event. If a listener supplied an identical record, the engine's own record wins.
+            key = _purchase_key(entry)
+            matched = key if key is not None and purchases[key] > 0 else None
+            record = entry
+            if matched is not None and entry.get("item_quantities") == {}:
+                record = entry.copy()
+                del record["item_quantities"]
+            event = parse_any_event(record)
             if isinstance(event, ItemAcquiredEvent):
+                if matched is not None:
+                    purchases[matched] -= 1
                 entry["item_ids"] = list(event.item_ids)
                 entry["item_quantities"] = dict(event.item_quantities)
     return payload

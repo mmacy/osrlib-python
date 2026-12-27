@@ -43,6 +43,7 @@ from osrlib.crawl.events import (
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, ReplayVersionError, SaveVersionError
+from osrlib.messages import format_message
 from osrlib.persistence import (
     MIGRATIONS,
     load_game,
@@ -860,6 +861,27 @@ class TestSchemaSeven:
         upgraded = save_game(loaded)
         assert upgraded["schema_version"] == 7
         assert upgraded["payload"]["run"]["command_log"] == purchase_and_fall["payload"]["run"]["command_log"]
+        assert save_game(load_game(upgraded)) == upgraded
+
+    def test_resaved_purchases_expand_once_per_logged_command(self):
+        # The same buyer placed the same order twice in 2.18.0. Then 3.2.0 loaded and saved the game.
+        path = Path(__file__).parent / "saves" / "purchase_2.18.0_resaved_3.2.0.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (6, "3.2.0")
+        lots = ["torch", "sword", "torch", "arrows"]
+        for record in document["payload"]["run"]["event_log"]:
+            assert record["item_ids"] == lots and record["item_quantities"] == {}
+            standalone = parse_any_event(record)
+            assert isinstance(standalone, ItemAcquiredEvent) and standalone.item_ids == tuple(lots)
+
+        loaded = load_game(document)
+        assert len(loaded.event_log) == 2
+        for event in loaded.event_log:
+            assert isinstance(event, ItemAcquiredEvent)
+            assert event.item_ids == ("torch",) * 6 + ("sword",) + ("torch",) * 6 + ("arrows",) * 20
+            assert dict(event.item_quantities) == {"torch": 12, "sword": 1, "arrows": 20}
+            assert format_message(event) == "character-0001 acquires 12 torches, a sword, and 20 arrows."
+        upgraded = save_game(loaded)
         assert save_game(load_game(upgraded)) == upgraded
 
     def test_listener_purchases_survive_migration_and_reload(self):
