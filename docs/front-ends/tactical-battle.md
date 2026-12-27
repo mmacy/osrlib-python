@@ -34,6 +34,8 @@ The dungeon is an ordinary level. A corridor runs east from the entrance to a do
 
 Nothing in the level describes a battlefield. The app walks the party in with the commands any crawler sends, and when the step into the guardroom opens the encounter, [`EngageBattle`][osrlib.crawl.commands.EngageBattle] puts the session in `tactical` mode. The session builds the battlefield from the map with [`derive_field`][osrlib.crawl.tactical.derive_field]: the room whole, the corridor behind the party, and both doors.
 
+If you adapt the app for a [wilderness encounter](../guides/overland-travel.md#close-with-an-orc-on-the-road), check `view.mode` after every command. The fight can start in `battle`. Start this app's [turn loop](#run-the-turn-loop) when the mode becomes `tactical`, even if several rounds have already passed.
+
 ```{.python .no-run}
 --8<-- "examples/tactical_battle/__main__.py:setup"
 ```
@@ -49,6 +51,8 @@ Members and monsters need short names a player can type. A member goes by a numb
 ```
 
 `draw` reads only the player view: the [`EncounterView`][osrlib.crawl.views.EncounterView], the [`TacticalView`][osrlib.crawl.views.TacticalView] in it, and the members, so the drawing shows what the party knows. A battlefield built from the map gives no width or height, so the drawing is sized from `seen`, with a border around it. Redraw from each view's own `seen`, because the list can lose squares as well as gain them: it holds the squares along each open line of sight from a member to a monster or a body, and those go dark again when the line closes.
+
+On an [open field](../guides/tactical-combat.md#fight-on-an-open-field), `seen` is `None`. Size the drawing from `width` and `height` and draw every square from `origin`. Show [approaching groups](../guides/views-and-visibility.md#distances-on-a-hex) beside the map until they enter.
 
 Three lists draw the edge of the seen ground. Where a side of a seen square is in `walls`, draw a wall. Where it's in `exits`, draw an exit. Where it's in neither and the square past it isn't in `seen`, draw nothing: that's ground the party hasn't seen yet. On a battlefield built from the map, `walls` lists each side of a seen square where the ground ends in solid rock or at the end of the battlefield, so the drawing never guesses which of the squares outside `seen` are rock. `draw` leaves every square outside `seen` blank, and `#` marks a square in `blocked`.
 

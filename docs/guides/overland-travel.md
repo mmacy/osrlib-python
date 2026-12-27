@@ -143,7 +143,7 @@ The [walk from Alder to the mine](#walk-from-alder-to-the-mine-and-back) uses th
 
 Leave Alder at 8 in the morning, reach the mine at Crow Tor by 4, and camp outside. The next day the party can stop in Bell or push on along the King's Road to Alder. **Entering either town settles the trip.** Under the default rules the party must return to Alder to win.
 
-Run the whole block with osrlib 3.2. With this seed the party stays on course both days. The `send` helper checks every command. The `march` helper checks how each march ended, since an accepted command can leave the party partway across a hex.
+With this seed the party stays on course both days. The `send` helper checks every command. The `march` helper checks how each march ended, since an accepted command can leave the party partway across a hex.
 
 ```python
 from osrlib.core.character import CHARACTER_CREATION_STREAM
@@ -337,7 +337,7 @@ Offer `Evade()` when `met.evade_rejections["none"]` is empty. Read [`met.party_s
 - If only the party is surprised, it has a 10% chance to evade pursuers in forest or jungle and no chance elsewhere. Against attackers in that cover, use the first order to run. Spending a round on another order gives the attackers their free round and the order has no effect.
 - If both sides or neither side are surprised, the odds depend on numbers, speed and cover.
 
-Run this example with osrlib 3.2. Three hours north of Alder, the party spots two hostile wereboars 150 yards away. With seed 1188 the party slips away and finishes the march.
+Three hours north of Alder, the party spots two hostile wereboars 150 yards away. With seed 1188 the party slips away and finishes the march.
 
 ```python
 from osrlib.core.character import CHARACTER_CREATION_STREAM
@@ -398,7 +398,7 @@ Read [`FlightEvent`][osrlib.crawl.events.FlightEvent] at the end of each full da
 | Code | What the players can do |
 | --- | --- |
 | `encounter.flight.pursued` | Try `Evade()` again or stop and face the pursuers at the new distance. Spending a round, even on `Wait()`, means stopping. |
-| `encounter.flight.caught` | The pursuers are 5 feet away. Try to talk or fight. The party can't evade again while those monsters threaten it. |
+| `encounter.flight.caught` | The pursuers are 5 feet away. Try to talk or fight. With tactical combat enabled, the fight can start on the grid. The party can't evade again while those monsters threaten it. |
 | `encounter.flight.sheltered` | The party reached a town hex and the chase ended. Send `EnterTown()` to go inside. |
 
 If the last pursuer dies partway through the day, the chase ends on the current hex without a `FlightEvent`, and the hours the party ran count toward its march. After a full day's flight, [rest before marching again](#camp-or-force-the-march). Scattering food or coins won't distract pursuers outdoors.
@@ -407,13 +407,93 @@ If the last pursuer dies partway through the day, the chase ends on the current 
 
 A referee or an adventure trigger can start an encounter on the party's current hex. In `traveling` mode, send [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] for monsters or [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] for adventurers. Give the distance in feet. For example, `SpawnNpcParty(party_kind="basic", count_fixed=2, distance_feet=240)` puts two adventurers 80 yards away. Set `stance="attacks"` on `SpawnMonsters` to start a battle immediately. Only `SpawnMonsters` can bring reinforcements into an open encounter or battle, and it can't add them during a chase.
 
-Check the mode after the command. In `encounter`, the party can talk or send [`EngageBattle`][osrlib.crawl.commands.EngageBattle]. If the monsters attack, the game can go straight to `battle`. **Battles on a hex are always abstract**, even with `combat_mode="tactical"`. Send one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] per round. When the party wins, play resumes in `traveling` on the same hex. Look in [the pile here](#leave-things-on-a-hex) for treasure the slain carried.
+Check the mode after every command. In `encounter`, the party can talk or send [`EngageBattle`][osrlib.crawl.commands.EngageBattle]. Attackers can start a battle before the party gives an order.
 
-A formation retreat gives the party another chance to escape, even after capture. A failed escape starts [a day of flight](#decide-whether-to-keep-running) in the same command. The treasure of slain monsters stays behind.
+- In `battle`, send one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] per round. With the default `combat_mode="abstract"`, the whole battle plays out this way.
+- With `combat_mode="tactical"`, the fight [moves to a grid](tactical-combat.md#switch-to-the-grid-on-a-hex) as soon as a group willing to fight comes within 120 feet of a living member. A fight that starts that close can go straight to `tactical`. Use the [tactical turn loop](tactical-combat.md#build-a-turn-loop-from-the-previews) from then on.
+
+After a win, play resumes in `traveling` on the same hex. Look in [the pile here](#leave-things-on-a-hex) for treasure the slain carried.
+
+### Escape from battle
+
+A formation retreat in `battle` or [leaving the field by an exit](tactical-combat.md#leave-the-battle-by-an-exit) in `tactical` gives the party another chance to escape, even after capture. Read the events after `battle.ended.fled` in the same command. The monsters count as attackers, so you might see `encounter.stance.changed`. Surprise no longer applies. Groups still approaching or waiting to enter can pursue too.
+
+1. If nobody pursues, the party gets away without a roll. Otherwise the game rolls for wilderness evasion. Only the referee sees `encounter.evasion.rolled`. If the party gets away, `encounter.evasion.succeeded` ends the encounter on this hex.
+2. If the roll fails, `encounter.evasion.pursuit` starts [a day of flight](#decide-whether-to-keep-running). The party runs in a random direction regardless of which edge it crossed. Only the referee sees `encounter.flight.rolled`, which includes the direction and any roll for faster pursuers to catch up. Refresh the chart and check the mode again. The party leaves the treasure of slain monsters behind.
+
+### Close with an orc on the road
+
+An orc attacks outside Alder. Both sides move 120 feet per round, so the gap falls from 420 feet to 180 in the first round. In the second round they stop 120 feet apart. Each member can now move 40 feet per round on the grid. The first round you declare there is round 3.
+
+Read `member_distance_feet` to see how close each member is to the orc. The group's `distance_feet` in an abstract battle measures from the party's starting line. On the grid, the player view shows the [distance to the nearest visible monster](views-and-visibility.md#distances-on-a-hex) in the group.
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, AdventurePlacement, Setting, SettingTown, TownSpec
+from osrlib.crawl.commands import (
+    BattleDeclaration,
+    DeclareTacticalRound,
+    ResolveBattleRound,
+    SetOut,
+    SpawnMonsters,
+)
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+from osrlib.crawl.region import RegionSpec
+from osrlib.crawl.session import GameSession
+
+alder = TownSpec(name="Alder")
+vale = Setting(
+    id="vale",
+    name="The Vale",
+    region=RegionSpec(rows=("P", "P"), legend={"P": "clear"}),
+    towns=(SettingTown(id="alder", at="0101", town=alder),),
+)
+road = Adventure(name="Outside Alder", town=alder, setting=vale, placement=AdventurePlacement(town="alder"))
+rules = Ruleset(combat_mode="tactical", encumbrance="none")
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+party = Party(members=list(generate_party(count=4, ruleset=rules, stream=stream).characters))
+game = GameSession.new(party, road, seed=3, ruleset=rules)
+
+
+def send(command):
+    result = game.execute(command)
+    assert result.accepted, result.rejections
+    return game.view("player")
+
+
+send(SetOut())
+view = send(
+    SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=420, stance="attacks", party_aware=True, aware=True)
+)
+print(view.mode, view.encounter.groups[0].distance_feet, view.party[0].encounter_rate_feet)
+# battle 420 120
+
+while view.mode == "battle":
+    group = view.encounter.groups[0]
+    orders = tuple(
+        BattleDeclaration(character_id=who, action="move", move="close", target_group_id=group.id)
+        for who in view.encounter.declarers
+    )
+    view = send(ResolveBattleRound(declarations=orders))
+
+    if view.mode == "battle":
+        assert min(abs(feet) for feet in view.encounter.groups[0].member_distance_feet.values()) == 180
+
+assert view.mode == "tactical" and view.encounter.in_battle
+print(view.mode, view.encounter.groups[0].distance_feet, view.party[0].encounter_rate_feet)
+# tactical 120 40
+assert not view.encounter.tactical.round_open
+view = send(DeclareTacticalRound())
+print(view.encounter.tactical.round)
+# 3
+```
 
 ### Shoot a short bow at 150 yards
 
-Hild sees a goblin as she leaves Alder. A short bow reaches 150 feet in a dungeon and 450 feet in the open. Compare the group's distance directly with the bow's long range in the player view. With this seed, Hild hits on the first shot and finds nine electrum pieces.
+Hild sees a goblin as she leaves Alder. A short bow reaches 450 feet while the fight is abstract, so Hild can shoot before the grid opens. Compare the group's distance directly with the bow's long range in the player view. With this seed, Hild hits on the first shot and finds nine electrum pieces.
 
 ```python
 from osrlib.core.alignment import Alignment
@@ -494,9 +574,15 @@ print(game.mode.value, game.view("player").piles["pile"].coins.ep)
 
 ### Read distances in feet
 
-Use the [ranges and movement rates in the views](views-and-visibility.md#distances-on-a-hex) as they are. On a wilderness hex, osrlib triples encounter movement and missile and spell ranges. An archer who normally moves 40 feet per round can move 120. The [marching pace](#read-the-end-of-a-march) still depends on the base rate.
+Use the [rates and ranges in the views](views-and-visibility.md#distances-on-a-hex) directly. Until the grid opens on a hex, the game triples movement rates, missile ranges and spell ranges given in feet. On the grid, both sides use dungeon distances. A dungeon level open to the sky uses dungeon distances throughout.
 
-Areas stay the same size. A *fire ball* reaches 720 feet and still has a 20-foot radius. Melee attacks and touch spells still reach 5 feet. A dungeon level open to the sky uses dungeon distances, even in daylight.
+| Measure | On a hex before the grid opens | On the grid |
+| --- | --- | --- |
+| Movement at a base rate of 120 feet | 120 feet per round | 40 feet per round (8 straight steps) |
+| Short bow at long range | Up to 450 feet | Up to 150 feet |
+| *Fire ball* | 720 feet | 240 feet |
+
+A shot can change range bands even as the target gets closer. A short bow shoots at short range at 125 feet before the switch and at long range at 120 feet on the grid. Areas stay the same size, so a *fire ball* still has a 20-foot radius. Ranges already in yards convert to feet only once. Melee attacks and touch spells reach 5 feet, or an adjacent square on the grid. The [marching pace](#read-the-end-of-a-march) still depends on the base rate.
 
 ## Leave things on a hex
 

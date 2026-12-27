@@ -2,10 +2,10 @@
 
 osrlib is a Python library for building turn-based dungeon crawlers with the 1981 B/X (Basic/Expert) fantasy adventure rules. You can play with or without a referee.
 
-The party explores a dungeon grid one cell at a time, as in the original *Bard's Tale*. Choose between two combat modes for dungeon battles:
+The party explores a dungeon grid one cell at a time, as in the original *Bard's Tale*. Choose how the party fights in dungeons and on wilderness hexes.
 
 - **Abstract battle (default).** As in *The Bard's Tale*, the party fights in ranks without a battle map. osrlib tracks each monster group's distance from the party in feet. One command resolves the entire round.
-- **Tactical battle.** Fight on a grid of 5-foot squares, as in SSI's Gold Box games. osrlib builds the battlefield from the dungeon map and tracks each combatant's position and facing. Combatants can move and attack on their turns. To use this mode, start the session with `Ruleset(combat_mode="tactical")`.
+- **Tactical battle.** Fight on a grid of 5-foot squares, as in SSI's Gold Box games. Dungeon fights start on the grid. On a wilderness hex, the party fights in ranks until a group willing to fight comes within 120 feet of a member. The battle then moves to an open field where osrlib tracks each combatant's position and facing. Combatants can move and attack on their turns. To use this mode, start the session with `Ruleset(combat_mode="tactical")`.
 
 Both modes use the same B/X rules for attacks, damage, saving throws, spells, and morale. See [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/) for a side-by-side comparison.
 
@@ -32,6 +32,8 @@ You can use osrlib in several ways:
 - **Scripts and simulations**: Call functions in `osrlib.core` directly for character generation, combat statistics, or content validation without starting a session (see [Determinism, saves, and replay](#determinism-saves-and-replay) for a standalone dice roll and [Using the rules without a session](https://mmacy.github.io/osrlib-python/guides/rules-without-a-session/)).
 
 ## Installation
+
+If your game uses tactical combat on a hex map, follow [Upgrading to osrlib 4.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-4/) to update your battle loop and replay older fights.
 
 Moving from 2.x? Follow [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-3/) before writing new saves or adventures. Older versions can't read schema 6.
 

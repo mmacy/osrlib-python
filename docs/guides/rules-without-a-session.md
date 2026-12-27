@@ -56,7 +56,7 @@ else:
 
 `resolve_attack` returns an [`AttackResult`][osrlib.core.combat.AttackResult] whose `events` field contains typed kernel events. Inspect them directly or pass them to [`format_message`][osrlib.messages.format_message].
 
-For a [fight on a wilderness hex](overland-travel.md#fight-in-the-open), pass the actual distance in feet and set `range_scale=3` on `AttackContext` for missiles or [`CastContext`][osrlib.core.spells.CastContext] for spells. For example, `AttackContext(distance_feet=450, range_scale=3)` puts a target at the limit of a short bow's long range. Use the original catalog ranges with these contexts. A `GameSession` sets the scale for you.
+For the abstract part of a [fight on a wilderness hex](overland-travel.md#read-distances-in-feet), pass the actual distance in feet and set `range_scale=3` on `AttackContext` for missiles or [`CastContext`][osrlib.core.spells.CastContext] for spells. For example, `AttackContext(distance_feet=450, range_scale=3)` puts a target at the limit of a short bow's long range. On the grid use the default `range_scale=1`. Use the original catalog ranges with these contexts. A `GameSession` sets the scale for you.
 
 ## Generate treasure by type
 
