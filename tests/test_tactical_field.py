@@ -1,4 +1,4 @@
-"""Example tests for `osrlib.crawl.tactical`: the derived battlefield, the anchors, and placement.
+"""Example tests for `osrlib.crawl.tactical`: derived and open fields, anchors, and placement.
 
 Every level here is drawn by hand, small enough to check each square and edge against the documented rules.
 """
@@ -25,6 +25,7 @@ from osrlib.crawl.dungeon import (
 from osrlib.crawl.dungeon import edge_key as cell_edge_key
 from osrlib.crawl.tactical import (
     CORRIDOR_MARGIN_FEET,
+    OPEN_FIELD_FEET,
     DerivedField,
     FieldDoor,
     FieldExit,
@@ -33,7 +34,10 @@ from osrlib.crawl.tactical import (
     choose_anchors,
     derive_field,
     door_edges,
+    open_field,
+    open_field_square,
     place_combatants,
+    place_on_open_field,
 )
 
 OPEN = Edge(kind=EdgeKind.OPEN)
@@ -847,6 +851,77 @@ class TestPlacement:
                 call.pop("groups"),
                 **call,
             )
+
+
+class TestOpenField:
+    def test_every_boundary_edge_is_an_exit(self):
+        field = open_field()
+        grid = field.battlefield
+        assert OPEN_FIELD_FEET == 120
+        assert (grid.width, grid.height, grid.origin) == (37, 25, (0, 0))
+        assert (field.party_anchor, field.monster_anchor) == ((6, 12), (30, 12))
+        assert grid.walls == grid.blocked == ()
+        assert len(grid.exits) == 124
+        assert set(grid.exits) == {f"{x},{y}:north" for x in range(37) for y in (0, 25)} | {
+            f"{x},{y}:west" for y in range(25) for x in (0, 37)
+        }
+
+    @pytest.mark.parametrize(("gap", "column"), [(0, 7), (5, 7), (6, 8), (60, 18), (120, 30)])
+    def test_group_forms_at_its_gap_rounded_up(self, gap, column):
+        assert open_field_square(gap) == (column, 12)
+        placement = place_on_open_field(open_field(), ("a",), (("wolves", gap, ("wolf",)),))
+        assert squares(placement) == [("a", (6, 12)), ("wolf", (column, 12))]
+        assert placement.placed[1].facing is Facing.WEST
+        assert placement.unplaced == ()
+
+    @pytest.mark.parametrize(
+        ("columns", "expected"),
+        [
+            (1, [(6, 12), (5, 12), (4, 12), (3, 12)]),
+            (2, [(6, 12), (6, 13), (5, 12), (5, 13)]),
+            (3, [(6, 12), (6, 13), (6, 11), (5, 12)]),
+        ],
+    )
+    def test_party_faces_east_in_the_order_given(self, columns, expected):
+        members = ("d", "c", "b", "a")
+        placement = place_on_open_field(open_field(), members, (), columns=columns)
+        assert squares(placement) == list(zip(members, expected, strict=True))
+        assert all(entry.facing is Facing.EAST for entry in placement.placed)
+
+    def test_nearer_group_takes_the_farther_groups_square_first(self):
+        groups = (("far", 10, ("f",)), ("near", 5, ("n1", "n2", "n3")))
+        placement = place_on_open_field(open_field(), ("a",), groups)
+        assert squares(placement) == [
+            ("a", (6, 12)),
+            ("n1", (7, 12)),
+            ("n2", (7, 11)),
+            ("n3", (8, 12)),
+            ("f", (8, 11)),
+        ]
+        assert placement.placed[2].facing is Facing.SOUTHWEST
+
+    def test_equal_gaps_take_free_squares_in_encounter_order(self):
+        groups = (("wolves", 60, ("w",)), ("bears", 60, ("b1", "b2")))
+        placement = place_on_open_field(open_field(), ("a",), groups)
+        assert squares(placement) == [("a", (6, 12)), ("w", (18, 12)), ("b1", (17, 12)), ("b2", (18, 11))]
+        assert [entry.group_id for entry in placement.placed] == [None, "wolves", "bears", "bears"]
+
+    def test_only_monsters_beyond_the_last_free_square_wait(self):
+        field = open_field()
+        monsters = tuple(f"m{i}" for i in range(927))
+        placement = place_on_open_field(field, (), (("horde", 5, monsters),))
+        occupied = [entry.square for entry in placement.placed]
+        assert len(occupied) == len(set(occupied)) == 925
+        assert all(field.battlefield.in_bounds(square) for square in occupied)
+        assert placement.unplaced == monsters[925:]
+        # Without a living member, even the party anchor is free. It has no bearing toward itself.
+        assert placement.placed[1].square == field.party_anchor
+        assert placement.placed[1].facing is Facing.NORTH
+
+    @pytest.mark.parametrize("gap", [-1, True, 121])
+    def test_refuses_invalid_gaps(self, gap):
+        with pytest.raises(ValueError, match="gap_feet"):
+            open_field_square(gap)
 
 
 class TestEndToEnd:
