@@ -4,14 +4,13 @@ An encounter is the part of play between the moment the party and a group of mon
 each other and the first blow. The functions in this module open an encounter, run it round by
 round, and close it. They work on a [`GameSession`][osrlib.crawl.session.GameSession] whose party
 is in a dungeon or on a wilderness hex, with creatures the game has already spawned. When a fight starts,
-[`osrlib.crawl.battle`][osrlib.crawl.battle] takes over. Battles on a hex are always abstract.
-Dungeon battles are abstract too unless the ruleset's
-[`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. In that case, use the grid of 5-foot
-squares that [`osrlib.crawl.tactical`][osrlib.crawl.tactical] describes. The encounter's rules,
-surprise, distance, reaction, and the chase after a party that runs, are the same in both modes.
-The rolled distance places the monsters on the grid, and a party that flees a tactical battle
-across an exit starts the same chase as one that retreats from an abstract battle, from the cell
-inside that exit.
+[`osrlib.crawl.battle`][osrlib.crawl.battle] takes over. Battles are abstract unless the ruleset's
+[`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. In that case, a dungeon battle uses the grid
+of 5-foot squares that [`osrlib.crawl.tactical`][osrlib.crawl.tactical] describes, and so does a battle on a hex once
+the sides are within 120 feet of each other. The encounter's rules, surprise, distance, reaction, and the chase after a
+party that runs, are the same in both modes. The distance places the monsters on the grid, and a party that flees a
+tactical battle across an exit starts the same chase as one that retreats from an abstract battle. In a dungeon, the
+chase starts from the cell inside that exit.
 
 [`start_encounter`][osrlib.crawl.encounter.start_encounter] opens an encounter and puts the
 session in `encounter` mode. From there, you drive it with the encounter commands:
@@ -311,7 +310,8 @@ class EncounterGroup(_Model):
     stood when the encounter opened. In a battle, each member stands at their own advance from that
     line, in [`BattleState.advance_feet`][osrlib.crawl.battle.BattleState.advance_feet], and monsters
     close at their encounter movement rate until they're within
-    [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] of the nearest member they can see. A
+    [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] of the nearest member they can see, or
+    within 120 feet before a battle on a hex moves to the grid. A
     routed group moves away. When every member the monsters can see has fallen back behind the line,
     the line moves back to the foremost of them, and every group's distance grows by the same amount,
     as `BattleState.advance_feet` describes.
@@ -332,7 +332,9 @@ class EncounterGroup(_Model):
     fled: bool = False
     """True once the group has run past the escape limit and left the fight, or when its morale score
     is 2 and it ran as it entered the battle. The limit is [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]
-    in a dungeon and three times that on a hex. It also becomes true
+    in a dungeon and three times that in an abstract battle on a hex. In a tactical battle, it becomes true once
+    every living monster of the group has left the field. A running group that's more than 120 feet away also gets away
+    when a battle on a hex moves to the grid, or while it approaches the grid. It also becomes true
     when a battle ends with the group's living members all turned or afraid and the group past
     the limit without a move of its own, so the group ends the encounter routed, as a group
     that ran out does. Outside a battle, a group whose living members are all turned or afraid
@@ -472,8 +474,8 @@ class EncounterState(_Model):
     campfire: bool = Field(default=False, exclude_if=not_)
     """Whether a fire lights this wilderness encounter. A night or day in camp has a fire. A one-turn rest has none.
 
-    When true, the fire lights the party and groups within 30 feet of the party line unless darkness
-    suppresses it. The fire goes out when the encounter ends or the party flees."""
+    When true, the fire lights the party and groups within 30 feet of the party line, or of the party's anchor on
+    a grid, unless darkness suppresses it. The fire goes out when the encounter ends or the party flees."""
     area_ref: str | None = None
     """The keyed area's reference, when `kind` is `"keyed"`. When every one of the area's monsters is
     slain or routed, [`end_encounter`][osrlib.crawl.encounter.end_encounter] marks the area's
@@ -972,7 +974,8 @@ def start_encounter(
             [`ReactionResult`][osrlib.core.tables.ReactionResult]. The function doesn't roll a
             reaction or spend a random draw on one. Pass `ReactionResult.ATTACKS` to start a battle at once.
         campfire: Set to `True` on a wilderness hex to light the party and groups within 30 feet
-            of the party line. Defaults to `False`. Darkness can suppress the firelight.
+            of the party line, or of the party's anchor on a grid. Defaults to `False`. Darkness can
+            suppress the firelight.
 
     Returns:
         The opening events, in the order they happened:
@@ -1389,14 +1392,14 @@ def _end_if_none_left(session) -> list[Event]:
 def _run_off(session) -> list[Event]:
     """Send each group that runs from the party out of the encounter, outside a battle, and return the events.
 
-    A group runs when its living members are all turned or afraid, or when it failed a morale check, as `_group_runs`
-    in the battle code decides. The OSE SRD's Wand of Fear page says its subjects "will flee from the wielder of the
-    wand at maximum speed for 30 rounds". In a battle, such a group moves its full rate away each round and is gone past
-    the escape limit (120 feet in a dungeon, 360 feet on a hex). Outside a battle, the group leaves as the
-    encounter round closes. Its members who can't move stay behind as a group of their own, and the runners are
-    marked fled with a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]. A group with no living member
-    able to move stays where it is until one of them can. A group that has got away counts as routed when the
-    encounter ends (see the adaptations register). The call draws nothing.
+    A group runs when its living members are all turned or afraid, or when it failed a morale check, as `_group_runs` in
+    the battle code decides. The OSE SRD's Wand of Fear page says its subjects "will flee from the wielder of the wand
+    at maximum speed for 30 rounds". In a battle, such a group moves its full rate away each round and is gone past the
+    escape limit (120 feet in a dungeon, 360 feet on a hex) or, on a grid, runs for an exit. Outside a battle, the group
+    leaves as the encounter round closes. Its members who can't move stay behind as a group of their own, and the
+    runners are marked fled with a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]. A group with no
+    living member able to move stays where it is until one of them can. A group that has got away counts as routed when
+    the encounter ends (see the adaptations register). The call draws nothing.
     """
     from osrlib.crawl import battle as battle_module
 
@@ -2217,9 +2220,9 @@ def _group_able_to_pursue(session, group: EncounterGroup) -> bool:
 def _start_flight(session, distances: dict[str, int], *, fled_through: Direction | None) -> list[Event]:
     """End the battle the party runs from, then end the encounter as evaded or open a chase.
 
-    The battle's retreat calls this once every standing member has broken off. `distances` gives each group's
-    distance, by its id, from the nearest standing member at that moment, which is where the chase measures from.
-    `fled_through` is the direction of the door the party runs through, or None when it runs through no door. It
+    The battle's retreat calls this once every standing member has broken off or left the grid. `distances` gives each
+    group's distance, by its id, from the nearest standing member at that moment, which is where the chase measures
+    from. `fled_through` is the direction of the door the party runs through, or None when it runs through no door. It
     becomes [`EncounterState.fled_through`][osrlib.crawl.encounter.EncounterState.fled_through], so the chase checks
     that door and a party that gets away leaves through it.
 

@@ -565,12 +565,13 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
     moves = {member_id: declaration.move for member_id, declaration in declarations.items() if declaration.move}
     events: list[Event] = [TacticalRoundEvent(code="tactical.round.opened", round=state.round, moves=moves), *saves]
     events.extend(_tactical_magic._declared_events(session, declarations.values()))
+    # A group that arrives now enters in the next round, so the party always has a round to answer it.
+    events.extend(_enter_waiting(session, grid))
     if grid.approaching and not held:
         came, ended = _tactical_hex._approach(session, grid)
         events.extend(came)
         if ended:
             return [], events
-    events.extend(_enter_waiting(session, grid))
     npc_casts, declared = _tactical_monsters._npc_declarations(session, grid, held)
     events.extend(declared)
     initiative = roll_initiative(

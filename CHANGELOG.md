@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Build the open battlefield of a wilderness fight in your own tools with `open_field()`, and place the party and monster groups on it by distance with `open_field_square()` and `place_on_open_field()`. `OPEN_FIELD_FEET` is the longest distance they accept ([#1062](https://github.com/mmacy/osrlib-python/pull/1062)).
+
 ### Changed
 
-- With `Ruleset(combat_mode="tactical")`, a battle on a wilderness hex starts as an abstract battle and moves to a grid of 5-foot squares once monsters that will fight are within 120 feet. Check `GameSession.mode` after every command in a battle, because a command such as `ResolveBattleRound` or `SpawnMonsters` can switch it from `battle` to `tactical` ([#1067](https://github.com/mmacy/osrlib-python/pull/1067)).
+- With `Ruleset(combat_mode="tactical")`, a battle on a wilderness hex moves to a grid of 5-foot squares once monsters that will fight are within 120 feet, while `EncounterGroupView.approaching` and `GroupApproachedEvent` track the groups still on their way. Check `GameSession.mode` after every command in a battle, because a command such as `ResolveBattleRound` or `SpawnMonsters` can switch it from `battle` to `tactical` ([#1067](https://github.com/mmacy/osrlib-python/pull/1067)).
 
 ## [3.2.0] - 2026-12-26
 

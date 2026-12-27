@@ -1025,6 +1025,32 @@ class TestEncountersOnTheRoad:
         assert (game.mode, game.battle.advance_feet[LEAD]) == (SessionMode.BATTLE, 95)
         assert ogre.distance_feet > 120 + 95
 
+    def test_a_member_in_reach_of_a_willing_group_still_stops_120_feet_from_it(self):
+        def meet(*groups: SpawnMonsters, dead: bool = False) -> tuple[GameSession, dict[str, ResolveBattleRound]]:
+            game = start(ruleset=Ruleset(combat_mode="tactical"))
+            gear = {"character_id": LEAD, "item_id": "sword"}
+            play(game, SetOut(), GrantItem(**gear), EquipItem(**gear), *groups)
+            group = game.encounter.groups[0]
+            target = {"character_id": LEAD, "move": "close", "target_group_id": group.id}
+            if dead:
+                target["targets"] = tuple(group.monster_ids)
+                kill(game.combatant(group.monster_ids[0]))
+            return game, {
+                action: ResolveBattleRound(
+                    declarations=hold_all(game, extra=(BattleDeclaration(action=action, **target),))
+                )
+                for action in ("attack", "move")
+            }
+
+        game, orders = meet(attackers("orc", 1, 125))
+        assert refused(game, orders["attack"]) == "combat.attack.out_of_reach"
+        moved = [event for event in play(game, orders["move"]) if event.code == "battle.member.moved"]
+        assert [(event.advance_feet, event.distance_feet) for event in moved] == [(5, 120)]
+
+        far = SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=600)
+        game, orders = meet(attackers("orc", 1, 125), far, dead=True)
+        assert "battle.fallen.struck" in codes(play(game, orders["attack"])), "the dead don't keep a member off"
+
     def test_a_near_group_that_wont_fight_leaves_the_battle_abstract(self):
         game = start(ruleset=Ruleset(combat_mode="tactical"))
         shy = hostile("orc", 1).model_copy(update={"distance_feet": 60})
@@ -1048,9 +1074,9 @@ class TestEncountersOnTheRoad:
                 SetBattlefield(battlefield=field.battlefield, party_anchor=(1, 12), monster_anchor=(30, 12)),
             )
             game.battle.monsters_hold_rounds = 1
-            for group in game.encounter.groups:
-                for monster in () if pursued else group.monster_ids:
-                    grant_condition(game.combatant(monster), Condition.PARALYSED, None)
+            near, far = game.encounter.groups
+            for monster in [*near.monster_ids, *(() if pursued else far.monster_ids)]:
+                grant_condition(game.combatant(monster), Condition.PARALYSED, None)
             events = play(game, DeclareTacticalRound())
             while game.mode is SessionMode.TACTICAL:
                 who = game.view("player").encounter.tactical.acting[0]

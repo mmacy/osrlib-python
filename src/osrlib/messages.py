@@ -703,10 +703,9 @@ def _group_moved(event: Any) -> str:
 
 
 def _group_approached(event: Any) -> str:
-    """The line for a group off the field, like `"The 3 wolves (group-0002) approach and are now 240' away."`."""
+    """The line for a group off the field, like `"The 3 wolves (group-0002) are now 240' away."`."""
     group, plural = _group(event)
-    verbs = _verb(plural, "approaches and is", "approach and are")
-    return f"{_capital(group)} {verbs} now {event.distance_feet}' away."
+    return f"{_capital(group)} {_verb(plural, 'is', 'are')} now {event.distance_feet}' away."
 
 
 def _fled(event: Any) -> str:
@@ -1247,9 +1246,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"The fight closes in on open ground, {event.width} by {event.height} squares."
     ),
     "tactical.field.supplied": lambda event: f"The fight takes place on a {event.width} by {event.height} map.",
-    "tactical.field.stored": lambda event: (
-        f"The coming fight will take place on a {event.width} by {event.height} map."
-    ),
+    "tactical.field.stored": lambda event: f"Tactical combat will take place on a {event.width} by {event.height} map.",
     "tactical.group.approached": _group_approached,
     "battle.ended.victory": lambda event: "The battle is won.",
     "battle.ended.fled": lambda event: "The party flees the battle.",

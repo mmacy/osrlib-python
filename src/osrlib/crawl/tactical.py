@@ -22,8 +22,8 @@ Exports fall into three groups, in lifecycle order:
    - [`place_combatants`][osrlib.crawl.tactical.place_combatants]: assign each member and monster a square and facing on
      any `Battlefield`, returning a [`Placement`][osrlib.crawl.tactical.Placement] of
      [`PlacedCombatant`][osrlib.crawl.tactical.PlacedCombatant] entries.
-   - [`open_field`][osrlib.crawl.tactical.open_field]: build an empty battlefield with anchors
-     [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET] apart.
+   - [`open_field`][osrlib.crawl.tactical.open_field]: build the empty battlefield for a fight on a wilderness hex,
+     with room for groups up to [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET] away.
    - [`open_field_square`][osrlib.crawl.tactical.open_field_square] and
      [`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field]: map each group's distance to a square and
      place the living combatants.
@@ -153,10 +153,11 @@ corridors.
 Reserves space behind the monster anchor for full groups and behind the party anchor for rear ranks."""
 
 OPEN_FIELD_FEET = 120
-"""The grid opens at this distance in feet. The anchors on [`open_field`][osrlib.crawl.tactical.open_field] are as far
-apart."""
+"""The distance in feet at which a battle on a wilderness hex moves to the grid. It's also the longest gap that
+[`open_field_square`][osrlib.crawl.tactical.open_field_square] places on the field."""
 
 _OPEN_SPAN = OPEN_FIELD_FEET // _kernel.SQUARE_FEET
+"""How many squares east of the party's anchor the farthest group forms up."""
 _OPEN_PARTY_ANCHOR = (CORRIDOR_MARGIN_FEET // _kernel.SQUARE_FEET, _OPEN_SPAN // 2)
 _CELL_FEET = 10
 _WINDOW_CELLS = _kernel.MAX_BATTLEFIELD_SIDE // 2
@@ -1317,8 +1318,11 @@ def place_combatants(
 def open_field() -> SuppliedField:
     """Build a 37 by 25 battlefield with an exit on every boundary edge.
 
-    The anchors lie on the middle row, with [`CORRIDOR_MARGIN_FEET`][osrlib.crawl.tactical.CORRIDOR_MARGIN_FEET]
-    of ground behind each. Pass the result to [`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field].
+    The anchors lie on the middle row. The party's has
+    [`CORRIDOR_MARGIN_FEET`][osrlib.crawl.tactical.CORRIDOR_MARGIN_FEET] of ground behind it. The monsters' is on the
+    east edge, where groups that arrive after the grid opens come on, as far from the party as the field allows. Groups
+    that are there when it opens form up at their own distances instead. Pass the result to
+    [`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field].
 
     Returns:
         A [`SuppliedField`][osrlib.crawl.tactical.SuppliedField] with no walls or blocked squares.
@@ -1329,7 +1333,7 @@ def open_field() -> SuppliedField:
 
         field = open_field()
         print(field.party_anchor, field.monster_anchor, len(field.battlefield.exits))
-        # (6, 12) (30, 12) 124
+        # (6, 12) (36, 12) 124
         ```
     """
     return _build_open_field()
@@ -1349,7 +1353,7 @@ def _build_open_field() -> SuppliedField:
     return SuppliedField(
         battlefield=Battlefield(width=width, height=height, exits=exits),
         party_anchor=_OPEN_PARTY_ANCHOR,
-        monster_anchor=(x + _OPEN_SPAN, y),
+        monster_anchor=(width - 1, y),
     )
 
 
@@ -1894,6 +1898,10 @@ class TacticalRound(_Model):
 class TacticalBattle(_Model):
     """Mutable grid state stored on [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] during a tactical battle.
 
+    When a battle on a wilderness hex moves to the grid, the party forms up again around `party_anchor`, wherever its
+    members stood in the abstract battle. Groups up to 120 feet away are placed on the field with their dead. A group
+    farther away is in `approaching`, and its dead aren't on the field unless the group arrives.
+
     Persisted in session saves and updated as tactical commands execute. Read
     [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] for the player-filtered view rather than
     exposing `TacticalBattle` directly to untrusted clients.
@@ -1925,7 +1933,8 @@ class TacticalBattle(_Model):
     party_anchor: Square
     """Party formation anchor square, where waiting party members enter at the start of later rounds."""
     monster_anchor: Square
-    """Monster anchor square, where waiting or spawned monsters enter at the start of later rounds."""
+    """Monster anchor square, where waiting or spawned monsters enter at the start of later rounds, whatever distance
+    they were spawned at. It's on the east edge of an [`open_field`][osrlib.crawl.tactical.open_field]."""
     positions: dict[str, CombatantSquare] = {}
     """Combatant [`CombatantSquare`][osrlib.crawl.tactical.CombatantSquare] entries keyed by ID in arrival order.
 
@@ -1962,7 +1971,9 @@ class TacticalBattle(_Model):
     from the party's anchor in feet, always more than [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET].
 
     Such a group can't attack or be targeted. It moves nearer as each round is declared, reported by
-    [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent], and its monsters join `waiting` when it arrives.
+    [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent]. At 120 feet it has arrived: its monsters join
+    `waiting`, and they enter when the next round is declared. If no living monster is on the field or waiting, the
+    nearest group arrives at once.
     It's always empty in a dungeon, and the serialized grid has the key only when it isn't."""
 
 

@@ -2226,7 +2226,8 @@ class CastContext(_Model):
     """
 
     range_scale: Literal[1, 3] = Field(default=1, exclude_if=lambda scale: scale == 1)
-    """Multiplier for the spell's base range and extra feet per level. Use 1 in a dungeon or 3 on a wilderness hex.
+    """Multiplier for the spell's base range and extra feet per level. Use 1 in a dungeon or in a battle on a
+    grid (the default), or 3 in an abstract battle on a wilderness hex.
 
     Pass the catalog spell and the actual distance in feet. With `CastContext(distance_feet=450, range_scale=3)`,
     *magic missile* reaches its target. Touch still reaches 5 feet. Areas and ranges already in yards stay unchanged."""

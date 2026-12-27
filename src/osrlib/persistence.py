@@ -758,8 +758,9 @@ def _approach_problems(
     """Return a message for each way a grid on a hex disagrees with the battle about the rounds and groups before it.
 
     A group still on its way to the field hasn't fled, is more than 120 feet away, and has no monster on the field,
-    waiting, or gone by an exit. Every other living monster of a group that hasn't fled is in one of those places,
-    because nothing would ever bring it into the battle. A grid in a dungeon has no such group.
+    waiting, or gone by an exit. Every monster of any other group that hasn't fled is in one of those places, because
+    nothing would ever bring it into the battle. That includes the dead, who can rise again. A grid in a dungeon has
+    no such group, and it opens before the battle's first round.
     """
     outdoors = session.dungeon_state.location.kind == "wilderness"
     problems = []
@@ -767,6 +768,10 @@ def _approach_problems(
         problems.append("battle grid on a hex has a field built from a dungeon map")
     if grid.opened_after > battle.round:
         problems.append(f"battle grid opened_after is {grid.opened_after}, after the battle's round {battle.round}")
+    elif grid.round is not None and grid.opened_after == battle.round:
+        problems.append(f"battle grid opened_after is {grid.opened_after}, the round being played on the grid")
+    if grid.opened_after and not outdoors:
+        problems.append(f"battle grid opened_after is {grid.opened_after}, and the party location isn't on a hex")
     if grid.approaching and not outdoors:
         problems.append("battle grid has a group approaching, and the party location isn't on a hex")
     groups = {group.id: group for group in encounter.groups if not group.fled}
@@ -785,8 +790,7 @@ def _approach_problems(
     if outdoors:
         for group_id, group in groups.items():
             for monster_id in group.monster_ids if group_id not in grid.approaching else ():
-                monster = session.combatant(monster_id)
-                if monster_id not in placed and monster is not None and not has_condition(monster, Condition.DEAD):
+                if monster_id not in placed:
                     problems.append(f"battle grid has no place for {monster_id!r}, which is still in the battle")
     return problems
 
@@ -801,7 +805,7 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
     combatants may share a square. The round may only name combatants, its acting member must be in its order with a
     turn not yet over, no movement it records may be below zero, and an open round must be waiting on a party member
     who can act now, because the session settles the order after every command and never saves a round that is
-    waiting on nobody. A waiting combatant is listed once and isn't on the field, and on a hex every living monster of a
+    waiting on nobody. A waiting combatant is listed once and isn't on the field, and on a hex every monster of a
     group that hasn't fled is somewhere (see `_approach_problems`).
     """
     from osrlib.crawl import _tactical_doors

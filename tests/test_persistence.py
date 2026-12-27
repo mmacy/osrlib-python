@@ -11,7 +11,7 @@ from crawl_fixtures import RITE_KEY, build_adventure, build_party, schema_five_d
 from osrlib import persistence
 from osrlib.core.character import party_to_document
 from osrlib.core.clock import TimeUnit
-from osrlib.core.effects import Condition, has_condition
+from osrlib.core.effects import Condition, has_condition, kill
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import (
     AdvanceTime,
@@ -581,6 +581,8 @@ class TestABattleOnAHex:
         refused("approaching", lambda grid: grid["approaching"].update({"group-9999": 200}))
         refused("approaching", lambda grid: grid["approaching"].update({far.id: 120}))
         refused("opened_after", lambda grid: grid.update(opened_after=99))
+        kill(session.combatant(near.monster_ids[0]))
+        refused("no place for", lambda grid: grid["positions"].pop(near.monster_ids[0]))
         refused("already on the field, waiting", lambda grid: grid["waiting"].append(far.monster_ids[0]))
 
 
