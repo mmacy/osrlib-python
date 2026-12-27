@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-27
+
+See [Upgrading to osrlib 4.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-4/) to move your 3.2.0 saves and update your game for schema 7, the changed events and views, and tactical fights on hex maps.
+
 ### Added
 
 - Build the open battlefield of a wilderness fight in your own tools with `open_field()`, and place the party and monster groups on it by distance with `open_field_square()` and `place_on_open_field()`. `OPEN_FIELD_FEET` is the longest distance they accept ([#1062](https://github.com/mmacy/osrlib-python/pull/1062)).
@@ -1619,7 +1623,8 @@ See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgra
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/mmacy/osrlib-python/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/mmacy/osrlib-python/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/mmacy/osrlib-python/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/mmacy/osrlib-python/compare/v2.38.0...v3.0.0
