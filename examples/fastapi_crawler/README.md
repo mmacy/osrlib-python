@@ -24,7 +24,7 @@ print(json.dumps({"party_document": party_to_document(party.members)}))
 
 RESP=$(curl -s localhost:8000/sessions -X POST -H 'content-type: application/json' -d "$PARTY")
 echo "$RESP"
-# → {"session_id": "…", "schema_version": 6, "engine_version": "…"}
+# → {"session_id": "…", "schema_version": 7, "engine_version": "…"}
 
 SID=$(printf '%s' "$RESP" | uv run python -c 'import json, sys; print(json.load(sys.stdin)["session_id"])')
 
@@ -34,7 +34,7 @@ curl -s "localhost:8000/sessions/$SID/commands" -X POST -H 'content-type: applic
 curl -s "localhost:8000/sessions/$SID/view"
 ```
 
-The response includes the installed osrlib version in `engine_version`. The server uses schema 6 for both party documents and saves. A server running osrlib 2.x refuses a schema 6 party document with HTTP 409.
+The response includes the installed osrlib version in `engine_version`. The server uses schema 7 for both party documents and saves. A server running a version before osrlib 4.0 refuses a schema 7 party document with HTTP 409.
 
 ## The patterns it demonstrates
 

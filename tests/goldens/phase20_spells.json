@@ -3650,7 +3650,7 @@
             }
           ]
         },
-        "schema_version": 6
+        "schema_version": 7
       },
       "previews": [],
       "refusals": [],
@@ -5550,7 +5550,7 @@
             }
           ]
         },
-        "schema_version": 6
+        "schema_version": 7
       },
       "previews": [],
       "refusals": [],
@@ -8842,7 +8842,7 @@
             }
           ]
         },
-        "schema_version": 6
+        "schema_version": 7
       },
       "previews": [],
       "refusals": [],

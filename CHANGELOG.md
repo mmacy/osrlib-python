@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **All documents now use schema 7.** `load_game` upgrades older saves automatically, but engines before osrlib 4.0 refuse schema 7 documents, including adventures ([#1068](https://github.com/mmacy/osrlib-python/pull/1068)).
+- **`GameOverEvent.reason` is gone.** Check `cause == "party_fallen"` to identify a fall or an abandoned rescue, or call `format_message` for the English text ([#1068](https://github.com/mmacy/osrlib-python/pull/1068)).
+- **`ItemAcquiredEvent.item_ids` now lists each unit.** One `"torch"` in `PurchaseEquipment.item_ids` buys a lot of six torches, so the event lists `"torch"` six times ([#1068](https://github.com/mmacy/osrlib-python/pull/1068)).
+- **`PlayerView.emptied_caches` is gone.** Read `MapFeatureView.emptied` on each cache to draw it as open without exposing its authored ID ([#1068](https://github.com/mmacy/osrlib-python/pull/1068)).
+
 ## [3.2.0] - 2026-12-26
 
 ### Added

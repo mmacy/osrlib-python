@@ -75,12 +75,12 @@ __all__ = [
     "stamp_document",
 ]
 
-SCHEMA_VERSION: Final = 6
+SCHEMA_VERSION: Final = 7
 """The schema version this library writes, and the highest it can read.
 
-[`stamp_document`][osrlib.versioning.stamp_document] uses schema 6 for every document kind,
+[`stamp_document`][osrlib.versioning.stamp_document] uses schema 7 for every document kind,
 including saves, adventures, characters, parties, and content packs. The same number versions
-the command and event formats. Engines before osrlib 3.0 reject schema 6 documents even
+the command and event formats. Engines before osrlib 4.0 reject schema 7 documents even
 when the payload format for that kind hasn't changed.
 
 [`check_document`][osrlib.versioning.check_document] accepts an older or equal schema version
@@ -112,6 +112,8 @@ What each version changes in an older save:
   duplicate item IDs and stale effect references and restores missing trips. It sets
   [`wins_on`][osrlib.crawl.quests.QuestSpec.wins_on] to `"completion"` on each quest that concludes the save's
   adventure, as [`check_document`][osrlib.versioning.check_document] does for an adventure document.
+- Version 7 removes the English reason from game-over events and lists purchased items once per unit.
+  [`migrate_6_to_7`][osrlib.persistence.migrate_6_to_7] updates the event log. The command log stays the same.
 """
 
 
