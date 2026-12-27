@@ -3,6 +3,7 @@
 The temple's services and standard prices are `HEALING_SERVICES` in `osrlib.crawl.exploration`.
 """
 
+from collections import Counter
 from collections.abc import Sequence
 from math import gcd
 from typing import Any
@@ -76,20 +77,20 @@ def _handle_purchase_equipment(session, command: PurchaseEquipment) -> tuple[lis
     payers = _purse_payers(session, member, total_cost)
     for payer, share in payers:
         payer.inventory.purse.spend(share)
-    quantities: dict[str, int] = {}
+    item_ids: list[str] = []
     for template in templates:
         # A lot joins a stack of the same item that the member carries, as a give, a take, and a grant do, so a second
         # purchase of torches leaves one stack.
         lot = _lot_quantity(template)
         _grant_mundane(member, template, lot)
-        quantities[template.id] = quantities.get(template.id, 0) + lot
+        item_ids.extend([template.id] * lot)
     if [payer for payer, _ in payers] == [member]:
         payers = []  # The event names the payers only when somebody besides the buyer paid.
     return [], [
         ItemAcquiredEvent(
             character_id=member.id,
-            item_ids=tuple(command.item_ids),
-            item_quantities=quantities,
+            item_ids=tuple(item_ids),
+            item_quantities=Counter(item_ids),
             origin="purchase",
             payers=tuple(payer.id or payer.name for payer, _ in payers),
             payments_gp=tuple(share for _, share in payers),

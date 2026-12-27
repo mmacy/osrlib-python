@@ -4183,17 +4183,6 @@ class PlayerView(_Model):
     """Piles on dungeon cells the party has walked, keyed by [`cell_ref`][osrlib.crawl.dungeon.cell_ref].
     On the road, `piles.get("pile")` also returns the pile on the current hex or `None` if there isn't one.
     For map markers, use the addresses in [`ChartView.piles`][osrlib.crawl.views.ChartView.piles]."""
-    emptied_caches: tuple[str, ...]
-    """The authored treasure caches the party has emptied with
-    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], as `"{dungeon}:{level}:{id}"` feature
-    references, in the order the party emptied them. A cache the session rolled is never listed,
-    because the session removes it when the party takes it.
-
-    The last part of each entry is the cache's authored id, which the rest of the player view hides
-    behind the cache's `feature:` handle. To read the same fact by handle, read
-    [`MapFeatureView.emptied`][osrlib.crawl.views.MapFeatureView.emptied], which marks the cache in
-    `features` under its [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id], the value that
-    command targets take."""
     effects: tuple[MemberEffectView, ...]
     """The active effects on party members, in ledger order. For a companion the referee controls, who is in
     `companions`, the tuple has only a `light` effect, because the party sees by the light they carry. Their other
@@ -5196,7 +5185,6 @@ def _player_view(session) -> PlayerView:
         door_targets=_door_targets(session),
         search_rejections=attempts.searches,
         piles=piles,
-        emptied_caches=tuple(session.dungeon_state.emptied_caches),
         effects=effects,
         spell_names=spells.names,
         reversed_spell_names=spells.reversed_names,

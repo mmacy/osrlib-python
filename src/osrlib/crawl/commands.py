@@ -3983,8 +3983,10 @@ class PurchaseEquipment(Command):
         - `items.purchase.insufficient_funds` - the party's purses can't cover the total.
 
     Events:
-        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] listing the
-        purchases, `origin` `"purchase"`, with who paid in `payers` and `payments_gp`.
+        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin="purchase"`.
+        Its [`item_ids`][osrlib.crawl.events.ItemAcquiredEvent.item_ids] lists each unit in purchase order.
+        A single `"torch"` in the command produces six entries in the event. Read `payers` and
+        `payments_gp` to see who helped pay.
 
     Examples:
         ```python

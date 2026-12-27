@@ -138,7 +138,7 @@ def test_the_migration_table_cant_be_changed():
     with pytest.raises((TypeError, AttributeError)):
         MIGRATIONS.clear()  # type: ignore[attr-defined]
     assert MIGRATIONS[3] is original
-    assert sorted(MIGRATIONS) == [1, 2, 3, 4, 5]
+    assert sorted(MIGRATIONS) == [1, 2, 3, 4, 5, 6]
 
 
 # ---------------------------------------------------------------------- schema_version below 1 (#166, item 27)

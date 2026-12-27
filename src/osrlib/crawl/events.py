@@ -79,6 +79,7 @@ print(table)
 ```
 """
 
+from collections import Counter
 from collections.abc import Mapping
 from functools import cache
 from operator import not_
@@ -1009,17 +1010,16 @@ class ItemAcquiredEvent(Event):
     """The catalog ID for each piece of mundane gear and the instance ID for each
     valuable or magic item. The instance ID hides an unidentified item's true nature.
 
-    A [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and a [`GrantItem`][osrlib.crawl.commands.GrantItem]
-    list a catalog id once for each unit, so a grant of six torches lists `torch` six times. A
-    [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] lists each id once for each purchase lot, as the
-    command named it, so one purchase of torches lists `torch` once for its six torches. Read `item_quantities` for
-    how many units of each id arrived, whatever the command."""
+    Each unit has one entry. Buying one lot of six torches and receiving a grant of six torches both
+    list `"torch"` six times. Purchases follow the order of the lots in
+    [`PurchaseEquipment.item_ids`][osrlib.crawl.commands.PurchaseEquipment.item_ids]. Read `item_quantities`
+    for totals by ID."""
     item_quantities: Annotated[Mapping[str, int], FrozenMap] = FrozenMap()
     """How many units of each id in `item_ids` arrived, keyed by the same id, such as
     `{"torch": 6, "magic-item-0003": 1}`. A purchase of one lot of torches gives `{"torch": 6}`, and so does a grant
     of six torches. Every magic item and valuable is one unit of its own id. Word a line from it with `item_names` and
-    `item_names_plural`, as in "Wren acquires 6 torches". It's empty on an event that moved only coins, and on an
-    event written by osrlib 2.18.0 or earlier."""
+    `item_names_plural`, as in "Wren acquires 6 torches". It's empty when only coins changed hands.
+    Events from osrlib 2.18.0 or earlier lack counts. The reader fills them in for purchases from the shop."""
     coins_gp_value: int = 0
     """The coins acquired, converted to their value in gold pieces, and zero when only items
     changed hands."""
@@ -3832,10 +3832,6 @@ class TimeAdvancedEvent(Event):
     [`GameSession.clock`][osrlib.crawl.session.GameSession.clock] as `game.clock.rounds`."""
 
 
-_PARTY_FALLEN_REASON = "the party has fallen"
-"""The `reason` every `GameOverEvent` has, which its `cause` names as `"party_fallen"`."""
-
-
 class GameOverEvent(Event):
     """The party fell or gave up on a rescue, ending play in `game_over`.
 
@@ -3868,17 +3864,15 @@ class GameOverEvent(Event):
     """The message code, always `session.game_over`."""
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: it's the party's ending."""
-    reason: str
-    """The message `"the party has fallen"`. Use `cause` to identify the outcome in code."""
     cause: Literal["party_fallen"] | None = None
-    """The code `"party_fallen"` for both a fall and an abandoned rescue. When loading logs from osrlib 2.18.0
-    or earlier, the engine infers the code from `reason`. An unrecognized reason leaves `cause` as `None`."""
+    """The code `"party_fallen"` for both a fall and an abandoned rescue. When reading logs from osrlib 2.18.0
+    or earlier, the engine infers the code from the old English reason. An unknown reason leaves `cause` as `None`."""
 
     @model_validator(mode="before")
     @classmethod
     def _cause_from_the_reason(cls, data: Any) -> Any:
         """Give an event from an older log the `cause` its `reason` stands for."""
-        if isinstance(data, dict) and data.get("cause") is None and data.get("reason") == _PARTY_FALLEN_REASON:
+        if isinstance(data, Mapping) and data.get("cause") is None and data.get("reason") == "the party has fallen":
             return {**data, "cause": "party_fallen"}
         return data
 
@@ -6346,6 +6340,32 @@ def _all_classes_by_type() -> dict[str, type[Event]]:
     return _classes_by_type(ALL_EVENT_CLASSES)
 
 
+def _purchase_units(event: ItemAcquiredEvent) -> ItemAcquiredEvent:
+    """Expand old lots in order, even when the same lot appears on either side of another item."""
+    listed = Counter(event.item_ids)
+    if listed == event.item_quantities:
+        return event  # Already one entry per unit.
+    from osrlib.data import load_equipment
+    from osrlib.errors import ContentValidationError
+
+    # Only the built-in shop sells lots. Its sizes supply the missing counts in pre-2.19 logs
+    # and bound how far an untrusted log can expand a single entry.
+    catalog = load_equipment()
+    sizes = {item.id: item.lot_size for item in (*catalog.gear, *catalog.ammunition)}
+    if event.item_quantities:
+        if listed.keys() != event.item_quantities.keys():
+            raise ContentValidationError("purchase quantities and lots list different items")
+        largest = max(sizes.values())
+        for key, lots in listed.items():
+            size, remainder = divmod(event.item_quantities[key], lots)
+            if remainder or not 1 <= size <= largest:
+                raise ContentValidationError("purchase quantities disagree with the listed lots")
+            sizes[key] = size
+    units = tuple(key for key in event.item_ids for _ in range(sizes.get(key, 1)))
+    quantities = event.item_quantities or Counter(units)
+    return event.model_copy(update={"item_ids": units, "item_quantities": quantities})
+
+
 def parse_any_event(data: Mapping[str, object]) -> Event | None:
     """Rebuild one serialized event, kernel or crawl, skipping types and codes this version doesn't define.
 
@@ -6353,6 +6373,10 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
     a log you are replaying, a stream you received over a network, or a file you are analyzing.
     [`load_game`][osrlib.persistence.load_game] calls it for each entry in a save's event log, and
     keeps the raw record for an entry that returns `None`.
+
+    When reading an older log, the parser infers [`GameOverEvent.cause`][osrlib.crawl.events.GameOverEvent.cause]
+    from the old reason. It expands purchase lots to one ID per unit in
+    [`ItemAcquiredEvent.item_ids`][osrlib.crawl.events.ItemAcquiredEvent.item_ids].
 
     A newer osrlib can add event types, and message codes on an existing type, within the same
     schema version. For an `event_type` this version has no class for, or a well-formed `code` that
@@ -6392,7 +6416,10 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
         # None
         ```
     """
-    return _parse_record(data, _all_classes_by_type(), "event")
+    event = _parse_record(data, _all_classes_by_type(), "event")
+    if isinstance(event, ItemAcquiredEvent) and event.origin == "purchase":
+        return _purchase_units(event)
+    return event
 
 
 _WITHHELD_FROM_PLAYERS: dict[type[Event], dict[str, object]] = {

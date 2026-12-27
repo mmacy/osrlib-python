@@ -7,7 +7,7 @@ round after round, with nobody able to act.
 
 **The contract.** A member *stands* while they are neither dead nor petrified. When a command's events petrify or kill
 a party member and no member is left standing, the session ends in `game_over` with the usual `GameOverEvent`, exactly
-as a party wipe by death does: the ending comes last in the result, once, with the reason "the party has fallen", and
+as a party wipe by death does: the ending comes last in the result, once, with the cause `"party_fallen"`, and
 any open encounter or battle clears. In a battle, `battle.ended.defeat` comes just before the ending, as it does when
 the last member dies. The causes include a gaze at the opening of an encounter or in battle, a petrifying bite or
 beak, and a death that leaves only statues behind.
@@ -94,7 +94,7 @@ def _assert_ended(game: GameSession, events) -> None:
     assert game.mode is SessionMode.GAME_OVER, f"the session should have ended, but it is in {game.mode.value}"
     assert game.battle is None and game.encounter is None
     assert events[-1].code == "session.game_over"
-    assert events[-1].reason == "the party has fallen"
+    assert events[-1].cause == "party_fallen"
     assert len(_game_over_events(events)) == 1
 
 

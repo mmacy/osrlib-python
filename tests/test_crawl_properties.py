@@ -1181,7 +1181,6 @@ PLAYER_VIEW_KEYS = {
     "door_targets",
     "search_rejections",
     "piles",
-    "emptied_caches",
     "effects",
     "spell_names",
     "reversed_spell_names",

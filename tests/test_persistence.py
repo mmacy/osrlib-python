@@ -33,7 +33,13 @@ from osrlib.crawl.commands import (
     UnequipItem,
 )
 from osrlib.crawl.dungeon import Direction
-from osrlib.crawl.events import AdventureCompletedEvent, AdventureXpAwardEvent
+from osrlib.crawl.events import (
+    AdventureCompletedEvent,
+    AdventureXpAwardEvent,
+    GameOverEvent,
+    ItemAcquiredEvent,
+    parse_any_event,
+)
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, ReplayVersionError, SaveVersionError
@@ -42,6 +48,7 @@ from osrlib.persistence import (
     load_game,
     migrate_4_to_5,
     migrate_5_to_6,
+    migrate_6_to_7,
     replay_game,
     replay_session,
     save_game,
@@ -229,7 +236,8 @@ class TestOpening:
         game = GameSession.new(build_party(), build_adventure(), seed=7)
         document = save_game(game)
         opening = document["payload"]["run"]["opening"]
-        assert document["schema_version"] == 6 and not {"campaign_id", "run_number"} & opening.keys()
+        document["schema_version"] = 6
+        assert not {"campaign_id", "run_number"} & opening.keys()
         loaded = load_game(document)
         assert loaded.execute(LeaveAdventure()).accepted and game.execute(LeaveAdventure()).accepted
         assert save_game(loaded) == save_game(game) == save_game(replay_session(save_game(loaded)))
@@ -817,3 +825,42 @@ class TestSchemaSix:
         document["payload"]["party"]["members"][0][field] = bad
         with pytest.raises(ContentValidationError):
             load_game(document)
+
+
+class TestSchemaSeven:
+    @pytest.fixture
+    def purchase_and_fall(self):
+        path = Path(__file__).parent / "saves" / "purchase_and_fall_3.2.0.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (6, "3.2.0")
+        return document
+
+    def test_game_over_loses_only_the_reason(self, purchase_and_fall):
+        payload = purchase_and_fall["payload"]
+        original = copy.deepcopy(payload)
+        old = original["run"]["event_log"][-1]
+        assert old["reason"] == "the party has fallen"
+        migrated = migrate_6_to_7(payload)
+        assert payload == original
+        assert migrated["run"]["event_log"][-1] == {key: value for key, value in old.items() if key != "reason"}
+        event = load_game(purchase_and_fall).event_log[-1]
+        assert event == GameOverEvent(cause="party_fallen")
+        assert "reason" not in event.model_dump()
+
+    def test_purchase_expands_each_lot_in_command_order(self, purchase_and_fall):
+        old = purchase_and_fall["payload"]["run"]["event_log"][0]
+        assert old["item_ids"] == ["torch", "sword", "torch"]
+        loaded = load_game(purchase_and_fall)
+        event = loaded.event_log[0]
+        assert isinstance(event, ItemAcquiredEvent) and event == parse_any_event(old)
+        assert event.item_ids == ("torch",) * 6 + ("sword",) + ("torch",) * 6
+        assert dict(event.item_quantities) == {"torch": 12, "sword": 1}
+        migrated = migrate_6_to_7(purchase_and_fall["payload"])
+        assert migrated["run"]["event_log"][0] == event.model_dump(mode="json")
+        upgraded = save_game(loaded)
+        assert upgraded["schema_version"] == 7
+        assert upgraded["payload"]["run"]["command_log"] == purchase_and_fall["payload"]["run"]["command_log"]
+        assert save_game(load_game(upgraded)) == upgraded
+
+    def test_replay_recreates_the_migrated_events_from_the_commands(self, purchase_and_fall):
+        assert session_state(replay_session(purchase_and_fall)) == session_state(load_game(purchase_and_fall))

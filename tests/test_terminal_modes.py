@@ -116,7 +116,7 @@ def assert_session_ended(session: GameSession, events) -> None:
     assert session.mode is SessionMode.GAME_OVER
     assert session.battle is None and session.encounter is None
     assert getattr(events[-1], "code", None) == "session.game_over"
-    assert events[-1].reason == "the party has fallen"
+    assert events[-1].cause == "party_fallen"
     assert len(game_over_events(events)) == 1
     # The trigger is the death, not the state: nothing among the corpses ends the
     # session a second time.

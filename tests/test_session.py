@@ -1311,14 +1311,15 @@ class TestPlayerWorldKnowledge:
             for feature in world_level(session).features
             if feature.description == "An offering bowl bound to the shrine."
         )
-        assert "vault:1:area_cache" not in session.view(Visibility.PLAYER).emptied_caches
+        assert not public.emptied
         assert "area_cache" not in {feature.id for feature in world_level(session).features}
         result = session.execute(TakeTreasure(feature_id="area_cache"))
         assert result.accepted, [rejection.code for rejection in result.rejections]
         assert "vault:1:area_cache" in session.dungeon_state.emptied_caches
-        assert "vault:1:area_cache" in session.view(Visibility.PLAYER).emptied_caches
-        assert "area_cache" not in {feature.id for feature in world_level(session).features}
-        assert public.id in {feature.id for feature in world_level(session).features}
+        assert next(feature for feature in world_level(session).features if feature.id == public.id).emptied
+        view = session.view(Visibility.PLAYER)
+        assert "emptied_caches" not in view.model_dump()
+        assert "area_cache" not in view.model_dump_json()
 
     def test_projecting_world_knowledge_is_read_only_and_deterministic(self):
         session = feature_view_session()

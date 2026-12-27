@@ -44,7 +44,7 @@ def test_one_purchase_that_names_an_item_twice_leaves_one_stack():
     result = game.execute(PurchaseEquipment(character_id=LEAD, item_ids=("torch", "torch", "sword", "sword")))
     assert result.accepted
     (event,) = [event for event in result.events if isinstance(event, ItemAcquiredEvent)]
-    assert event.item_ids == ("torch", "torch", "sword", "sword")
+    assert event.item_ids == ("torch",) * 12 + ("sword", "sword")
     assert dict(event.item_quantities) == {"torch": 12, "sword": 2}
     assert len(_stacks(game, "torch")) == 1 and sum(_stacks(game, "torch")) == torches + 12
     assert _stacks(game, "sword") == [2]
