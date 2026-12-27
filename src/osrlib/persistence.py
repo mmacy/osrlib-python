@@ -410,7 +410,7 @@ def migrate_6_to_7(payload: dict) -> dict:
                 entry.pop("reason", None)
         elif entry.get("event_type") == "item_acquired" and entry.get("origin") == "purchase":
             # Re-saving a pre-2.19 purchase filled in {} without expanding its lots. Each command
-            # accounts for one event. If a listener supplied an identical record, the engine's own record wins.
+            # accounts for one event. If a listener logged an identical record, the first one in the log wins.
             key = _purchase_key(entry)
             matched = key if key is not None and purchases[key] > 0 else None
             record = entry
