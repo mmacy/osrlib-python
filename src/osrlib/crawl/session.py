@@ -973,6 +973,9 @@ class GameSession:
         # The traps that have rolled their spring die in the command being run, which `_arrival._spring_check` reads so
         # a trap rolls at most once in a command. `execute` empties it. A save doesn't include it.
         self._rolled_traps: set[str] = set()
+        # The dead whom the command being run laid on the grid of a battle on a hex, who fell before it (see
+        # `_tactical_battle._lay_bodies`). A save doesn't include it.
+        self._bodies_laid: set[str] = set()
         # The round of each death on the road during the command under way, which can end long after it.
         self._death_rounds: dict[str, int] = {}
         # The confused combatants who made this battle round's confusion save, so act with free will until the round
@@ -1948,6 +1951,7 @@ class GameSession:
             else frozenset()
         )
         self._rolled_traps = set()
+        self._bodies_laid = set()
         fallen_before = frozenset()
         if self.battle is not None and self.battle.grid is not None:
             from osrlib.crawl import _tactical_monsters
@@ -1979,6 +1983,7 @@ class GameSession:
             # A creature that came back to life during the command, however it did, takes a free square first.
             from osrlib.crawl import _tactical_monsters
 
+            fallen_before |= self._bodies_laid
             events.extend(_tactical_monsters._stand_risen(self, self.battle.grid, fallen_before))
             events.extend(_tactical_turns._carry_on(self))
             if self.battle is not None and self.battle.grid is not None:
@@ -2344,7 +2349,8 @@ class GameSession:
         front rank differ from `ranks_before`, the fields the battle had before the command, a
         [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] states the new ones and the session
         records them as stated, so the next round compares against them. A command that ended the battle, or left
-        nobody standing, gets no ranks event, because the battle is over. The call takes no draw.
+        nobody standing, gets no ranks event, because the battle is over. A command that moved the battle to the grid
+        gets none either, because a grid has squares instead of ranks. The call takes no draw.
 
         Args:
             events: The command's events.
@@ -2355,7 +2361,7 @@ class GameSession:
         if self.battle is None or self.encounter is None:
             return []
         battle._note_damage(self, events)
-        if not _anyone_standing(self.party):
+        if self.battle.grid is not None or not _anyone_standing(self.party):
             return []
         ranks_after = battle._current_rank_fields(self)
         if ranks_after == ranks_before:

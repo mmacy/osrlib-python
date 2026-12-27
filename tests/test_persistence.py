@@ -48,6 +48,7 @@ from osrlib.persistence import (
     session_state,
 )
 from osrlib.versioning import SCHEMA_VERSION, engine_version
+from test_battle import hold_all
 
 SEED = 424_242
 
@@ -554,6 +555,33 @@ class TestSchemaFiveRenamesTheAbstractBattle:
         )
         assert restored.execute(hold).accepted
         assert save_game(restored)["schema_version"] == SCHEMA_VERSION
+
+
+class TestABattleOnAHex:
+    def test_a_save_written_by_3_2_0_in_yards_moves_to_the_grid_when_it_plays_on(self):
+        path = Path(__file__).parent / "saves" / "hex_battle_3.2.0.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (6, "3.2.0")
+        session = load_game(document)
+        assert (session.mode, session.battle.grid) == (SessionMode.BATTLE, None)
+        near, far = session.encounter.groups
+        assert (near.distance_feet, far.distance_feet) == (180, 640)
+        assert session.execute(ResolveBattleRound(declarations=hold_all(session))).accepted
+        assert session.mode is SessionMode.TACTICAL
+        assert session.battle.grid.approaching == {far.id: 580}
+        assert session_state(load_game(save_game(session))) == session_state(session)
+
+        def refused(match: str, edit) -> None:
+            broken = save_game(session)
+            edit(broken["payload"]["run"]["battle"]["grid"])
+            with pytest.raises(ContentValidationError, match=match):
+                load_game(broken)
+
+        refused("approaching", lambda grid: grid["approaching"].update({near.id: 200}))
+        refused("approaching", lambda grid: grid["approaching"].update({"group-9999": 200}))
+        refused("approaching", lambda grid: grid["approaching"].update({far.id: 120}))
+        refused("opened_after", lambda grid: grid.update(opened_after=99))
+        refused("already on the field, waiting", lambda grid: grid["waiting"].append(far.monster_ids[0]))
 
 
 class TestSchemaSix:

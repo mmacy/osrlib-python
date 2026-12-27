@@ -16,7 +16,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import NpcPartyEncounterEntry, ReactionResult
 from osrlib.core.wilderness import WILDERNESS_STREAM
-from osrlib.crawl import _flight, exploration
+from osrlib.crawl import _flight, battle, exploration
 from osrlib.crawl._away import _carry_on_options
 from osrlib.crawl.adventure import (
     Adventure,
@@ -37,6 +37,7 @@ from osrlib.crawl.commands import (
     CastSpell,
     CompleteQuest,
     DamageMember,
+    DeclareTacticalRound,
     DropItems,
     EndEncounter,
     EndExpedition,
@@ -52,6 +53,7 @@ from osrlib.crawl.commands import (
     LeaveAdventure,
     LeaveBehind,
     LeaveDungeon,
+    MoveCombatant,
     MoveParty,
     OpenDoor,
     Parley,
@@ -67,6 +69,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SetBattlefield,
     SetFlag,
+    SetGroupMorale,
     SetOut,
     SetPartyColumns,
     SetRetainer,
@@ -100,6 +103,7 @@ from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.region import RegionSpec, RouteSpec
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.states import Handoff, Journey
+from osrlib.crawl.tactical import open_field, preview_tactical_turn
 from osrlib.crawl.triggers import (
     DawnDuskPattern,
     FeatureUsedPattern,
@@ -921,7 +925,7 @@ class TestEncountersOnTheRoad:
             ),
         )
         assert game.mode is SessionMode.ENCOUNTER and game.daytime
-        assert refused(game, sample_command(SetBattlefield)) == "tactical.field.abstract"
+        assert codes(play(game, sample_command(SetBattlefield))) == ["tactical.field.stored"]
         survives_a_save_and_a_replay(game)
         play(game, EngageBattle())
         assert game.mode is SessionMode.BATTLE and game.battle.grid is None and game.battle.range_scale == 3
@@ -950,6 +954,123 @@ class TestEncountersOnTheRoad:
         assert game.view("player").piles["pile"].coins == coins
         assert game.setting_state.regions["ashvale"].piles["0103"].coins == coins
         survives_a_save_and_a_replay(game)
+
+    def test_a_tactical_battle_on_a_hex_moves_to_the_grid_at_120_feet(self):
+        game = start(ruleset=Ruleset(combat_mode="tactical"))
+        play(
+            game,
+            SetOut(),
+            GrantItem(character_id=LEAD, item_id="short_bow"),
+            EquipItem(character_id=LEAD, item_id="short_bow"),
+            attackers("orc", 1, 420),
+        )
+        group = game.encounter.groups[0]
+        advance = ResolveBattleRound(
+            declarations=tuple(
+                BattleDeclaration(character_id=who, action="move", move="close", target_group_id=group.id)
+                for who in TEAM
+            )
+        )
+
+        def reach() -> tuple[int, int]:
+            archer = game.view("player").party[0]
+            return archer.encounter_rate_feet, archer.inventory["wielded"][0]["template"]["missile_ranges"]["long"][
+                "max_feet"
+            ]
+
+        play(game, advance)
+        assert (game.mode, reach()) == (SessionMode.BATTLE, (120, 450))
+        assert battle._nearest_member_distance(game, group) == 420 - 120 - 120
+
+        events = codes(play(game, advance))
+        assert (game.mode, reach()) == (SessionMode.TACTICAL, (40, 150)), "the numbers of a dungeon"
+        opened = events.index("tactical.field.open")
+        assert events[opened + 1 :] == ["tactical.combatant.placed"] * 5
+        assert "battle.ranks.changed" not in events[opened:]
+        assert (game.battle.round, game.battle.grid.opened_after, game.battle.advance_feet) == (2, 2, {})
+        seen = game.view("player").encounter
+        assert (seen.groups[0].distance_feet, seen.in_battle, seen.tactical.seen) == (120, True, None)
+        assert refused(game, advance) == "session.command.wrong_mode"
+        survives_a_save_and_a_replay(game)
+        opened = play(game, DeclareTacticalRound())[0]
+        assert (opened.code, opened.round) == ("tactical.round.opened", 3)
+        survives_a_save_and_a_replay(game)
+
+        near = start(ruleset=Ruleset(combat_mode="tactical"))
+        assert codes(play(near, SetOut(), attackers("orc", 1, 120)))[-6:] == [
+            "tactical.field.open",
+            *["tactical.combatant.placed"] * 5,
+        ]
+        assert (near.mode, near.battle.grid.opened_after) == (SessionMode.TACTICAL, 0)
+
+    def test_a_member_closes_with_a_runner_but_stops_120_feet_from_a_group_that_will_fight(self):
+        game = start(ruleset=Ruleset(combat_mode="tactical"))
+        play(
+            game,
+            SetOut(),
+            GrantItem(character_id=LEAD, item_id="sword"),
+            EquipItem(character_id=LEAD, item_id="sword"),
+            attackers("orc", 1, 240),
+            SpawnMonsters(template_id="ogre", count_fixed=1, distance_feet=600),
+        )
+        orc, ogre = game.encounter.groups
+        strike = BattleDeclaration(character_id=LEAD, action="attack", move="close", target_group_id=orc.id)
+        charge = ResolveBattleRound(declarations=hold_all(game, extra=(strike,)))
+        assert refused(game, charge) == "combat.attack.out_of_reach"
+        orc.fleeing = True
+        orc.distance_feet = 100
+        grant_condition(game.combatant(orc.monster_ids[0]), Condition.PARALYSED, None)
+        events = play(game, charge)
+        assert any(event.event_type == "attack_rolled" and event.attacker_id == LEAD for event in events)
+        assert (game.mode, game.battle.advance_feet[LEAD]) == (SessionMode.BATTLE, 95)
+        assert ogre.distance_feet > 120 + 95
+
+    def test_a_near_group_that_wont_fight_leaves_the_battle_abstract(self):
+        game = start(ruleset=Ruleset(combat_mode="tactical"))
+        shy = hostile("orc", 1).model_copy(update={"distance_feet": 60})
+        play(game, SetOut(), shy, SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=700))
+        play(game, SetGroupMorale(group_id=game.encounter.groups[0].id, score=2))
+        events = codes(play(game, EngageBattle()))
+        assert events[:4] == ["battle.started", "battle.side.fled", "battle.side.escaped", "battle.ranks.changed"]
+        assert (game.mode, game.battle.grid) == (SessionMode.BATTLE, None)
+
+    def test_leaving_the_grid_leads_into_the_same_chase_and_the_day_clears_the_field(self):
+        """A group still on its way counts as a pursuer, wherever it is."""
+
+        def leave(*, pursued: bool) -> tuple[GameSession, list[str]]:
+            game = start(seed=FROM_BATTLE, ruleset=Ruleset(combat_mode="tactical"))
+            play(game, SetOut(), NORTHEAST, hostile("orc", 1), sample_command(SetBattlefield))
+            play(game, EngageBattle(), SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=60))
+            assert list(game.battle.grid.approaching.values()) == [300]
+            field = open_field()
+            play(
+                game,
+                SetBattlefield(battlefield=field.battlefield, party_anchor=(1, 12), monster_anchor=(30, 12)),
+            )
+            game.battle.monsters_hold_rounds = 1
+            for group in game.encounter.groups:
+                for monster in () if pursued else group.monster_ids:
+                    grant_condition(game.combatant(monster), Condition.PARALYSED, None)
+            events = play(game, DeclareTacticalRound())
+            while game.mode is SessionMode.TACTICAL:
+                who = game.view("player").encounter.tactical.acting[0]
+                turn = preview_tactical_turn(game, who)
+                way = turn.exits[0]
+                events = play(
+                    game, MoveCombatant(character_id=who, path=turn.path(way.square, exit=way.exit), exit=way.exit)
+                )
+            return game, codes(events)
+
+        game, events = leave(pursued=True)
+        fled = events.index("battle.ended.fled")
+        assert events[fled : fled + 3] == ["battle.ended.fled", "encounter.evasion.rolled", "encounter.evasion.pursuit"]
+        assert (game.mode, game.battle, game.encounter.flight.days) == (SessionMode.ENCOUNTER, None, 1)
+        assert game.encounter.supplied_field is None
+        survives_a_save(game)
+        game, events = leave(pursued=False)
+        fled = events.index("battle.ended.fled")
+        assert events[fled : fled + 2] == ["battle.ended.fled", "encounter.evasion.succeeded"]
+        assert game.mode is SessionMode.TRAVELING
 
     def test_an_authored_bow_can_share_a_boundary_between_bands(self):
         bands = MissileRanges(
@@ -984,6 +1105,29 @@ class TestEncountersOnTheRoad:
         assert [group.lit for group in game.view("player").encounter.groups] == [True, False]
         play(game, ResolveBattleRound(declarations=hold_all(game)), EndEncounter(outcome="departed"))
         assert game.mode is SessionMode.TRAVELING and not game.party_light()[0]
+
+    def test_on_the_grid_the_campfire_burns_at_the_partys_anchor(self):
+        game = start(ruleset=Ruleset(combat_mode="tactical"))
+        play(game, SetOut(), AdvanceTime(n=14 * HOUR, unit="round"))
+        start_encounter(
+            game,
+            groups=[("goblin", game.spawn("goblin", 1)), ("orc", game.spawn("orc", 1))],
+            kind="wandering",
+            distance_feet=20,
+            campfire=True,
+            party_aware=True,
+            monsters_roll_surprise=False,
+            pinned_stance=ReactionResult.ATTACKS,
+        )
+        grid = game.battle.grid
+        x, y = grid.party_anchor
+        for group, squares in zip(game.encounter.groups, (4, 9), strict=True):
+            there = grid.positions[group.monster_ids[0]].model_copy(update={"square": (x + squares, y)})
+            grid.positions = {**grid.positions, group.monster_ids[0]: there}
+        assert [(group.distance_feet, group.lit) for group in game.view("player").encounter.groups] == [
+            (20, True),
+            (45, False),
+        ]
 
     @pytest.mark.parametrize(("columns", "width"), [(None, 3), (2, 2)])
     def test_only_the_orcs_facing_the_front_row_and_its_ends_can_strike(self, columns, width):

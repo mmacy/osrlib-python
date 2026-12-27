@@ -42,7 +42,9 @@ from osrlib.crawl.commands import (
     MoveCombatant,
     SessionMode,
     SetBattlefield,
+    SetOut,
     SpawnMonsters,
+    SpawnNpcParty,
     TacticalAction,
     TacticalDeclaration,
     TakeTacticalAction,
@@ -52,6 +54,7 @@ from osrlib.crawl.dungeon import Direction
 from osrlib.crawl.events import SpellDeclaredEvent, player_copy
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, replay_game, save_game, session_state
+from test_hand_off import play
 from test_tactical_attacks import toughen
 from test_tactical_battle import (
     ALL_RULESETS,
@@ -66,11 +69,13 @@ from test_tactical_battle import (
     GameSession_new,
     corridor_adventure,
     corridor_session,
+    finish_round,
     monster_ids,
     put,
     refused_without_change,
     where,
 )
+from test_travel import start
 
 ROOM = Battlefield(width=12, height=4, exits=("0,1:west", "0,2:west"))
 """An open room 60' by 20' with a way out on its west side."""
@@ -980,6 +985,28 @@ class TestRulings:
             raise AssertionError("the goblin never saved")
         cell = _cell_ref(session, session.battle.grid.field.cell_of((25, 0)))
         assert session.ledger.active_on(cell, "silence")
+
+    def test_a_stationary_silence_stops_every_cast_on_a_hex(self):
+        session = start(seed=2, ruleset=PHASES)
+        for member in session.party.members:
+            toughen(member, 500)
+        play(session, SetOut(), SpawnNpcParty(party_kind="basic", count_fixed=1, distance_feet=60), EngageBattle())
+        npc = session.combatant("npc-0001")
+        assert npc.class_id == "magic_user"
+        npc.level = 5
+        toughen(npc, 50)
+        npc.memorized_spells = (MemorizedSpell(spell_id="fire_ball"),) * 2
+        session.member(MAGIC_USER).memorized_spells = [MemorizedSpell(spell_id="magic_missile")]
+        open_round(session, casting(spell_id="magic_missile"))
+        assert npc.id in session.battle.grid.round.npc_casts
+        site = f"encounter:{session.encounter.groups[0].id}"
+        enchant(session, site, EffectDefinition(kind="silence", duration_unit="turn", duration_amount=12))
+        aimed = {"spell_id": "magic_missile", "spell_mode": "missiles", "targets": (npc.id,)}
+        refuse(session, MAGIC_USER, "cast", "magic.cast.silenced_area", **aimed)
+        (fizzled,) = [event for event in finish_round(session) if event.code == "magic.cast.fizzled"]
+        assert (fizzled.caster_id, fizzled.reason) == (npc.id, "magic.cast.silenced_area")
+        assert len(npc.memorized_spells) == 1
+        assert "battle.spell.declared" not in [event.code for event in open_round(session)]
 
 
 # ---------------------------------------------------------------------- items, turning, giving, and waking

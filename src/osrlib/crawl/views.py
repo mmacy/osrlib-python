@@ -2261,7 +2261,10 @@ class EncounterGroupView(_Model):
     invisible, in the light or not. Those monsters are the ones
     [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] lists, so the number shows nothing that the
     battlefield doesn't. It's `None` while the party sees no monster of the group on the field, which covers a group
-    whose monsters are all invisible, dead, or gone, and a battle with no member on the field."""
+    whose monsters are all invisible, dead, or gone, and a battle with no member on the field. On a wilderness hex, a
+    group that's still approaching the field has the distance
+    [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] reports, always more than 120 feet, while it has
+    a living monster."""
     visible_conditions: tuple[str, ...]
     """The conditions visible on the living members of the group, as
     [`Condition`][osrlib.core.effects.Condition] serialized values, sorted and deduplicated so
@@ -2906,7 +2909,10 @@ class EncounterView(_Model):
     While populated, abstract-battle fields (`declarers`, `front_rank`, `ranks`, `can_hide`, `can_back_stab`,
     `advance_feet`, and each group's `member_distance_feet` and `front_rank`) remain empty, and each group's
     [`distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] reports grid distance to its listed
-    non-invisible monsters (`None` when none are on the field)."""
+    non-invisible monsters (`None` when none are on the field), or how far off a group on a hex still is.
+
+    On a hex, an abstract battle can move to the grid between two rounds. Every rate, range, and distance in the view
+    then changes to its grid value, so read the view again."""
 
 
 class TacticalCombatantView(_Model):

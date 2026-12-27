@@ -15,7 +15,7 @@ from crawl_fixtures import STOCK_ROSTER, build_adventure, build_party
 from osrlib.core import tactical as kernel
 from osrlib.core.character import party_to_document
 from osrlib.core.combat import COMBAT_STREAM
-from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, kill
 from osrlib.core.events import Visibility
 from osrlib.core.items import Coins
 from osrlib.core.ruleset import Ruleset
@@ -24,6 +24,7 @@ from osrlib.core.tactical import Battlefield, Facing
 from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
+    AdvanceTime,
     BattleDeclaration,
     DamageMember,
     DeclareTacticalRound,
@@ -37,7 +38,9 @@ from osrlib.crawl.commands import (
     ResolveBattleRound,
     SessionMode,
     SetBattlefield,
+    SetGroupMorale,
     SetMemberCondition,
+    SetOut,
     SetRetainer,
     SpawnMonsters,
     TacticalDeclaration,
@@ -56,6 +59,9 @@ from osrlib.crawl.session import MONSTER_ACTION_STREAM
 from osrlib.crawl.tactical import CombatantSquare
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, replay_game, save_game, session_state
+from test_battle import hold_all
+from test_hand_off import play
+from test_travel import attackers, start
 
 PHASES = Ruleset(combat_mode="tactical")
 COMBATANTS = Ruleset(combat_mode="tactical", tactical_side_turns="combatants")
@@ -783,6 +789,151 @@ class TestEntering:
         result = session.execute(DeclareTacticalRound())
         assert "tactical.combatant.entered" in codes(result)
         assert waiting[0] in session.battle.grid.positions
+
+
+# ---------------------------------------------------------------------- a battle on a hex
+
+
+def hex_session(*spawns, hold=False, seed=3):
+    """A tactical game on a hex, with the monsters attacking and nobody surprised."""
+    session = start(seed=seed, ruleset=PHASES)
+    play(session, SetOut(), *spawns)
+    if hold:
+        session.battle.monsters_hold_rounds = 1
+    return session
+
+
+def reinforcements(distance: int, count: int = 1, template: str = "orc") -> SpawnMonsters:
+    return SpawnMonsters(template_id=template, count_fixed=count, distance_feet=distance)
+
+
+def approached(events) -> list[tuple[str, int]]:
+    return [(event.group_id, event.distance_feet) for event in events if event.code == "tactical.group.approached"]
+
+
+def entered(events) -> list[str]:
+    return [event.combatant_id for event in events if event.code == "tactical.combatant.entered"]
+
+
+class TestApproaching:
+    def test_a_group_comes_nearer_each_round_and_enters_at_120_feet(self):
+        session = hex_session(attackers("orc", 1, 120), hold=True)
+        play(session, reinforcements(300, count=2), reinforcements(60))
+        grid = session.battle.grid
+        _, far, near = session.encounter.groups
+        assert (grid.approaching, grid.waiting) == ({far.id: 300}, near.monster_ids), "each monster is queued once"
+        for viewer in Visibility:
+            assert session.view(viewer).encounter.groups[1].distance_feet == 300
+        session = load_game(save_game(session))
+
+        held = [*play(session, DeclareTacticalRound()), *finish_round(session)]
+        assert (approached(held), entered(held)) == ([], near.monster_ids)
+        moved = [*play(session, DeclareTacticalRound()), *finish_round(session)]
+        assert (approached(moved), entered(moved)) == ([(far.id, 180)], [])
+        arrived = play(session, DeclareTacticalRound())
+        assert (approached(arrived), entered(arrived)) == ([(far.id, 120)], far.monster_ids)
+        assert not session.battle.grid.approaching
+        assert "approaching" not in save_game(session)["payload"]["run"]["battle"]["grid"]
+
+    def test_the_nearest_group_arrives_at_once_when_no_monster_is_left_on_the_field(self):
+        session = hex_session(attackers("orc", 1, 120))
+        play(session, reinforcements(600), reinforcements(500), reinforcements(60))
+        first, far, nearer, waiting = session.encounter.groups
+        kill(session.combatant(first.monster_ids[0]))
+        events = play(session, DeclareTacticalRound())
+        assert approached(events) == [(far.id, 480), (nearer.id, 380)], "one is waiting"
+        finish_round(session)
+        for monster_id in waiting.monster_ids:
+            kill(session.combatant(monster_id))
+        events = play(session, DeclareTacticalRound())
+        assert approached(events) == [(far.id, 360), (nearer.id, 120)]
+        assert entered(events) == nearer.monster_ids
+
+    def test_a_group_that_runs_escapes_and_leaves_its_helpless_behind(self):
+        session = hex_session(attackers("orc", 1, 120))
+        play(session, reinforcements(400, count=2))
+        near, far = session.encounter.groups
+        runner, helpless = far.monster_ids
+        far.fleeing = True
+        paralyse(session.combatant(helpless))
+        events = play(session, DeclareTacticalRound())
+        assert [event.group_id for event in events if event.code == "battle.side.escaped"] == [far.id]
+        left = session.encounter.groups[-1]
+        assert (left.monster_ids, session.battle.grid.approaching) == ([helpless], {left.id: 400})
+        assert not approached(events), "nobody in the group can move"
+        load_game(save_game(session))
+        finish_round(session)
+        kill(session.combatant(near.monster_ids[0]))
+        kill(session.combatant(helpless))
+        events = play(session, AdvanceTime(n=1, unit="round"), DeclareTacticalRound())
+        events.extend(finish_round(session))
+        assert "battle.ended.victory" in [event.code for event in events]
+
+    def test_a_group_the_referee_sends_away_stops_approaching(self):
+        session = hex_session(attackers("orc", 1, 120))
+        play(session, reinforcements(400))
+        far = session.encounter.groups[1]
+        play(session, SetGroupMorale(group_id=far.id, score=2))
+        assert far.fled and not session.battle.grid.approaching
+        load_game(save_game(session))
+
+    def test_a_waiting_monster_enters_past_the_squares_the_party_holds(self):
+        session = hex_session(attackers("orc", 1, 120))
+        play(session, reinforcements(60))
+        grid = session.battle.grid
+        x, y = grid.monster_anchor
+        crowd = [member.id for member in session.party.members]
+        crowd += [session.spawn("goblin", 1)[0].id for _ in range(5)]
+        session.encounter.groups[0].monster_ids += crowd[4:]
+        ring = [(x + dx, y + dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+        put(session, **{who.replace("-", "_"): square for who, square in zip(crowd, ring, strict=True)})
+        late = session.encounter.groups[1].monster_ids
+        assert entered(play(session, DeclareTacticalRound())) == late
+        placed = next(event for event in session.event_log if event.code == "tactical.combatant.entered")
+        assert placed.square == (x, y - 2), "the first of the nearest, by row and then column"
+
+
+class TestTheSwitch:
+    def test_a_monster_that_fell_before_it_lies_on_the_field(self):
+        session = hex_session(attackers("orc", 2, 180))
+        group = session.encounter.groups[0]
+        slain, other = group.monster_ids
+        play(session, SetGroupMorale(group_id=group.id, score=12))
+        kill(session.combatant(slain))
+        round_ = play(session, ResolveBattleRound(declarations=hold_all(session)))
+        placed = [event.combatant_id for event in round_ if event.code == "tactical.combatant.placed"]
+        assert other in placed and slain not in placed
+        tactical = session.view(Visibility.PLAYER).encounter.tactical
+        assert where(session, slain) == where(session, other), "a body fills no square"
+        assert [body.id for body in tactical.bodies] == [slain]
+        load_game(save_game(session))
+
+    def test_a_spawn_near_the_party_causes_it(self):
+        session = hex_session(attackers("orc", 1, 600))
+        assert session.mode is SessionMode.BATTLE
+        events = play(session, reinforcements(90))
+        assert [event.code for event in events[-6:]] == ["tactical.field.open", *["tactical.combatant.placed"] * 5]
+        field = next(event for event in events if event.code == "tactical.field.open")
+        shown = player_copy(field)
+        assert (shown.width, shown.height) == (37, 25)
+        assert session.battle.grid.approaching == {session.encounter.groups[0].id: 600}
+
+    def test_the_referee_can_supply_the_field_until_the_first_round_on_the_grid(self):
+        session = hex_session(attackers("orc", 1, 180))
+        field = SetBattlefield(battlefield=ROOM, party_anchor=(2, 1), monster_anchor=(9, 1))
+        assert [event.code for event in play(session, field)] == ["tactical.field.stored"]
+        events = play(session, ResolveBattleRound(declarations=hold_all(session)), reinforcements(400))
+        assert "tactical.field.supplied" in [event.code for event in events]
+        approaching = dict(session.battle.grid.approaching)
+        for anchor in ((10, 2), (9, 1)):
+            play(session, field.model_copy(update={"monster_anchor": anchor}))
+            grid = session.battle.grid
+            assert (grid.monster_anchor, grid.opened_after, grid.approaching) == (anchor, 1, approaching)
+        session.battle.monsters_hold_rounds = 1
+        play(session, DeclareTacticalRound())
+        refused_without_change(session, field, "tactical.field.round_declared")
+        finish_round(session)
+        refused_without_change(session, field, "tactical.field.round_declared")
 
 
 # ---------------------------------------------------------------------- leaving by an exit

@@ -35,6 +35,7 @@ from osrlib.crawl._tactical_battle import (
     _group_of,
     _is_member,
     _members_by_id,
+    _on_hex,
     _present,
     _visible_enemies,
 )
@@ -576,12 +577,21 @@ def _npc_targets(session, grid: TacticalBattle, npc, mode, cast: NpcCast) -> tup
     return [target] * _npc_missiles(mode, npc.level), distance
 
 
+def _hex_silence(session) -> bool:
+    """Whether a stationary *silence* lies on the site of a battle on a hex, where no NPC can cast either."""
+    from osrlib.crawl._spells import _in_stationary_silence
+
+    return _on_hex(session) and _in_stationary_silence(session)
+
+
 def _npc_cast_refused(session, grid: TacticalBattle, npc, spell, mode, cast: NpcCast) -> bool:
     """Whether the rules refuse the NPC's cast now, by its target's checks and `validate_cast`, measured on the grid."""
     from osrlib.core.spells import caster_profile, validate_cast
     from osrlib.crawl._spells import _cast_context
     from osrlib.crawl.battle import _npc_target_rejection
 
+    if _hex_silence(session):
+        return True
     target = session.registry().get(cast.target_id) if cast.target_id is not None else None
     if cast.target_id is not None and target is None:
         return True
@@ -828,9 +838,11 @@ def _npc_cast(session, grid: TacticalBattle, npc) -> list[Event]:
     """Resolve an NPC's declared cast on its turn through the abstract battle's `_resolve_npc_cast`, placed on the grid.
 
     The targets and the distance are found again where everyone stands now, so a cast whose target moved out of range
-    or out of sight fizzles, losing the memorized copy, as a member's does.
+    or out of sight fizzles, losing the memorized copy, as a member's does. So does one that a *silence* has reached
+    since the NPC declared it.
     """
-    from osrlib.crawl.battle import MonsterAction, _npc_cast_ready, _resolve_npc_cast
+    from osrlib.core.spells import disrupt_casting
+    from osrlib.crawl.battle import MonsterAction, _fizzle_event, _npc_cast_ready, _resolve_npc_cast
 
     round_ = _round(grid)
     cast = round_.npc_casts.get(npc.id)
@@ -844,6 +856,11 @@ def _npc_cast(session, grid: TacticalBattle, npc) -> list[Event]:
     if ready is None:
         return []
     before = _unseen(session, grid)
+    if _hex_silence(session):
+        spell_id = ready.spell.id
+        disrupt_casting(npc, spell_id, reversed=False)
+        fizzled = _fizzle_event(npc.id, spell_id, reversed=False, reason="magic.cast.silenced_area")
+        return _withheld(session, grid, [fizzled], before, npc.id)
     targets, distance = _npc_targets(session, grid, npc, ready.mode, cast)
     events = _resolve_npc_cast(session, npc, group, ready, set(), placed=(targets, distance))
     return _withheld(session, grid, events, before, npc.id)
@@ -1061,7 +1078,7 @@ def _stand_risen(session, grid: TacticalBattle, fallen_before: frozenset[str]) -
     the battle opened does, and it comes on by the rule that brings waiting combatants on (see
     `TacticalBattle.waiting`). The call takes no draw.
     """
-    from osrlib.crawl._tactical_battle import _naming, _remember, _visibility
+    from osrlib.crawl._tactical_battle import _naming, _nearest_free_square, _remember, _visibility
     from osrlib.crawl.events import CombatantPlacedEvent
     from osrlib.crawl.tactical import CombatantSquare
 
@@ -1072,8 +1089,6 @@ def _stand_risen(session, grid: TacticalBattle, fallen_before: frozenset[str]) -
     if not pending:
         return []
     events: list[Event] = []
-    battlefield = grid.battlefield
-    blocked = set(battlefield.blocked)
     for combatant_id in list(pending):
         pending.remove(combatant_id)
         present = _present(session, grid)
@@ -1081,21 +1096,8 @@ def _stand_risen(session, grid: TacticalBattle, fallen_before: frozenset[str]) -
         taken = {square for other, square in present.items() if other != combatant_id and other not in pending}
         if where.square not in taken:
             continue
-        open_squares = [
-            (x, y)
-            for x in range(battlefield.origin[0], battlefield.origin[0] + battlefield.width)
-            for y in range(battlefield.origin[1], battlefield.origin[1] + battlefield.height)
-            if (x, y) not in taken and (x, y) not in blocked
-        ]
-        # `nearest` orders the cheapest free squares by `y`, then `x`, so the first is the tie-break's square.
-        free = _kernel.nearest(battlefield, where.square, open_squares)
-        if free:
-            square = free[0][0]
-        elif open_squares:
-            square = min(
-                open_squares, key=lambda found: (_kernel.distance_points(where.square, found), found[1], found[0])
-            )
-        else:
+        square = _nearest_free_square(grid.battlefield, where.square, taken)
+        if square is None:
             grid.positions = {other: place for other, place in grid.positions.items() if other != combatant_id}
             grid.waiting = [*grid.waiting, combatant_id]
             continue

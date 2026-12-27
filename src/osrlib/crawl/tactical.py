@@ -1,8 +1,9 @@
 """Battlefield derivation, serialized grid state, and player previews for tactical combat.
 
-When [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, dungeon fights run on a
+When [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, fights run on a
 [`Battlefield`][osrlib.core.tactical.Battlefield] of 5-foot squares in the style of SSI's Gold Box games, rather than an
-abstract battle without a map ([`osrlib.crawl.battle`][osrlib.crawl.battle]). Pure grid geometry lives in
+abstract battle without a map ([`osrlib.crawl.battle`][osrlib.crawl.battle]). A dungeon fight starts on one. A fight on
+a wilderness hex moves to one when the sides are within 120 feet. Pure grid geometry lives in
 [`osrlib.core.tactical`][osrlib.core.tactical]. Every function in this module is pure and deterministic: none mutates
 its inputs, advances the game clock, or draws random numbers.
 
@@ -1698,8 +1699,8 @@ class LeftField(_Model):
 class SuppliedField(_Model):
     """Custom battlefield and starting anchors stored by [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield].
 
-    Persisted on [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field] until a
-    tactical battle opens on it. Frozen.
+    Persisted on [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field] for the
+    encounter's tactical battles. Frozen.
 
     Raises:
         pydantic.ValidationError: If either anchor is out of bounds or blocked, or `party_anchor == monster_anchor`.
@@ -1919,7 +1920,8 @@ class TacticalBattle(_Model):
     """Current [`Battlefield`][osrlib.core.tactical.Battlefield], including any doors opened or closed mid-fight."""
     field: DerivedField | None = None
     """Underlying [`DerivedField`][osrlib.crawl.tactical.DerivedField] when derived from a dungeon level, or `None` when
-    supplied via [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield]."""
+    supplied via [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] or on a wilderness hex, where no dungeon cells
+    lie under the squares."""
     party_anchor: Square
     """Party formation anchor square, where waiting party members enter at the start of later rounds."""
     monster_anchor: Square
@@ -1932,8 +1934,9 @@ class TacticalBattle(_Model):
     where regenerating creatures stand back up)."""
     waiting: list[str] = []
     """Combatant IDs queued off-grid (from initial overflow or mid-battle
-    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]); each enters on the nearest free square around its side's
-    anchor before initiative at the start of a round."""
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]); each enters before initiative at the start of a round, on
+    its side's anchor or a free square next to it. When those are taken, it waits on in a dungeon, and on a hex it
+    enters on the nearest free square of the field."""
     left: list[LeftField] = []
     """Combatants that crossed an exit out of the battle, in departure order."""
     round: TacticalRound | None = None
@@ -1947,6 +1950,20 @@ class TacticalBattle(_Model):
     blocked_memory: dict[str, list[Square]] = {}
     """Unseen obstacle squares remembered per monster ID so monster pathfinding routes around invisible party members
     until a visible creature occupies that square."""
+    opened_after: int = Field(default=0, ge=0, exclude_if=lambda rounds: rounds == 0)
+    """How many rounds the battle had counted when the grid opened.
+
+    It's above 0 only on a wilderness hex, where a battle can start as an abstract battle.
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] can replace the field until
+    [`BattleState.round`][osrlib.crawl.battle.BattleState.round] passes it. The serialized grid has the key only when
+    it's above 0."""
+    approaching: dict[str, int] = Field(default={}, exclude_if=lambda groups: not groups)
+    """Each monster group on a wilderness hex that's still on its way to the field, keyed by group ID, with its distance
+    from the party's anchor in feet, always more than [`OPEN_FIELD_FEET`][osrlib.crawl.tactical.OPEN_FIELD_FEET].
+
+    Such a group can't attack or be targeted. It moves nearer as each round is declared, reported by
+    [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent], and its monsters join `waiting` when it arrives.
+    It's always empty in a dungeon, and the serialized grid has the key only when it isn't."""
 
 
 # ---------------------------------------------------------------------- previews

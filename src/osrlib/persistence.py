@@ -143,7 +143,7 @@ from osrlib.crawl.states import (
     _adventure_state_data,
     _Opening,
 )
-from osrlib.crawl.tactical import TacticalBattle
+from osrlib.crawl.tactical import OPEN_FIELD_FEET, TacticalBattle
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
 
@@ -542,7 +542,8 @@ def _open_state_problems(session: GameSession) -> list[str]:
 
     The session opens an encounter whenever it enters `encounter` mode, and an encounter and a battle whenever it
     enters `battle` or `tactical` mode, and only a battle in `tactical` mode has a grid, so these come from a
-    hand-edited or damaged save. The grid's own checks are those of `_grid_problems`. In such a session, the
+    hand-edited or damaged save. On a hex a tactical battle has no dungeon map under its grid, and its range scale is 3
+    until the grid opens. The grid's own checks are those of `_grid_problems`. In such a session, the
     encounter and battle commands refuse with `encounter.none_active` or `battle.none_active`, and play can't go on.
     The session also closes both before it enters any other mode, gives each group an id of its own, puts each monster
     in one group, and gives an encounter a stance as it opens. A save that breaks one of these makes a later view or
@@ -560,7 +561,7 @@ def _open_state_problems(session: GameSession) -> list[str]:
     location = session.dungeon_state.location.kind
     outdoors = location == "wilderness"
     if session.battle is not None:
-        if (session.battle.range_scale == 3) != outdoors:
+        if (session.battle.range_scale == 3) != (outdoors and session.battle.grid is None):
             problems.append("the battle's range_scale disagrees with the party location")
         if session.mode is SessionMode.TACTICAL and session.battle.grid is None:
             problems.append("mode is 'tactical', and the save's battle has no grid")
@@ -568,8 +569,13 @@ def _open_state_problems(session: GameSession) -> list[str]:
             problems.append("mode is 'battle', and the save's battle has a grid, which only a tactical battle has")
         if session.battle.grid is not None and session.encounter is not None:
             problems.extend(_grid_problems(session, session.encounter, session.battle.grid))
-    if session.mode in (SessionMode.EXPLORING, SessionMode.TACTICAL) and location != "dungeon":
+    if session.mode is SessionMode.EXPLORING and location != "dungeon":
         problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    if session.mode is SessionMode.TACTICAL and location != "dungeon":
+        if not outdoors:
+            problems.append("mode is 'tactical', and the party location isn't in a dungeon or on a hex")
+        elif session.ruleset.combat_mode != "tactical":
+            problems.append("mode is 'tactical' on a hex, and the ruleset's combat_mode is 'abstract'")
     if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE) and location == "town":
         problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
     if session.encounter is not None:
@@ -579,9 +585,8 @@ def _open_state_problems(session: GameSession) -> list[str]:
             session.encounter.area_ref is not None
             or session.encounter.entered_from is not None
             or session.encounter.fled_through is not None
-            or session.encounter.supplied_field is not None
         ):
-            problems.append("a wilderness encounter cannot have a dungeon area, door or battlefield")
+            problems.append("a wilderness encounter cannot have a dungeon area or door")
         if outdoors and session.encounter.pursuit is not None:
             problems.append("a wilderness encounter cannot have a pursuit in rounds")
         if session.encounter.flight is not None and not outdoors:
@@ -747,6 +752,45 @@ def _npc_cast_problems(session: GameSession, grid: TacticalBattle) -> list[str]:
     return problems
 
 
+def _approach_problems(
+    session: GameSession, encounter: EncounterState, battle: BattleState, grid: TacticalBattle
+) -> list[str]:
+    """Return a message for each way a grid on a hex disagrees with the battle about the rounds and groups before it.
+
+    A group still on its way to the field hasn't fled, is more than 120 feet away, and has no monster on the field,
+    waiting, or gone by an exit. Every other living monster of a group that hasn't fled is in one of those places,
+    because nothing would ever bring it into the battle. A grid in a dungeon has no such group.
+    """
+    outdoors = session.dungeon_state.location.kind == "wilderness"
+    problems = []
+    if outdoors and grid.field is not None:
+        problems.append("battle grid on a hex has a field built from a dungeon map")
+    if grid.opened_after > battle.round:
+        problems.append(f"battle grid opened_after is {grid.opened_after}, after the battle's round {battle.round}")
+    if grid.approaching and not outdoors:
+        problems.append("battle grid has a group approaching, and the party location isn't on a hex")
+    groups = {group.id: group for group in encounter.groups if not group.fled}
+    placed = {*grid.positions, *grid.waiting, *(left.id for left in grid.left)}
+    for group_id, feet in grid.approaching.items():
+        if group_id not in groups:
+            problems.append(f"battle grid has {group_id!r} approaching, which is no group still in the battle")
+        elif feet <= OPEN_FIELD_FEET:
+            problems.append(
+                f"battle grid has {group_id!r} approaching from {feet} feet, near enough to be on the field"
+            )
+        elif not placed.isdisjoint(groups[group_id].monster_ids):
+            problems.append(
+                f"battle grid has {group_id!r} approaching with a monster already on the field, waiting, or escaped"
+            )
+    if outdoors:
+        for group_id, group in groups.items():
+            for monster_id in group.monster_ids if group_id not in grid.approaching else ():
+                monster = session.combatant(monster_id)
+                if monster_id not in placed and monster is not None and not has_condition(monster, Condition.DEAD):
+                    problems.append(f"battle grid has no place for {monster_id!r}, which is still in the battle")
+    return problems
+
+
 def _grid_problems(session: GameSession, encounter: EncounterState, grid: TacticalBattle) -> list[str]:
     """Return a message for each way a tactical battle's grid disagrees with the rest of the save.
 
@@ -757,7 +801,8 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
     combatants may share a square. The round may only name combatants, its acting member must be in its order with a
     turn not yet over, no movement it records may be below zero, and an open round must be waiting on a party member
     who can act now, because the session settles the order after every command and never saves a round that is
-    waiting on nobody.
+    waiting on nobody. A waiting combatant is listed once and isn't on the field, and on a hex every living monster of a
+    group that hasn't fled is somewhere (see `_approach_problems`).
     """
     from osrlib.crawl import _tactical_doors
     from osrlib.crawl._tactical_battle import _present
@@ -802,6 +847,10 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
     for combatant_id, where in grid.positions.items():
         if not battlefield.in_bounds(where.square) or where.square in blocked:
             problems.append(f"battle grid puts {combatant_id!r} on {where.square}, which is off the field or blocked")
+    if len(set(grid.waiting)) != len(grid.waiting) or not grid.positions.keys().isdisjoint(grid.waiting):
+        problems.append("battle grid waiting names a combatant twice, or one who is on the field")
+    if session.battle is not None:
+        problems.extend(_approach_problems(session, encounter, session.battle, grid))
     if problems:
         return problems
     holders: dict[tuple[int, int], str] = {}

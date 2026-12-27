@@ -98,12 +98,12 @@ SPAWN_AND_PLACE_CARVE_OUTS = {
 # The referee commands that act on an open encounter, so only the three modes that have
 # one accept them: `EndEncounter` closes the encounter, and there's none to close in
 # town, while exploring, or once the session has ended. `SetBattlefield` hands the
-# encounter a field, which only an encounter or a battle on the grid can use.
+# encounter a field, which a battle on a hex can still use after it starts without a grid.
 _OPEN_ENCOUNTER = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL})
 ENCOUNTER_BOUND_CARVE_OUTS = {
     "end_encounter": frozenset(SessionMode) - _OPEN_ENCOUNTER,
     "set_group_morale": frozenset(SessionMode) - _OPEN_ENCOUNTER,
-    "set_battlefield": frozenset(SessionMode) - frozenset({SessionMode.ENCOUNTER, SessionMode.TACTICAL}),
+    "set_battlefield": frozenset(SessionMode) - _OPEN_ENCOUNTER,
     "hold_until_encounter_ends": frozenset(SessionMode) - _OPEN_ENCOUNTER,
 }
 

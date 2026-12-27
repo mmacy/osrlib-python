@@ -564,14 +564,15 @@ def _grid_device_area(session, geometry: _GridGeometry, member, template):
 def _silenced(session, grid: TacticalBattle, member_id: str) -> bool:
     """Whether a stationary *silence* lies on the cell under the member's square, where nobody can cast.
 
-    A field derived from the map has the map's cells under its squares. A supplied field has none, so the party's
-    cell counts, as in an abstract battle.
+    A field derived from the map has the map's cells under its squares. A supplied field and a hex have none, so the
+    party's cell or the encounter's site counts, as in an abstract battle.
     """
     from osrlib.crawl._party_location import _cell_ref
+    from osrlib.crawl._spells import _in_stationary_silence
 
     square = _square(grid, member_id)
     if grid.field is None or square is None:
-        return bool(session.ledger.active_on(_cell_ref(session), "silence"))
+        return _in_stationary_silence(session)
     return bool(session.ledger.active_on(_cell_ref(session, grid.field.cell_of(square)), "silence"))
 
 

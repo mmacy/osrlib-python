@@ -224,7 +224,6 @@ from osrlib.crawl.events import (
     ExhaustionEvent,
     ItemsDroppedEvent,
     MonsterDefeatedEvent,
-    MonsterEscapedEvent,
     ParleyAnsweredEvent,
     PursuitEvent,
     StanceChangedEvent,
@@ -317,9 +316,10 @@ class EncounterGroup(_Model):
     the line moves back to the foremost of them, and every group's distance grows by the same amount,
     as `BattleState.advance_feet` describes.
 
-    In a tactical battle, this stays the distance the encounter opened at, and the combatants' positions are on the
-    grid in [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid]. The player view measures each group's distance
-    there instead, in [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet].
+    In a tactical battle, this stays the distance the group had when the grid opened, and the combatants' positions are
+    on the grid in [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid]. The player view measures each group's
+    distance there instead, in
+    [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet].
 
     During a pursuit, the party runs as one body, and this is the group's distance from the party. A
     pursuing group's distance changes each round as
@@ -583,8 +583,10 @@ class EncounterState(_Model):
     [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], or None.
 
     While it's set, a tactical battle the encounter opens is fought on it instead of on a battlefield built from the
-    dungeon map, and a battle that opens again after a pursuit catches the party is fought on it too. It ends with the
-    encounter. An encounter saved before tactical battles existed loads with it None."""
+    dungeon map, and a battle that opens again after a pursuit catches the party is fought on it too. On a hex, the
+    battle is fought on it once it moves to the grid, and a day of flight clears it, because the party ends the day
+    somewhere else. It ends with the encounter. An encounter saved before tactical battles existed loads with it
+    None."""
 
 
 def _monsters_still_surprised(state: EncounterState) -> bool:
@@ -1315,9 +1317,10 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
 
         battle_module._note_side_triggers(session, group)
         events.extend(battle_module._flee_if_unwilling(session, group))
-        from osrlib.crawl import _tactical_battle
+        from osrlib.crawl import _tactical_battle, _tactical_hex
 
         _tactical_battle._note_arrivals(session, group)
+        events.extend(_tactical_hex._close_in(session))
     return events
 
 
@@ -1399,14 +1402,7 @@ def _run_off(session) -> list[Event]:
 
     events: list[Event] = []
     for group in list(session.encounter.groups):
-        living = battle_module._living_monsters(session, group)
-        if group.fled or not living or not battle_module._group_runs(session, group):
-            continue
-        if all(cannot_move(monster) for monster in living):
-            continue
-        events.extend(battle_module._leave_helpless_behind(session, group))
-        group.fled = True
-        events.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
+        events.extend(battle_module._run_clear(session, group))
     return events
 
 
