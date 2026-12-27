@@ -31,7 +31,6 @@ from osrlib.crawl._tactical_battle import (
     _declared_move,
     _edge_between,
     _engaged_with,
-    _enter_waiting,
     _flee,
     _grid,
     _group_of,
@@ -537,7 +536,7 @@ def _participants(session, grid: TacticalBattle, declarations: dict | None = Non
 
 
 def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl import _tactical_confusion, _tactical_magic, _tactical_monsters
+    from osrlib.crawl import _tactical_confusion, _tactical_hex, _tactical_magic, _tactical_monsters
 
     grid = _grid(session)
     if grid is None or session.encounter is None:
@@ -565,7 +564,13 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
     moves = {member_id: declaration.move for member_id, declaration in declarations.items() if declaration.move}
     events: list[Event] = [TacticalRoundEvent(code="tactical.round.opened", round=state.round, moves=moves), *saves]
     events.extend(_tactical_magic._declared_events(session, declarations.values()))
-    events.extend(_enter_waiting(session, grid))
+    # A group that arrives now enters in the next round, so the party always has a round to answer it.
+    events.extend(_tactical_hex._enter(session, grid))
+    if grid.approaching and not held:
+        came, ended = _tactical_hex._approach(session, grid)
+        events.extend(came)
+        if ended:
+            return [], events
     npc_casts, declared = _tactical_monsters._npc_declarations(session, grid, held)
     events.extend(declared)
     initiative = roll_initiative(

@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
@@ -19,6 +20,7 @@ from osrlib.crawl.commands import (
     MoveParty,
     ResolveBattleRound,
     SessionMode,
+    SetBattlefield,
     SpawnMonsters,
     parse_command,
 )
@@ -98,7 +100,8 @@ SPAWN_AND_PLACE_CARVE_OUTS = {
 # The referee commands that act on an open encounter, so only the three modes that have
 # one accept them: `EndEncounter` closes the encounter, and there's none to close in
 # town, while exploring, or once the session has ended. `SetBattlefield` hands the
-# encounter a field, which only an encounter or a battle on the grid can use.
+# encounter a field, which only an encounter or a battle on the grid can use under every
+# ruleset. A tactical one also accepts it in `battle`, on the way to the grid on a hex.
 _OPEN_ENCOUNTER = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL})
 ENCOUNTER_BOUND_CARVE_OUTS = {
     "end_encounter": frozenset(SessionMode) - _OPEN_ENCOUNTER,
@@ -309,6 +312,10 @@ class TestModes:
     def test_every_command_declares_modes(self):
         for command_class in ALL_COMMAND_CLASSES:
             assert command_class.allowed_modes, command_class.__name__
+
+    def test_a_tactical_ruleset_accepts_a_field_on_the_way_to_the_grid(self):
+        assert SetBattlefield.allowed_modes_under(Ruleset()) == SetBattlefield.allowed_modes
+        assert SetBattlefield.allowed_modes_under(Ruleset(combat_mode="tactical")) == _OPEN_ENCOUNTER
 
     def test_referee_commands_are_legal_everywhere_but_the_carve_outs(self):
         for command_class in ALL_COMMAND_CLASSES:

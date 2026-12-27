@@ -363,7 +363,7 @@ class Ruleset(_Model):
     """
 
     combat_mode: Literal["abstract", "tactical"] = "abstract"
-    """Select how dungeon combat runs: without a map (`"abstract"`) or on a 5-foot grid (`"tactical"`). An adaptation.
+    """Select how combat runs: without a map (`"abstract"`) or on a 5-foot grid (`"tactical"`). An adaptation.
 
     `"abstract"` (default) resolves combat without a map, in the style of *The Bard's Tale* and *Wizardry*: the
     session tracks party ranks and monster-group distances in feet (see [`osrlib.crawl.battle`][osrlib.crawl.battle])
@@ -377,8 +377,11 @@ class Ruleset(_Model):
     [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]. See
     [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/).
 
-    Combat outside a dungeon always runs as an abstract battle regardless of this flag, because tactical grids are
-    derived from dungeon levels. Both modes apply the same B/X combat rules. See
+    Under `"tactical"`, a battle on a wilderness hex uses an open grid once a group that will fight is within 120 feet
+    of a member. If the sides start farther apart, it starts as an abstract battle in `battle` mode and moves to the
+    grid when they come that near, so check the session's mode after every command in a battle.
+
+    Both modes apply the same B/X combat rules. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).
     """
 

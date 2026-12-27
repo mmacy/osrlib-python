@@ -1066,6 +1066,7 @@ GROUP_VIEW_KEYS = {
     "front_rank",
     "lit",
     "seen_by",
+    "approaching",
 }
 """Every key a monster group may have in the player view. A new key is a decision about what the players see."""
 

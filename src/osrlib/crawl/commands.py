@@ -26,11 +26,13 @@ Which commands the session accepts depends on where the party is. A
 the game has ended. A game that returns to an adventure starts in `returning`, which accepts only
 [`ResumeAdventure`][osrlib.crawl.commands.ResumeAdventure]. Each command class lists the modes it's legal in
 under every ruleset as its `allowed_modes` class attribute. The session refuses a command sent in any other mode with
-`session.command.wrong_mode`, before it runs any other check. One command is legal in more modes under
+`session.command.wrong_mode`, before it runs any other check. Two commands are legal in more modes under
 some rulesets, so to find out whether the session accepts a command in the current mode, call
 [`Command.allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's
 ruleset. With [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
-[`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`.
+[`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical`. With
+[`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] set to `"tactical"`,
+[`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] is also legal in `battle`.
 
 There are two kinds of command. A play command is an action the players choose, like moving
 the party or attacking. A referee command is an action the game's referee takes, like granting
@@ -173,7 +175,7 @@ The commands, grouped by what the party is doing:
   with one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] per member. It's
   the only play command that gives the party an order in `battle`. Most referee commands, including
   [`EndEncounter`][osrlib.crawl.commands.EndEncounter], work in `battle` too.
-- Fighting on a dungeon grid (`tactical`): [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+- Fighting on a grid (`tactical`): [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
   [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
   [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn], when the ruleset's
   [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. The referee command
@@ -548,6 +550,8 @@ class SessionMode(_StrEnum):
     """A fight is underway.
     [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] is the only play command
     the session accepts that gives the party an order. Send one per round until the session leaves this mode.
+    When the ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, a fight on a
+    wilderness hex can leave this mode for `tactical` and go on there.
     [`TakeControl`][osrlib.crawl.commands.TakeControl], which only changes who gives a companion's orders, is
     accepted too."""
     GAME_OVER = "game_over"
@@ -575,7 +579,9 @@ class SessionMode(_StrEnum):
 
     TACTICAL = "tactical"
     """A fight is underway on a grid of 5-foot squares, because the ruleset's
-    [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"` and the party is in a dungeon.
+    [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. In a dungeon, every fight starts in this
+    mode. On a wilderness hex, a fight enters it once a group that will fight is within 120 feet of a member, at the
+    start or after some rounds in `battle`, and never goes back.
     [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] opens each round, and
     [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and
     [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] play it, one combatant's turn at a time. The session
@@ -770,8 +776,8 @@ class Command(_Model):
     [`HoldUntilEncounterEnds`][osrlib.crawl.commands.HoldUntilEncounterEnds]. Each command's `Modes:` section lists
     its modes.
 
-    A command's `allowed_modes` are the modes the session accepts it in under every ruleset. One
-    command is legal in more modes under some rulesets, so to offer only the commands the session accepts
+    A command's `allowed_modes` are the modes the session accepts it in under every ruleset. Some
+    commands are legal in more modes under some rulesets, so to offer only the commands the session accepts
     now, call [`allowed_modes_under`][osrlib.crawl.commands.Command.allowed_modes_under] with the session's
     ruleset instead."""
     command_kind: ClassVar[CommandKind]
@@ -831,9 +837,12 @@ class Command(_Model):
         type(command).allowed_modes_under(session.ruleset)` is false exactly when the session refuses the command
         with `session.command.wrong_mode`. For every command it contains
         [`allowed_modes`][osrlib.crawl.commands.Command.allowed_modes], and it holds more modes when the
-        ruleset makes the command legal in them. Only [`ReadyItem`][osrlib.crawl.commands.ReadyItem] does so
-        today: with [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off,
-        it is also legal in `battle` and `tactical`.
+        ruleset makes the command legal in them. Two commands do so today:
+
+        - [`ReadyItem`][osrlib.crawl.commands.ReadyItem] is also legal in `battle` and `tactical` with
+          [`Ruleset.readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] off.
+        - [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] is also legal in `battle` with
+          [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] set to `"tactical"`.
 
         Use this method to list the commands the session accepts now, as a client that offers commands or an
         HTTP API that serves them does. Use `allowed_modes` for what holds under every ruleset, such as a
@@ -5631,8 +5640,10 @@ class EngageBattle(Command):
     pursuit, the party turns and fights, and each group stands where the chase has left it, as
     its [`EncounterGroup.distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet] shows,
     and no nearer than 5'. In `battle` mode, send one
-    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] per round. A fight on a hex always uses
-    this mode. In a tactical dungeon battle, use [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound].
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] per round. In `tactical` mode, use
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound]. When
+    [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, a fight on a hex can start in
+    `battle` and move to `tactical`, so check the mode after every command.
 
     Modes:
         `encounter`
@@ -6126,7 +6137,9 @@ class BattleDeclaration(_Model):
     - Each member's
       [`encounter_rate_feet`][osrlib.crawl.views.MemberView.encounter_rate_feet], how far
       they can move this round. A member can close on a group and attack it in the same round
-      when their distance to it is at most that rate plus 5'.
+      when their distance to it is at most that rate plus 5'. On a hex with
+      `combat_mode="tactical"`, that works only against a group that's running or
+      has nobody left alive.
     - `immobile` and `reloading` on the encounter view: who can't move, and who can't fire a
       reloading weapon this round.
     - Each group's [`members`][osrlib.crawl.views.EncounterGroupView.members], the individual
@@ -6605,7 +6618,9 @@ class BattleDeclaration(_Model):
 
     `close` moves this member toward `target_group_id` at their rate, and nobody else. The member
     stops 5' from that group, and stops sooner rather than come within 5' of another group that's
-    still in the fight. A member already within 5' of the group doesn't move.
+    still in the fight. A member already within 5' of the group doesn't move. On a hex with
+    `combat_mode="tactical"`, the member stops 120' from a group that will fight, because the battle
+    moves to the grid there. The 5' stop still applies to a group that's running or has nobody left alive.
 
     - With a `move` action, the member only moves.
     - With an `attack`, the member moves in the party's movement step and attacks in the missile
@@ -6941,6 +6956,9 @@ class ResolveBattleRound(Command):
     send them all in one command. Repeat until the session leaves `battle`. It moves to
     `traveling` on a hex or `exploring` in a dungeon when the party wins, to `encounter` when a retreat turns
     into a pursuit, and to `game_over` when every party member is dead or turned to stone.
+    On a hex, when [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, it moves to
+    `tactical` at the end of a round that leaves a group that will fight within 120 feet of a member. The battle goes on
+    there with [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound].
     When no member can act, `declarers` is empty: send the round with no declarations, and the
     monsters take their turns.
 
@@ -7384,7 +7402,10 @@ class DeclareTacticalRound(Command):
     Submit this command when [`TacticalView.round_open`][osrlib.crawl.views.TacticalView.round_open] is `False` (query
     [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] first for legal member
     choices). Queued reinforcements in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] enter
-    available anchor squares, [`roll_initiative`][osrlib.core.combat.roll_initiative] determines turn order (keeping
+    available squares at their side's anchor. On a hex, groups in
+    [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] that reached 120 feet in an earlier
+    round enter with them. The other approaching groups then come nearer, and one that reaches 120 feet now enters next
+    round. After that, [`roll_initiative`][osrlib.core.combat.roll_initiative] determines turn order (keeping
     fixed-timing monsters such as zombies in their fixed slot, and skipping monster turns in round 1 if surprised), and
     any monster turns that precede the first acting party member resolve immediately inside this call. Advance party
     turns afterward with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
@@ -7433,7 +7454,8 @@ class DeclareTacticalRound(Command):
         [`TacticalRoundEvent`][osrlib.crawl.events.TacticalRoundEvent] (`tactical.round.opened`),
         [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] per confused combatant that saves,
         [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] per memorized cast,
-        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] per combatant entering from `waiting`, and
+        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] per combatant that enters the field,
+        [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] per approaching group that comes nearer, and
         [`TacticalInitiativeRolledEvent`][osrlib.crawl.events.TacticalInitiativeRolledEvent], followed by
         [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] and any leading monster turns
         ([`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent], attacks, and round/battle end events up to
@@ -7816,7 +7838,7 @@ class TakeTacticalAction(Command):
         - `battle.declaration.member_afraid` - frightened member attempted a door action instead of retreating.
         - `battle.declaration.member_deserting` - deserting retainer attempted an action while a player character
           stands. A deserter takes no action on the grid then: they move, or they end their turn.
-        - `tactical.door.supplied_field` - door action attempted on a custom `SetBattlefield` map.
+        - `tactical.door.supplied_field` - door action attempted on a custom `SetBattlefield` map or on a hex.
         - `tactical.door.no_side` - door action omitted `door_side`.
         - `exploration.door.no_door` - no known door sits on `door_side` (returned for walls and undiscovered secret
           doors).
@@ -7895,25 +7917,30 @@ class SetBattlefield(Command):
     """Referee: stage or replace an encounter's tactical map with a custom battlefield.
 
     Supplies a [`Battlefield`][osrlib.core.tactical.Battlefield] in place of the dungeon-derived map from
-    [`derive_field`][osrlib.crawl.tactical.derive_field] and places combatants deterministically via
+    [`derive_field`][osrlib.crawl.tactical.derive_field], or of the
+    [`open_field`][osrlib.crawl.tactical.open_field] on a hex, and places combatants deterministically via
     [`place_combatants`][osrlib.crawl.tactical.place_combatants] with zero RNG draws:
 
-    - In a dungeon encounter with [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] set to `"tactical"`:
-      stores the map on the encounter for the upcoming battle.
-    - In `tactical` mode before round 1 is declared (and before any monster surprise round): replaces the derived map
-      and re-places all combatants immediately.
+    - In `encounter` mode, or in `battle` mode on a hex, with
+      [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] set to `"tactical"`: stores the map on the
+      encounter for when the fight reaches the grid.
+    - In `tactical` mode before the grid's first round is declared (and before any monster surprise round on it):
+      replaces the map and re-places all combatants immediately. Groups still approaching on a hex keep their distance.
 
     Custom battlefields have no underlying dungeon cells, doors, or cell hazards, so fleeing across an exit leaves the
-    party on its current dungeon cell without directional pursuit.
+    party on its current dungeon cell without directional pursuit. On a hex, the party can run for a day and end on
+    another hex, and that day of flight discards the map.
 
     Modes:
-        `encounter`, `tactical`
+        `encounter`, `tactical`. Under a tactical ruleset, battle too. The class's allowed modes leave battle out,
+        because an abstract ruleset refuses the command there.
 
     Rejections:
-        - `session.command.wrong_mode` - session is in neither `encounter` nor `tactical` mode.
-        - `tactical.field.abstract` - the encounter is on a hex or `Ruleset.combat_mode` is `"abstract"`.
-        - `tactical.field.round_declared` - submitted in `tactical` mode after `DeclareTacticalRound` opened round 1 or
-          a monster surprise round ran.
+        - `session.command.wrong_mode` - session is in any other mode, or in `battle` mode with
+          `Ruleset.combat_mode` set to `"abstract"`.
+        - `tactical.field.abstract` - session is in `encounter` mode, and `Ruleset.combat_mode` is `"abstract"`.
+        - `tactical.field.round_declared` - submitted in `tactical` mode after `DeclareTacticalRound` opened the grid's
+          first round or a monster surprise round ran on it.
         - `tactical.field.bad_anchor` - `party_anchor` or `monster_anchor` is out of bounds or blocked (`anchor` param
           is `"party"` or `"monsters"`).
         - `tactical.field.same_anchors` - `party_anchor` equals `monster_anchor`.
@@ -7938,6 +7965,13 @@ class SetBattlefield(Command):
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER, SessionMode.TACTICAL})
     command_kind: ClassVar[CommandKind] = CommandKind.REFEREE
     command_order: ClassVar[CommandOrder | None] = None
+
+    @classmethod
+    def allowed_modes_under(cls, ruleset: Ruleset) -> frozenset[SessionMode]:
+        """`encounter` and `tactical`, and with `combat_mode="tactical"` also `battle`, on the way to the grid."""
+        if ruleset.combat_mode != "tactical":
+            return cls.allowed_modes
+        return cls.allowed_modes | {SessionMode.BATTLE}
 
     command_type: Literal["set_battlefield"] = "set_battlefield"
     battlefield: Battlefield
@@ -10339,8 +10373,7 @@ class SpawnMonsters(Command):
     summons. The party must be in a dungeon or on the road. Set exactly one of `count_dice` and
     `count_fixed`, or constructing the command fails validation.
 
-    On a wilderness hex, give the actual distance in feet. A fight there always uses
-    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound]. When the party wins, play
+    On a wilderness hex, give the actual distance in feet. When the party wins, play
     resumes in `traveling` on the same hex. Slain monsters leave their treasure in the pile there.
 
     The monsters roll their hit points. For a creature the adventure states hit points for, such as
@@ -10357,7 +10390,12 @@ class SpawnMonsters(Command):
       when the monster side acts.
     - In `tactical`, the group's monsters wait off the field and enter it at the start of the next round, on the
       squares nearest the monsters' anchor, as
-      [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] describes.
+      [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] describes. On a hex, a group more than
+      120 feet away approaches first, as
+      [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] describes.
+    - In `battle` on a hex, when [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, a
+      group that will fight and is within 120 feet of a member moves the battle to the grid at once, and the session
+      enters `tactical`.
     - No group can join a dungeon or wilderness chase. On a hex, the referee can add a group again
       once the party stops or the pursuers catch up.
 
@@ -10390,7 +10428,9 @@ class SpawnMonsters(Command):
         [`EncounterGroupJoinedEvent`][osrlib.crawl.events.EncounterGroupJoinedEvent], which
         the players see. When the group joins a battle and its morale score is 2, it gets away
         at once, because a monster with that score won't fight. A `MonsterFledEvent` and then
-        a `MonsterEscapedEvent` come last.
+        a `MonsterEscapedEvent` follow. When the group moves a battle on a hex to the grid, a
+        [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] and a
+        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] for each combatant come last.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
@@ -10422,6 +10462,12 @@ class SpawnMonsters(Command):
     that second command during a pursuit."""
     distance_feet: int = Field(ge=0)
     """How far away the monsters appear, in feet. On a hex, 450 puts them 150 yards away.
+
+    The distance doesn't place a group that joins a battle already on a grid. That group enters at the monsters' anchor
+    when the next round is declared, wherever the anchor is. On a hex, a group spawned more than 120 feet away first
+    approaches from that distance, as [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching]
+    describes.
+
     In a dungeon, a new encounter opens at this distance, and
     a group that joins an open encounter starts at it, unless the space around the party is
     smaller. The session caps the distance at that space, as it caps a rolled one: a keyed
@@ -10430,7 +10476,7 @@ class SpawnMonsters(Command):
     monsters 20 feet away, and the encounter reports 20. The cap draws nothing. The distance
     determines whether missiles reach, how long closing in takes, and whether the party can
     outrun the monsters. B/X uses 2d6 times 10 feet for a wandering dungeon encounter, so a number in
-    that range is typical. `0` puts them right next to the party."""
+    that range is typical. `0` puts them right next to the party, unless they join a battle on a grid."""
     stance: ReactionResult | None = None
     """The monsters' reaction, used instead of a reaction roll, as
     [`KeyedEncounter.stance`][osrlib.crawl.dungeon.KeyedEncounter.stance] sets it for a keyed room. Set

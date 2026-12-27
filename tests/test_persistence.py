@@ -11,12 +11,13 @@ from crawl_fixtures import RITE_KEY, build_adventure, build_party, schema_five_d
 from osrlib import persistence
 from osrlib.core.character import party_to_document
 from osrlib.core.clock import TimeUnit
-from osrlib.core.effects import Condition, has_condition
+from osrlib.core.effects import Condition, has_condition, kill
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import (
     AdvanceTime,
     AwardXP,
     BattleDeclaration,
+    DeclareTacticalRound,
     EngageBattle,
     EnterDungeon,
     ForceDoor,
@@ -56,6 +57,7 @@ from osrlib.persistence import (
     session_state,
 )
 from osrlib.versioning import SCHEMA_VERSION, engine_version
+from test_battle import hold_all
 
 SEED = 424_242
 
@@ -563,6 +565,39 @@ class TestSchemaFiveRenamesTheAbstractBattle:
         )
         assert restored.execute(hold).accepted
         assert save_game(restored)["schema_version"] == SCHEMA_VERSION
+
+
+class TestABattleOnAHex:
+    def test_a_save_written_by_3_2_0_in_yards_moves_to_the_grid_when_it_plays_on(self):
+        path = Path(__file__).parent / "saves" / "hex_battle_3.2.0.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (6, "3.2.0")
+        session = load_game(document)
+        assert (session.mode, session.battle.grid) == (SessionMode.BATTLE, None)
+        near, far = session.encounter.groups
+        assert (near.distance_feet, far.distance_feet) == (180, 640)
+        assert session.execute(ResolveBattleRound(declarations=hold_all(session))).accepted
+        assert session.mode is SessionMode.TACTICAL
+        assert session.battle.grid.approaching == {far.id: 580}
+        assert session_state(load_game(save_game(session))) == session_state(session)
+
+        def refused(match: str, edit) -> None:
+            broken = save_game(session)
+            edit(broken["payload"]["run"]["battle"]["grid"])
+            with pytest.raises(ContentValidationError, match=match):
+                load_game(broken)
+
+        refused("approaching", lambda grid: grid["approaching"].update({near.id: 200}))
+        refused("approaching", lambda grid: grid["approaching"].update({"group-9999": 200}))
+        refused("approaching", lambda grid: grid["approaching"].update({far.id: 119}))
+        refused("opened_after", lambda grid: grid.update(opened_after=99))
+        session.battle.monsters_hold_rounds = 1
+        assert session.execute(DeclareTacticalRound()).accepted
+        opened = session.battle.round
+        refused("the round being played on the grid", lambda grid: grid.update(opened_after=opened))
+        kill(session.combatant(near.monster_ids[0]))
+        refused("no place for", lambda grid: grid["positions"].pop(near.monster_ids[0]))
+        refused("already on the field, waiting", lambda grid: grid["waiting"].append(far.monster_ids[0]))
 
 
 class TestSchemaSix:

@@ -859,7 +859,7 @@ class TestOpenField:
         grid = field.battlefield
         assert OPEN_FIELD_FEET == 120
         assert (grid.width, grid.height, grid.origin) == (37, 25, (0, 0))
-        assert (field.party_anchor, field.monster_anchor) == ((6, 12), (30, 12))
+        assert (field.party_anchor, field.monster_anchor) == ((6, 12), (36, 12)), "later groups come on at the edge"
         assert grid.walls == grid.blocked == ()
         assert len(grid.exits) == 124
         assert set(grid.exits) == {f"{x},{y}:north" for x in range(37) for y in (0, 25)} | {
@@ -912,7 +912,7 @@ class TestOpenField:
 
     def test_monsters_wait_when_their_side_is_full(self):
         field = open_field()
-        # Column 18 is equidistant from both anchors, leaving columns 19 through 36.
+        # Column 18 is as far from the group's square as from the party's anchor, leaving columns 19 through 36.
         monsters = tuple(f"m{i}" for i in range(452))
         placement = place_on_open_field(field, (), (("horde", 120, monsters),))
         occupied = [entry.square for entry in placement.placed]

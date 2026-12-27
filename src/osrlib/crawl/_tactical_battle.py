@@ -7,7 +7,7 @@ through an exit. Nothing here draws a random number.
 """
 
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -22,13 +22,16 @@ from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.dungeon import PartyLocation
 from osrlib.crawl.events import BattlefieldSetEvent, CombatantPlacedEvent, PartyMovedEvent
 from osrlib.crawl.tactical import (
+    OPEN_FIELD_FEET,
     CombatantSquare,
     DerivedField,
+    Placement,
     SuppliedField,
     TacticalBattle,
     choose_anchors,
     derive_field,
     door_edges,
+    open_field,
     place_combatants,
 )
 
@@ -42,8 +45,16 @@ _EDGE = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*):(north|west)")
 
 
 def _fights_on_grid(session) -> bool:
-    """Whether a battle that opens now is fought on a grid: the ruleset asks for it and the party is in a dungeon."""
+    """Whether a battle that opens now is on a grid at any distance: the ruleset asks for one, in a dungeon.
+
+    For a battle on a hex, `_tactical_hex._close_in` decides.
+    """
     return session.ruleset.combat_mode == "tactical" and session.dungeon_state.location.kind == "dungeon"
+
+
+def _on_hex(session) -> bool:
+    """Whether the party is on a hex, where a tactical battle has no dungeon map under it."""
+    return session.dungeon_state.location.kind == "wilderness"
 
 
 def _grid(session) -> TacticalBattle | None:
@@ -332,6 +343,18 @@ class _GridGeometry:
 
         return _silenced(session, self._grid, member_id)
 
+    def from_campfire(self, group) -> int:
+        """The distance from the party's anchor, where the fire burns, to the group's nearest monster on the field."""
+        fire = self._grid.party_anchor
+        return min(
+            (
+                _kernel.distance_feet(fire, self._present[monster_id])
+                for monster_id in group.monster_ids
+                if monster_id in self._present
+            ),
+            default=_FAR,
+        )
+
 
 class _Aim(_GridGeometry):
     """The grid's geometry for one attack: every distance to a group is the distance to the one creature `focus_id`.
@@ -447,8 +470,12 @@ def _group_distance(session, grid: TacticalBattle, group) -> int | None:
     measures it. The monsters it measures to are the ones `TacticalView.combatants` lists (see `_seen_monsters`), so
     the number shows the players nothing that the battlefield doesn't. It's `None` when the party sees no monster of
     the group on the field, such as a group whose monsters are all invisible, dead, or gone, or a battle with no member
-    on the field.
+    on the field. A group on its way to the field is as far away as `TacticalBattle.approaching` says, while it has a
+    living monster.
     """
+    if group.id in grid.approaching:
+        living = any(_alive(session, monster_id) for monster_id in group.monster_ids)
+        return grid.approaching[group.id] if living else None
     present = _present(session, grid)
     seen = _seen_monsters(session, grid)
     monsters = [present[monster_id] for monster_id in group.monster_ids if monster_id in seen]
@@ -706,14 +733,25 @@ def _derive(session) -> tuple[DerivedField, Square, Square, frozenset[Square] | 
 
 
 def _place(
-    session, battlefield: Battlefield, party_anchor: Square, monster_anchor: Square, monster_squares
+    session,
+    battlefield: Battlefield,
+    party_anchor: Square,
+    monster_anchor: Square,
+    monster_squares,
+    approaching: Collection[str] = (),
 ) -> tuple[dict[str, CombatantSquare], list[str]]:
-    """Place the living members in marching order and the monsters of the groups that haven't fled."""
+    """Place the living members in marching order and the monsters of the groups that haven't fled.
+
+    A group whose id is in `approaching` isn't on the field yet. On a hex the party stands as many abreast as it does
+    in an abstract battle there.
+    """
+    from osrlib.crawl.battle import _rank_width
+
     members = [member.id for member in session.party.living_members()]
     groups = [
         (group.id, [monster_id for monster_id in group.monster_ids if _alive(session, monster_id)])
         for group in session.encounter.groups
-        if not group.fled
+        if not group.fled and group.id not in approaching
     ]
     placement = place_combatants(
         battlefield,
@@ -721,11 +759,14 @@ def _place(
         monster_anchor,
         members,
         groups,
-        columns=session.party.columns,
+        columns=_rank_width(session) if _on_hex(session) else session.party.columns,
         monster_squares=monster_squares,
     )
-    positions = {placed.id: CombatantSquare(square=placed.square, facing=placed.facing) for placed in placement.placed}
-    return positions, list(placement.unplaced)
+    return _positions(placement), list(placement.unplaced)
+
+
+def _positions(placement: Placement) -> dict[str, CombatantSquare]:
+    return {placed.id: CombatantSquare(square=placed.square, facing=placed.facing) for placed in placement.placed}
 
 
 def _alive(session, combatant_id: str) -> bool:
@@ -733,7 +774,43 @@ def _alive(session, combatant_id: str) -> bool:
     return creature is not None and not has_condition(creature, Condition.DEAD)
 
 
+def _facing_from(square: Square, other: Square) -> Facing:
+    """The way a combatant faces to look from one square at another, or north when they're the same square."""
+    return _kernel.facing_toward(square, other) if square != other else Facing.NORTH
+
+
+def _lay_bodies(session, grid: TacticalBattle, squares: Mapping[str, Square]) -> None:
+    """Put each dead combatant in `squares` on its square. A body fills no square and gets no event.
+
+    It fell before it was put there, so if it comes back to life in the same command, it stands on a free square as
+    one that fell on the grid does (see `_tactical_monsters._stand_risen`).
+    """
+    laid = {}
+    for combatant_id, square in squares.items():
+        if not _alive(session, combatant_id):
+            other = grid.monster_anchor if _is_member(session, combatant_id) else grid.party_anchor
+            laid[combatant_id] = CombatantSquare(square=square, facing=_facing_from(square, other))
+    if laid:
+        grid.positions = {**grid.positions, **laid}
+        session._bodies_laid.update(laid)
+
+
+def _lay_the_fallen(session, grid: TacticalBattle, squares: Mapping[str, Square] | None = None) -> None:
+    """Lay the battle's dead on a field that opens or is replaced on a hex.
+
+    A member lies at the party's anchor. A monster lies on its group's square in `squares`, or at the monsters'
+    anchor. The dead of a group that has fled or is still on its way aren't on the field.
+    """
+    squares = squares or {}
+    bodies = {member.id: grid.party_anchor for member in session.party.members}
+    for group in session.encounter.groups:
+        if not group.fled and group.id not in grid.approaching:
+            bodies.update(dict.fromkeys(group.monster_ids, squares.get(group.id, grid.monster_anchor)))
+    _lay_bodies(session, grid, bodies)
+
+
 def _placed_events(session, grid: TacticalBattle, code: str = "tactical.combatant.placed") -> list[Event]:
+    """One event for each living combatant on the field, in the order of `positions`."""
     return [
         CombatantPlacedEvent(
             code=code,
@@ -744,6 +821,7 @@ def _placed_events(session, grid: TacticalBattle, code: str = "tactical.combatan
             **_naming(session, combatant_id),
         )
         for combatant_id, where in grid.positions.items()
+        if _alive(session, combatant_id)
     ]
 
 
@@ -796,9 +874,9 @@ def _handle_set_battlefield(session, command) -> tuple[list[Rejection], list[Eve
         return [Rejection(code="encounter.none_active")], []
     tactical = session.mode is SessionMode.TACTICAL
     grid = _grid(session)
-    if not tactical and not _fights_on_grid(session):
+    if session.ruleset.combat_mode != "tactical":
         return [Rejection(code="tactical.field.abstract")], []
-    if tactical and (grid is None or grid.round is not None or session.battle.round > 0):
+    if tactical and (grid is None or grid.round is not None or session.battle.round > grid.opened_after):
         return [Rejection(code="tactical.field.round_declared")], []
     party_anchor, monster_anchor = tuple(command.party_anchor), tuple(command.monster_anchor)
     rejections = _supplied_field_rejections(session, command.battlefield, party_anchor, monster_anchor)
@@ -807,19 +885,25 @@ def _handle_set_battlefield(session, command) -> tuple[list[Rejection], list[Eve
     supplied = SuppliedField(battlefield=command.battlefield, party_anchor=party_anchor, monster_anchor=monster_anchor)
     session.encounter.supplied_field = supplied
     battlefield = supplied.battlefield
-    if not tactical:
+    if not tactical or grid is None:
         return [], [
             BattlefieldSetEvent(code="tactical.field.stored", width=battlefield.width, height=battlefield.height)
         ]
-    positions, waiting = _place(session, battlefield, supplied.party_anchor, supplied.monster_anchor, None)
+    positions, waiting = _place(
+        session, battlefield, supplied.party_anchor, supplied.monster_anchor, None, grid.approaching
+    )
     grid = TacticalBattle(
         battlefield=battlefield,
         party_anchor=supplied.party_anchor,
         monster_anchor=supplied.monster_anchor,
         positions=positions,
         waiting=waiting,
+        opened_after=grid.opened_after,
+        approaching=grid.approaching,
     )
     session.battle.grid = grid
+    if _on_hex(session):
+        _lay_the_fallen(session, grid)
     return [], [
         BattlefieldSetEvent(code="tactical.field.supplied", width=battlefield.width, height=battlefield.height),
         *_placed_events(session, grid),
@@ -842,26 +926,77 @@ def _entry_squares(battlefield: Battlefield, anchor: Square, toward: Square) -> 
     return squares
 
 
+def _nearest_free_square(battlefield: Battlefield, start: Square, taken: Collection[Square]) -> Square | None:
+    """The free square of the field nearest `start`, or `None` when every square is taken or blocked.
+
+    It's the cheapest to walk to, the squares the walls and doors let `start` reach, ignoring who stands in the way. A
+    tie goes to the square with the smaller `y`, then `x`. When none can be walked to, it's the nearest in a straight
+    line, with the same tie order.
+    """
+    blocked = set(battlefield.blocked)
+    open_squares = [
+        (x, y)
+        for x in range(battlefield.origin[0], battlefield.origin[0] + battlefield.width)
+        for y in range(battlefield.origin[1], battlefield.origin[1] + battlefield.height)
+        if (x, y) not in taken and (x, y) not in blocked
+    ]
+    # `nearest` orders the cheapest free squares by `y`, then `x`, so the first is the tie-break's square.
+    free = _kernel.nearest(battlefield, start, open_squares)
+    if free:
+        return free[0][0]
+    return min(
+        open_squares, key=lambda found: (_kernel.distance_points(start, found), found[1], found[0]), default=None
+    )
+
+
+def _is_open_field(grid: TacticalBattle) -> bool:
+    """Whether the grid has the battlefield and the anchors of `open_field`."""
+    field = open_field()
+    return (grid.battlefield, grid.party_anchor, grid.monster_anchor) == (
+        field.battlefield,
+        field.party_anchor,
+        field.monster_anchor,
+    )
+
+
 def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
     """Bring each waiting combatant that can come on onto the field, in order, and return the events.
 
     A combatant that died or whose group fled while it waited leaves the queue. The rest each take the first free
     square of `_entry_squares` from their side's anchor, facing the other side's anchor, or wait on.
+
+    On a hex, one that finds those squares taken enters on the free square nearest the anchor, so nobody keeps it off
+    the field by standing there. One that died while it waited lies at the anchor, so it's there if it rises. On the
+    open field, a monster tries every square of the east edge first, the nearest to the anchor and then the northern of
+    two, so it never comes on behind a party that stands at the edge.
     """
+    on_hex = _on_hex(session)
+    edge: list[Square] = []
+    # A save can lack the referee's field and still have the grid built from it, so the grid itself has to match.
+    if on_hex and session.encounter.supplied_field is None and _is_open_field(grid):
+        x, y = grid.monster_anchor
+        edge = sorted(((x, row) for row in range(grid.battlefield.height)), key=lambda square: abs(square[1] - y))
     events: list[Event] = []
     still: list[str] = []
     for combatant_id in grid.waiting:
         member = _is_member(session, combatant_id)
         group = None if member else _group_of(session, combatant_id)
-        if not _alive(session, combatant_id) or (not member and (group is None or group.fled)):
-            continue
         anchor, other = (grid.party_anchor, grid.monster_anchor) if member else (grid.monster_anchor, grid.party_anchor)
+        if not member and (group is None or group.fled):
+            continue
+        if not _alive(session, combatant_id):
+            if on_hex:
+                _lay_bodies(session, grid, {combatant_id: anchor})
+            continue
         taken = set(_present(session, grid).values())
-        square = next((sq for sq in _entry_squares(grid.battlefield, anchor, other) if sq not in taken), None)
+        entries = [*(() if member else edge), *_entry_squares(grid.battlefield, anchor, other)]
+        square = next((sq for sq in entries if sq not in taken), None)
+        if square is None and on_hex:
+            square = _nearest_free_square(grid.battlefield, anchor, taken)
         if square is None:
             still.append(combatant_id)
             continue
-        facing = _kernel.facing_toward(square, other) if square != other else Facing.NORTH
+        facing = _facing_from(square, other)
         positions = dict(grid.positions)
         positions[combatant_id] = CombatantSquare(square=square, facing=facing)
         grid.positions = positions
@@ -882,9 +1017,15 @@ def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
 
 
 def _note_arrivals(session, group) -> None:
-    """Queue a group that joins an open tactical battle, such as from a spawn, to enter at the next round."""
+    """Queue a group that joins an open tactical battle, such as from a spawn, to enter at the next round.
+
+    On a hex, a group that joins from more than 120 feet away approaches first, and one that left at once isn't queued.
+    """
     grid = _grid(session)
-    if grid is None:
+    if grid is None or (_on_hex(session) and group.fled):
+        return
+    if _on_hex(session) and group.distance_feet > OPEN_FIELD_FEET:
+        grid.approaching = {**grid.approaching, group.id: group.distance_feet}
         return
     grid.waiting = [
         *grid.waiting,
@@ -944,7 +1085,8 @@ def _flee(session, grid: TacticalBattle) -> list[Event]:
     exit gets the whole arrival of a step when the flight ends, from `encounter._leave_through_door`.
     An exit through a door that stands open is shut behind the party, as an `Evade` through a door shuts it, unless
     the door is wedged, and the chase then reads the door (see `encounter._door_check`). A supplied field has no
-    cells, so the party stays where it is and flees in no direction. Every group's gap is
+    cells, so the party stays where it is and flees in no direction, and on a hex it then runs for a day as
+    `encounter._start_flight` decides. Every group's gap is
     its walk to that exit (see `_flight_gap`). The members still on the field, who can't move, are carried, as an
     `Evade` carries them, and nothing is dropped.
     """

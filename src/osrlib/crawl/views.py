@@ -428,7 +428,7 @@ class EncumbranceBandView(_Model):
     """The movement rate in feet per turn of a member whose load is in the band and above the band before it, halved
     while the member is weakened by *raise dead* and from two days of deprivation under `deprivation_penalties`, as
     [`MemberView.movement_rate_feet`][osrlib.crawl.views.MemberView.movement_rate_feet] is. On a hex, both
-    already include the outdoor multiplier."""
+    already include the outdoor multiplier, except in a tactical battle, which uses none."""
 
 
 class EncumbranceView(_Model):
@@ -921,14 +921,13 @@ class MemberView(_Model):
     encounter_rate_feet: int = 0
     """How far the member can move in one round of a battle or an encounter, in feet.
 
-    It's a third of the member's movement rate after encumbrance, doubled while *haste* is on them.
-    On a hex this already includes the outdoor multiplier, so a 40-foot move becomes 120 feet.
-    In a battle, a member who declares `move="close"` moves up to this far toward the group, and
-    stops 5' from it. So a member can close on a group and attack it in the same round when their
-    distance to it, in
-    [`EncounterGroupView.member_distance_feet`][osrlib.crawl.views.EncounterGroupView.member_distance_feet],
-    is at most this rate plus 5'. Use it to offer "close in and attack" only to the members who can
-    reach.
+    It's a third of the member's movement rate after encumbrance, doubled while *haste* is on them. On a hex this
+    already includes the outdoor multiplier, so a 40-foot move becomes 120 feet. In a tactical battle on a hex, there's
+    no multiplier, and it's 40 feet again. In an abstract battle, a member who declares `move="close"` moves up to this
+    far toward the group, and stops 5' from it, or 120' from it before a battle on a hex moves to the grid. So a member
+    can close on a group and attack it in the same round when their distance to it, in
+    [`EncounterGroupView.member_distance_feet`][osrlib.crawl.views.EncounterGroupView.member_distance_feet], is at most
+    this rate plus 5'. Use it to offer "close in and attack" only to the members who can reach.
 
     It doesn't account for conditions. A member who can't move this round, like one held by a web,
     still has a rate here, and
@@ -1037,7 +1036,7 @@ class MemberView(_Model):
     [`Character.saves`][osrlib.core.character.Character.saves] gives it."""
     movement_rate_feet: int = 0
     """How far the member moves in one turn, in feet. On a hex, this and the encumbrance bands show
-    three times the usual rate. The march still uses the unscaled rate.
+    three times the usual rate, except in a tactical battle. The march still uses the unscaled rate.
 
     The game starts with [`Character.movement_rate`][osrlib.core.character.Character.movement_rate]
     and halves it for weakness after *raise dead* and again after two days without food or water
@@ -2261,7 +2260,26 @@ class EncounterGroupView(_Model):
     invisible, in the light or not. Those monsters are the ones
     [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] lists, so the number shows nothing that the
     battlefield doesn't. It's `None` while the party sees no monster of the group on the field, which covers a group
-    whose monsters are all invisible, dead, or gone, and a battle with no member on the field."""
+    whose monsters are all invisible, dead, gone, or waiting to enter, and a battle with no member on the field.
+
+    While `approaching` is true, the number is instead the distance
+    [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] reports, measured from where the party formed up
+    and never less than 120 feet, or `None` once every monster in the group is dead. The bodies of a group that was
+    more than 120 feet away when the battle moved to the grid aren't on the field, so the group has no distance unless
+    one of its monsters rises."""
+    approaching: bool = False
+    """Whether the group is still on its way to the field, in a tactical battle on a wilderness hex.
+
+    While it's true, the group's monsters have no squares. They can't attack, and the party can't target them, so list
+    the group beside the battlefield and leave it out of your target lists. `distance_feet` is then measured from where
+    the party formed up on the field, not from the nearest member.
+
+    At 120 feet, the group has arrived, and it enters when the next round is declared. Until then this stays true. On
+    the open field, the group comes on at the east edge, 150 feet from where the party formed up, so `distance_feet` can
+    be higher in the round it enters than it was before. It turns false when the group enters or gets away. It's shown
+    for a group of invisible monsters too, as every group's distance is in an abstract battle. The referee reads
+    [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching]. A view built by osrlib 3.2.0 or
+    earlier validates with it false."""
     visible_conditions: tuple[str, ...]
     """The conditions visible on the living members of the group, as
     [`Condition`][osrlib.core.effects.Condition] serialized values, sorted and deduplicated so
@@ -2395,7 +2413,8 @@ class EncounterGroupView(_Model):
     lit: bool | None = None
     """Whether this group is lit, or `None` outside a battle.
 
-    On a wilderness hex, daylight lights every group. A campfire reaches 30 feet from the party line.
+    On a wilderness hex, daylight lights every group. A campfire reaches 30 feet from the party line or, in a tactical
+    battle, from the square where the party formed up.
 
     The group is lit when a living member with a burning light, like a torch or a lantern, stands
     within that light's radius of it, 30' for a torch or a lantern. A darkness effect that puts out
@@ -2906,7 +2925,10 @@ class EncounterView(_Model):
     While populated, abstract-battle fields (`declarers`, `front_rank`, `ranks`, `can_hide`, `can_back_stab`,
     `advance_feet`, and each group's `member_distance_feet` and `front_rank`) remain empty, and each group's
     [`distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] reports grid distance to its listed
-    non-invisible monsters (`None` when none are on the field)."""
+    non-invisible monsters (`None` when none are on the field), or how far off a group on a hex still is.
+
+    On a hex, an abstract battle can move to the grid between two rounds. Every rate, range, and distance in the view
+    then changes to its grid value, so read the view again."""
 
 
 class TacticalCombatantView(_Model):
@@ -3061,7 +3083,7 @@ class TacticalView(_Model):
     """Player-filtered snapshot of an active tactical battle.
 
     Exposed on [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] while the session is in `tactical`
-    mode. Render map geometry from `seen` (or `width`, `height`, and `origin` on custom battlefields), place
+    mode. Render map geometry from `seen` (or `width`, `height`, and `origin` on custom and open battlefields), place
     `combatants` and `bodies` on their squares, and query
     [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] between rounds and
     [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] for members in `acting` to populate legal
@@ -3076,8 +3098,11 @@ class TacticalView(_Model):
     ends against solid rock or the battlefield boundary. Render a wall where an edge is in `walls` (and not `exits`), an
     exit where it is in `exits`, and darkness where the adjacent square lies outside `seen`. Squares use level
     coordinates (`2x2` per 10-foot cell). On a custom battlefield from
-    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], `width`, `height`, and `origin` define the full rectangle
-    and `seen` is `None`. Frozen.
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], and on the open field of a wilderness hex, `width`,
+    `height`, and `origin` define the full rectangle and `seen` is `None`.
+
+    Groups with [`EncounterGroupView.approaching`][osrlib.crawl.views.EncounterGroupView.approaching] true aren't on the
+    field, so nothing here lists them. Frozen.
 
     Examples:
         ```python
@@ -3093,16 +3118,18 @@ class TacticalView(_Model):
     model_config = ConfigDict(frozen=True)
 
     width: int | None = None
-    """East-west width in 5-foot squares on a custom [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] map, or
-    `None` on a map-derived battlefield."""
+    """East-west width in 5-foot squares on a custom [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] map or on
+    the [`open_field`][osrlib.crawl.tactical.open_field] of a wilderness hex, which is 37, or `None` on a map-derived
+    battlefield."""
     height: int | None = None
-    """North-south height in 5-foot squares on a custom `SetBattlefield` map, or `None` on a map-derived battlefield."""
+    """North-south height in 5-foot squares on a custom `SetBattlefield` map or on the open field of a hex, which is 25,
+    or `None` on a map-derived battlefield."""
     origin: tuple[int, int] | None = None
     """Northwest square [`Battlefield.origin`][osrlib.core.tactical.Battlefield.origin] on a custom `SetBattlefield`
-    map, or `None` on a map-derived battlefield."""
+    map or on the open field of a hex, or `None` on a map-derived battlefield."""
     seen: tuple[tuple[int, int], ...] | None = None
-    """Visible `(x, y)` squares sorted by `(y, x)` on a map-derived battlefield, or `None` when the entire custom
-    battlefield is visible.
+    """Visible `(x, y)` squares sorted by `(y, x)` on a map-derived battlefield, or `None` when the entire
+    battlefield is visible, as on a custom map and on the open field of a hex.
 
     Combines explored or lit dungeon cells, the squares of `combatants` and `bodies`, and squares along open sight lines
     ([`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight]) from living, non-blind party members to listed
@@ -3179,7 +3206,11 @@ class TacticalView(_Model):
     """Visible *web* and burning-oil hazards touching `seen` in creation order (`()` on custom battlefields)."""
     bodies: tuple[TacticalBodyView, ...] = ()
     """Fallen monster and NPC corpses on the battlefield (lit or unlit) in position order; every body's square is
-    included in `seen`."""
+    included in `seen`.
+
+    When a battle on a hex moves to the grid, the monsters that fell in the abstract battle are listed here if their
+    group is within 120 feet. No placement event reports them, so read this after the move. A body whose group was
+    farther away isn't on the field."""
 
 
 class ObjectiveView(_Model):
@@ -4234,10 +4265,10 @@ class PlayerView(_Model):
     """How far each spell in `spell_names` reaches in its normal form, keyed by spell id.
 
     Each [`RangeSpec`][osrlib.core.spells.RangeSpec] starts with the range from
-    [`SpellTemplate.range_spec_for`][osrlib.core.spells.SpellTemplate.range_spec_for]. On a wilderness hex,
-    the view already triples the base feet and extra feet per level. For example, `"magic_missile"`
-    reaches 150 feet in a dungeon and 450 feet on a hex. Areas, touch and ranges already in yards stay unchanged.
-    Use these values directly to offer only the targets a cast can reach.
+    [`SpellTemplate.range_spec_for`][osrlib.core.spells.SpellTemplate.range_spec_for]. On a wilderness hex, the view
+    already triples the base feet and extra feet per level, except in a tactical battle. For example, `"magic_missile"`
+    reaches 150 feet in a dungeon or on a grid, and otherwise 450 feet on a hex. Areas, touch and ranges already in
+    yards stay unchanged. Use these values directly to offer only the targets a cast can reach.
 
     The session checks the range in a battle, where it measures the distance from the caster to the target's group,
     the caster's entry in that group's
@@ -4259,12 +4290,13 @@ class PlayerView(_Model):
     reversed_spell_ranges: dict[str, RangeSpec] = {}
     """How far each spell's reverse reaches, keyed by spell id, for every spell in `reversed_spell_names`, read the
     way `spell_ranges` is. A reverse can reach a different distance from the normal form: `spell_ranges["remove_fear"]`
-    is touch, and `reversed_spell_ranges["remove_fear"]`, for *cause fear*, is 120 feet in a dungeon or 360 on a hex.
+    is touch, and `reversed_spell_ranges["remove_fear"]`, for *cause fear*, is 120 feet in a dungeon or on a
+    grid, and otherwise 360 feet on a hex.
     A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     spell_range_texts: dict[str, str] = {}
     """The range to display for each spell in `spell_names`, keyed by spell id, such as
-    `{"remove_fear": "The caster or a creature touched"}`. On a hex, a range that triples appears in feet, such
-    as `"450’"` for *magic missile*. Otherwise you get the printed
+    `{"remove_fear": "The caster or a creature touched"}`. On a hex outside a tactical battle, a range that triples
+    appears in feet, such as `"450’"` for *magic missile*. Otherwise you get the printed
     [`range`][osrlib.core.spells.SpellTemplate.range]. For a `"special"` range such as *create food*'s
     `"Appears in the caster’s presence"`, this text is the only statement of the range.
     Every spell in `spell_names` has an entry.
@@ -4272,7 +4304,7 @@ class PlayerView(_Model):
     reversed_spell_range_texts: dict[str, str] = {}
     """The display range of each spell's reverse, keyed by spell id, for every spell in
     `reversed_spell_names`. It's the reverse's own [`range`][osrlib.core.spells.ReversedForm.range] when the reverse
-    has one, and the spell's `range` otherwise. The view adjusts it for a hex, as for `spell_range_texts`.
+    has one, and the spell's `range` otherwise. The view adjusts it as it does `spell_range_texts`.
     A `PlayerView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     spell_modes: dict[str, tuple[SpellModeView, ...]] = {}
     """The usages of each spell in `spell_names`, in its normal form, keyed by spell id, as
@@ -4608,13 +4640,11 @@ class RefereeView(_Model):
     [`DungeonState`][osrlib.crawl.dungeon.DungeonState]: where the party stands, the cells it has walked
     and seen, door state, found and sprung traps, drop piles, and generated caches."""
     monsters: tuple[MonsterInstance | _OutdoorMonster, ...]
-    """Every monster spawned this session, as
-    [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] values in the order they were spawned,
-    the defeated ones included, so a later event can still refer to them. Their hit points and other
-    statistics are here. On a wilderness hex, the templates in this view already show outdoor movement rates
-    and ranges in feet. For example, a missile attack authored at 1,000 feet reaches 3,000 feet here.
-    The players see monsters only as
-    [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] values."""
+    """Every monster spawned this session, as [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] values in the
+    order they were spawned, the defeated ones included, so a later event can still refer to them. Their hit points and
+    other statistics are here. On a wilderness hex, except in a tactical battle, the templates in this view already show
+    outdoor movement rates and ranges in feet. For example, a missile attack authored at 1,000 feet reaches 3,000 feet
+    here. The players see monsters only as [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] values."""
     npcs: tuple[Character, ...]
     """The NPC adventurers in play, as [`Character`][osrlib.core.character.Character] sheets in the order
     they joined. They are characters rather than monsters, and they fight by the same rules as the party."""
@@ -4700,9 +4730,10 @@ class RefereeView(_Model):
     """The exploration counters, as [`ExplorationCounters`][osrlib.crawl.views.ExplorationCounters]:
     distance walked, turns since a rest, turns since a wandering check, noise, sleep, and food."""
     encounter: EncounterState | None
-    """The encounter under way, as an [`EncounterState`][osrlib.crawl.encounter.EncounterState], or
-    `None` when nothing is happening. It contains each group's monster ids, its distance, the stance the
-    reaction roll settled, and any chase in progress. The players' reading of the same encounter is
+    """The encounter under way, as an [`EncounterState`][osrlib.crawl.encounter.EncounterState], or `None` when nothing
+    is happening. It contains each group's monster ids, its distance, the stance the reaction roll settled, and any
+    chase in progress. In a tactical battle, the distances are the ones from when the grid opened, so read positions and
+    approaching groups from `battle.grid`. The players' reading of the same encounter is
     [`PlayerView.encounter`][osrlib.crawl.views.PlayerView.encounter]."""
     battle: BattleState | None
     """The battle under way, as a [`BattleState`][osrlib.crawl.battle.BattleState], or `None` outside
@@ -7131,6 +7162,7 @@ def _encounter_view(session) -> EncounterView | None:
                 categories=categories,
                 intro=_group_intro(session, group),
                 distance_feet=distance_feet,
+                approaching=battle is not None and battle.grid is not None and group.id in battle.grid.approaching,
                 visible_conditions=tuple(conditions),
                 condition_counts={condition: sum(condition in values for values in held) for condition in conditions},
                 fled=group.fled,

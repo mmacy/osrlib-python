@@ -169,6 +169,7 @@ __all__ = [
     "ForagingEvent",
     "GameOverEvent",
     "GroupMoraleSetEvent",
+    "GroupApproachedEvent",
     "GroupMovedEvent",
     "HazardAppliedEvent",
     "HealingPurchasedEvent",
@@ -2420,17 +2421,20 @@ class BattleStartedEvent(Event):
     a hostile or uncertain stance turns to attack on a later round, when undead are
     presented with a holy symbol and not turned, or when a chase ends in capture.
 
-    The session mode becomes `battle`, where
+    The session mode becomes `battle`, or `tactical` when the battle opens on a grid. In `battle`,
     [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] is the only play
-    command the session accepts. In battle, the session doesn't place monsters on cells. Each
+    command the session accepts. There, the session doesn't place monsters on cells. Each
     monster group has a distance from the party, and closing in or pulling back changes it.
 
     The event states where everyone stands as the battle opens, so a battle screen can build its
     board from the battle's own events, even when the command that opened the encounter also starts
-    the battle and runs the monsters' free round. A
+    the battle and runs the monsters' free round. In `battle`, a
     [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] with the party's ranks
-    and each group's front rank comes right after this event, and the command's later events change
-    the board from there.
+    and each group's front rank follows this event, and the command's later events change
+    the board from there. On a grid, a [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] and a
+    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] for each living combatant on the field follow it
+    instead. On a hex with [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] set to `"tactical"`, the
+    events of groups that leave at once come before either. If every group leaves, neither follows.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.started"})
@@ -2612,7 +2616,8 @@ class MemberMovedEvent(Event):
 
     - A member who declares `move="close"`, with a `move` action or with an `attack`, moves at
       their own encounter movement rate toward the group they named. They stop 5' from that group,
-      and they never come closer than 5' to another group that's still in the fight.
+      and they never come closer than 5' to another group that's still in the fight. Before a
+      battle on a hex moves to the grid, they stop 120' from a group that will fight.
     - A member who makes a `fighting_withdrawal` or a `retreat` that not every declarer makes moves
       back alone, at half their encounter rate or their full rate. Their advance goes down, and it
       can go below zero, behind the line.
@@ -2813,19 +2818,18 @@ class PartyRanksChangedEvent(Event):
     takes the place. A group that is wiped out or gets away can make another group the nearest one,
     which the rows measure toward. A group that splits adds a group with a front rank of its own.
 
-    Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound], and by any command
-    that starts a battle: [`EngageBattle`][osrlib.crawl.commands.EngageBattle], or the command that
-    opens or continues an encounter when the monsters attack, such as a
-    [`MoveParty`][osrlib.crawl.commands.MoveParty] into a room or a
-    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]. When a battle starts, one comes right
-    after the [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] and states the ranks as
-    the battle opens. After that, the session compares the ranks with the values it last stated to
-    the players, and the event comes right after the events of the step that changed them, whatever
-    the step was. So a battle screen that starts from the player view before the round, or from the
-    `BattleStartedEvent`, and applies the movement events, the
-    [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent]s, and these events in order
-    ends with the ranks and distances of the player view after the command. No event comes once the
-    battle has ended, because the positions end with it.
+    Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound], and by any command that starts an
+    abstract battle: [`EngageBattle`][osrlib.crawl.commands.EngageBattle], or the command that opens or continues an
+    encounter when the monsters attack, such as a [`MoveParty`][osrlib.crawl.commands.MoveParty] into a room or a
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]. When an abstract battle starts, one comes right after the
+    [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] and states the ranks as the battle opens. On a hex
+    with [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] set to `"tactical"`, it comes after the events
+    of any groups that leave at once. After that, the session compares the ranks with the values it last stated to the
+    players, and the event comes right after the events of the step that changed them, whatever the step was. So a
+    battle screen that starts from the player view before the round, or from the `BattleStartedEvent`, and applies the
+    movement events, the [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent]s, and these events in order
+    ends with the ranks and distances of the player view after the command. No event comes once the battle has ended or
+    moved to a grid, because the positions end with it.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.ranks.changed"})
@@ -2969,8 +2973,8 @@ class MonsterFledEvent(Event):
 
     A group that fails its morale check is still in the battle when this event comes, and
     [`EncounterGroupView.fleeing`][osrlib.crawl.views.EncounterGroupView.fleeing] is true from
-    then on. It moves away each round, and it has left the battle once it's more than
-    [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] from the party, when
+    then on. It moves away each round. In an abstract battle, it has left once it's more than
+    [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] from the party, or three times that on a hex, when
     [`EncounterGroupView.fled`][osrlib.crawl.views.EncounterGroupView.fled] becomes true. That
     happens in the round its move takes it that far. A group that breaks far enough away gets away
     in the round it breaks, and any other group in a later round. The result of the round in which
@@ -3014,7 +3018,8 @@ class MonsterFledEvent(Event):
     written by osrlib 2.15.0 or earlier parses with it empty."""
     distance_feet: int | None = None
     """For a split, the new group's distance from the party line, in feet, which is the source
-    group's distance. The new group has the source group's label too. `None` when a whole group
+    group's distance. If the source group was approaching the grid on a hex, it's their distance from the party's
+    anchor. The new group has the source group's label too. `None` when a whole group
     broke. An event written by osrlib 2.15.0 or earlier parses with it `None`."""
     source_count: int | None = None
     """For a split, how many creatures of `source_group_id` are alive once the turned or afraid members have left
@@ -3025,8 +3030,9 @@ class MonsterFledEvent(Event):
 class MonsterEscapedEvent(Event):
     """A monster group got away and left the battle, or left the encounter outside a battle.
 
-    A group that's running leaves the battle once it stands farther than
-    [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] from every living party member. A group
+    In an abstract battle, a group that's running leaves once it stands farther than
+    [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET], or three times that on a hex, from every living party
+    member. A group
     runs when it fails its morale check, or when its living members are all turned or afraid. The
     session emits this event in the round the group's move takes it that far, right after that
     group's [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent]. That's a round that
@@ -3045,6 +3051,11 @@ class MonsterEscapedEvent(Event):
     move. Such a group counts as gone, so once no other group is left fighting, the battle ends.
     The session then marks each such group fled and emits this event for it right before the
     [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent].
+
+    In a tactical battle, a group gets away once every living monster of it has left the battlefield. On a
+    wilderness hex, a running group more than 120 feet from the party also gets away when the battle moves to the grid,
+    or as the next round is declared when it's still off the field. In both cases, one of its monsters has to be able to
+    move. A group that's held, or that has a movement rate of 0, stays.
 
     Outside a battle, a group whose living members are all turned or afraid gets away as the
     encounter round closes, so the command that takes the round, such as a
@@ -3134,7 +3145,8 @@ class MonstersLeftBehindEvent(Event):
     parses with it empty."""
     distance_feet: int | None = None
     """The new group's distance from the party line, in feet, which is where the source group stood
-    when it ran. The new group has the source group's label. An event written by osrlib 2.15.0 or
+    when it ran. If the source group was approaching the grid on a hex, it's the distance from the party's anchor. The
+    new group has the source group's label. An event written by osrlib 2.15.0 or
     earlier parses with it `None`."""
     source_count: int | None = None
     """How many creatures of `source_group_id` are alive once the helpless members have left it, as
@@ -5722,12 +5734,12 @@ class CombatantMovedEvent(Event):
 class CombatantPlacedEvent(Event):
     """Placement or round-start entry of a combatant onto the tactical battlefield.
 
-    Emitted with `tactical.combatant.placed` when a tactical battle opens, when
+    Emitted with `tactical.combatant.placed` when a tactical battle opens or a battle on a hex moves to the grid, when
     [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] re-places combatants before round 1, and when a
     regenerating creature stands up on a nearby free square because its corpse's square is occupied. Emitted with
     `tactical.combatant.entered` by [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] when a
-    combatant in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] enters at the start of a
-    round.
+    combatant in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting], or in a group that reached
+    120 feet on its way to the field, enters at the start of a round.
 
     Examples:
         ```python
@@ -5806,11 +5818,21 @@ class BattlefieldSetEvent(Event):
 
     - `tactical.field.derived`: when a tactical battle opens on a dungeon-derived battlefield (`player_copy` sets
       `width` and `height` to `None` so unseen map bounds stay hidden).
-    - `tactical.field.supplied`: when a tactical battle opens on or is replaced before round 1 by a custom
-      [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield].
-    - `tactical.field.stored`: when `SetBattlefield` stages a custom map during `encounter` mode for the upcoming fight.
+    - `tactical.field.open`: when a battle on a wilderness hex starts on or moves to the empty
+      [`open_field`][osrlib.crawl.tactical.open_field]. It's the same size in every battle, so `player_copy` keeps
+      `width` and `height`. The session's [`mode`][osrlib.crawl.session.GameSession.mode] is `tactical` from here on.
+      The party forms up again around its anchor, wherever its members stood in the abstract battle, and each group
+      within 120 feet stands as far from the anchor as it was from the nearest member. A
+      [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] gives the distance of each living group farther
+      away.
+    - `tactical.field.supplied`: when a tactical battle opens on, moves to, or is replaced before its first round by a
+      custom [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield].
+    - `tactical.field.stored`: when `SetBattlefield` stages a custom map for tactical combat, in `encounter` mode or
+      in `battle` mode on a hex.
 
-    Render the battlefield from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical].
+    A [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] follows for each living combatant on the field.
+    The dead get none, so read them from [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]. Render the
+    battlefield from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical].
 
     Examples:
         ```python
@@ -5824,14 +5846,15 @@ class BattlefieldSetEvent(Event):
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(
-        {"tactical.field.derived", "tactical.field.supplied", "tactical.field.stored"}
+        {"tactical.field.derived", "tactical.field.open", "tactical.field.supplied", "tactical.field.stored"}
     )
-    """The message codes: `tactical.field.derived`, `tactical.field.supplied`, and `tactical.field.stored`."""
+    """The message codes: `tactical.field.derived`, `tactical.field.open`, `tactical.field.supplied`, and
+    `tactical.field.stored`."""
 
     event_type: Literal["battlefield_set"] = "battlefield_set"
     """The event type, `battlefield_set`, which identifies this class in serialized form."""
     code: str = "tactical.field.derived"
-    """`tactical.field.derived`, `tactical.field.supplied`, or `tactical.field.stored`."""
+    """`tactical.field.derived`, `tactical.field.open`, `tactical.field.supplied`, or `tactical.field.stored`."""
     visibility: Visibility = Visibility.PLAYER
     """Player visibility."""
     width: int | None
@@ -5839,6 +5862,61 @@ class BattlefieldSetEvent(Event):
     `tactical.field.derived` event."""
     height: int | None
     """Battlefield height in 5-foot squares, or `None` in the `player_copy` of a `tactical.field.derived` event."""
+
+
+class GroupApproachedEvent(Event):
+    """How far away a monster group off the battlefield is, in a tactical battle on a wilderness hex.
+
+    Emitted for each living group in
+    [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching]:
+
+    - When the battle moves to or starts on the grid, after the placements. The distance is the one the grid phase
+      starts with, which can be less than the last one the abstract battle reported, because it's measured from the
+      nearest member instead of the party line.
+    - By [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], before initiative, when the group's
+      distance changed.
+
+    A group at 120 feet has arrived. Its monsters enter the field when the next round is declared, each with a
+    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] at `tactical.combatant.entered`. On the open
+    field, they come on at the east edge, which is 150 feet from where the party formed up. The group's distance can
+    therefore be higher once it's on the field than the 120 feet reported here. On a field from
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], they come on around its monsters' anchor.
+
+    Examples:
+        ```python
+        from osrlib.crawl.events import GroupApproachedEvent
+        from osrlib.messages import format_message
+
+        near = GroupApproachedEvent(group_id="group-0002", label="orc", label_plural="orcs", count=3, distance_feet=240)
+        print(format_message(near))
+        # The 3 orcs (group-0002) are now 240' away.
+        ```
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.group.approached"})
+    """The only message code this event uses."""
+
+    event_type: Literal["group_approached"] = "group_approached"
+    """The event type, `group_approached`, which identifies this class in serialized form."""
+    code: str = "tactical.group.approached"
+    """The message code, always `tactical.group.approached`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility, even for a group of invisible monsters, as for a
+    [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent] in an abstract battle."""
+    group_id: str
+    """Encounter group ID of the approaching group."""
+    label: str = ""
+    """What to call one creature of the group, as in
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label]."""
+    label_plural: str = ""
+    """What to call two or more creatures of the group, as in
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural]."""
+    count: int | None = None
+    """How many creatures of the group are alive, as in
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count]."""
+    distance_feet: int
+    """How far the group is from the party's anchor, in feet, and never less than 120. The anchor is where the party
+    formed up on the field, and it doesn't move with the party."""
 
 
 class CombatantBlockedEvent(Event):
@@ -6270,6 +6348,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     CombatantPlacedEvent,
     CombatantLeftEvent,
     BattlefieldSetEvent,
+    GroupApproachedEvent,
     ParleyAnsweredEvent,
     ControlChangedEvent,
     MemberKindChangedEvent,

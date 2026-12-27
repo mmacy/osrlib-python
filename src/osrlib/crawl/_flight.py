@@ -106,6 +106,8 @@ def _run_for_a_day(session, pursuers) -> list[Event]:
     events = _leave_the_rest(session, pursuers)
     flight = state.flight = encounter.FlightState(days=1 if state.flight is None else state.flight.days + 1)
     state.campfire = state.party_surprised = state.monsters_surprised = False
+    # The party ends the day somewhere else, where a battlefield the referee supplied doesn't fit.
+    state.supplied_field = None
     state.monsters_skip_rounds = state.party_skip_rounds = 0
     passed, ran = _pass_the_day(session)
     events.extend(passed)

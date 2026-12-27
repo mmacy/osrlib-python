@@ -105,6 +105,7 @@ SCRATCH = {
     "_monster_turns",
     "_ranks_stated",
     "_rolled_traps",
+    "_bodies_laid",
     "_struck_alive",
     # Code, which a game registers again after a load.
     "_handlers",
