@@ -865,6 +865,8 @@ class TestOpenField:
         assert set(grid.exits) == {f"{x},{y}:north" for x in range(37) for y in (0, 25)} | {
             f"{x},{y}:west" for y in range(25) for x in (0, 37)
         }
+        with pytest.raises(ValueError, match="open_field"):
+            place_on_open_field(field.model_copy(update={"party_anchor": (5, 12)}), (), ())
 
     @pytest.mark.parametrize(("gap", "column"), [(0, 7), (5, 7), (6, 8), (60, 18), (120, 30)])
     def test_group_forms_at_its_gap_rounded_up(self, gap, column):
@@ -884,9 +886,11 @@ class TestOpenField:
     )
     def test_party_faces_east_in_the_order_given(self, columns, expected):
         members = ("d", "c", "b", "a")
-        placement = place_on_open_field(open_field(), members, (), columns=columns)
-        assert squares(placement) == list(zip(members, expected, strict=True))
-        assert all(entry.facing is Facing.EAST for entry in placement.placed)
+        groups = (("wolves", 0, tuple(f"w{i}" for i in range(12))),)
+        placement = place_on_open_field(open_field(), members, groups, columns=columns)
+        assert squares(placement)[: len(members)] == list(zip(members, expected, strict=True))
+        assert all(entry.facing is Facing.EAST for entry in placement.placed[: len(members)])
+        assert all(entry.square[0] > 6 for entry in placement.placed[len(members) :])
 
     def test_nearer_group_takes_the_farther_groups_square_first(self):
         groups = (("far", 10, ("f",)), ("near", 5, ("n1", "n2", "n3")))
@@ -906,17 +910,15 @@ class TestOpenField:
         assert squares(placement) == [("a", (6, 12)), ("w", (18, 12)), ("b1", (17, 12)), ("b2", (18, 11))]
         assert [entry.group_id for entry in placement.placed] == [None, "wolves", "bears", "bears"]
 
-    def test_only_monsters_beyond_the_last_free_square_wait(self):
+    def test_monsters_wait_when_their_side_is_full(self):
         field = open_field()
-        monsters = tuple(f"m{i}" for i in range(927))
-        placement = place_on_open_field(field, (), (("horde", 5, monsters),))
+        # Column 18 is equidistant from both anchors, leaving columns 19 through 36.
+        monsters = tuple(f"m{i}" for i in range(452))
+        placement = place_on_open_field(field, (), (("horde", 120, monsters),))
         occupied = [entry.square for entry in placement.placed]
-        assert len(occupied) == len(set(occupied)) == 925
-        assert all(field.battlefield.in_bounds(square) for square in occupied)
-        assert placement.unplaced == monsters[925:]
-        # Without a living member, even the party anchor is free. It has no bearing toward itself.
-        assert placement.placed[1].square == field.party_anchor
-        assert placement.placed[1].facing is Facing.NORTH
+        assert len(occupied) == len(set(occupied)) == 450
+        assert all(square[0] > 18 and field.battlefield.in_bounds(square) for square in occupied)
+        assert placement.unplaced == monsters[450:]
 
     @pytest.mark.parametrize("gap", [-1, True, 121])
     def test_refuses_invalid_gaps(self, gap):

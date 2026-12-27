@@ -805,8 +805,9 @@ class Placement(_Model):
     """Combatants assigned a starting square: party members in rank order followed by monsters in placement order, with
     distinct squares."""
     unplaced: tuple[Annotated[str, Field(min_length=1)], ...] = ()
-    """Combatant IDs that did not fit (party members first, then monsters), queued in
-    [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] during session play."""
+    """Combatant IDs that did not fit on their side's ground (party members first, then monsters), even if squares
+    elsewhere remain free. Session play queues them in
+    [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting]."""
 
     @model_validator(mode="after")
     def _one_square_and_one_entry_each(self) -> Self:
@@ -1387,10 +1388,10 @@ def place_on_open_field(
 ) -> Placement:
     """Form the party in east-facing ranks and place each monster group at its own distance.
 
-    Ranks extend west as in [`place_combatants`][osrlib.crawl.tactical.place_combatants]. Groups take the nearest
-    free squares to [`open_field_square`][osrlib.crawl.tactical.open_field_square] across the whole field, in order of
-    increasing gap and then encounter order. Ties in walking cost go clockwise from west, then by `(y, x)`.
-    Monsters face the party's anchor, or north if standing on it.
+    Ranks extend west as in [`place_combatants`][osrlib.crawl.tactical.place_combatants]. Groups form up in order of
+    increasing gap, with encounter order breaking ties. Each group takes only free squares strictly nearer its own
+    [`open_field_square`][osrlib.crawl.tactical.open_field_square] than the party's anchor, nearest first. Ties in
+    walking cost go clockwise from west, then by `(y, x)`. Monsters face the party's anchor.
 
     Args:
         field: The field returned by [`open_field`][osrlib.crawl.tactical.open_field].
@@ -1434,15 +1435,15 @@ def place_on_open_field(
             ordered.append((gap, anchor, group_id, monsters))
     ordered.sort(key=lambda entry: entry[0])
 
-    # On open ground the unobstructed distance is the walking cost. Neither side reserves unused squares.
+    # On open ground the unobstructed distance is the walking cost.
     battlefield = field.battlefield
     party = field.party_anchor
-    costs = {
+    party_costs = {
         (x, y): _kernel.distance_points(party, (x, y))
         for y in range(battlefield.height)
         for x in range(battlefield.width)
     }
-    ranks = _ranks(party, field.monster_anchor, costs, enemy_costs={}, columns=columns)
+    ranks = _ranks(party, field.monster_anchor, party_costs, enemy_costs={}, columns=columns)
     placed = [
         PlacedCombatant(id=member, square=square, facing=Facing.EAST)
         for member, square in zip(members, ranks, strict=False)
@@ -1451,8 +1452,8 @@ def place_on_open_field(
     # Consecutive gaps can round to the same square. Share one spiral until the anchor changes.
     for anchor, at_anchor in itertools.groupby(ordered, key=lambda entry: entry[1]):
         occupied = {entry.square for entry in placed}
-        free = {square: _kernel.distance_points(anchor, square) for square in costs if square not in occupied}
-        squares = _spiral(anchor, party, free, enemy_costs={}, allowed=None)
+        free = {square: _kernel.distance_points(anchor, square) for square in party_costs if square not in occupied}
+        squares = _spiral(anchor, party, free, party_costs, allowed=None)
         here = ((group_id, ids) for _, _, group_id, ids in at_anchor)
         arrivals, overflow = _place_monsters(here, squares, party)
         placed.extend(arrivals)
@@ -1463,7 +1464,7 @@ def place_on_open_field(
 def _place_monsters(
     groups: Iterable[tuple[str, Iterable[str]]], squares: Iterable[Square], party_anchor: Square
 ) -> tuple[list[PlacedCombatant], list[str]]:
-    """Fill one spiral in group order, facing the party as when entering from the waiting queue."""
+    """Fill one spiral in group order, facing the party's anchor."""
     placed: list[PlacedCombatant] = []
     unplaced: list[str] = []
     queue = iter(squares)
@@ -1473,7 +1474,7 @@ def _place_monsters(
             if square is None:
                 unplaced.append(monster)
                 continue
-            facing = _kernel.facing_toward(square, party_anchor) if square != party_anchor else Facing.NORTH
+            facing = _kernel.facing_toward(square, party_anchor)
             placed.append(PlacedCombatant(id=monster, group_id=group_id, square=square, facing=facing))
     return placed, unplaced
 
