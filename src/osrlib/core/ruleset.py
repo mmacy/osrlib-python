@@ -363,23 +363,27 @@ class Ruleset(_Model):
     """
 
     combat_mode: Literal["abstract", "tactical"] = "abstract"
-    """Select how combat runs: without a map (`"abstract"`) or on a 5-foot grid (`"tactical"`). An adaptation.
+    """Choose whether battles can use a grid of 5-foot squares. An adaptation.
 
-    `"abstract"` (default) resolves combat without a map, in the style of *The Bard's Tale* and *Wizardry*: the
-    session tracks party ranks and monster-group distances in feet (see [`osrlib.crawl.battle`][osrlib.crawl.battle])
-    and resolves each round in one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command.
-    `"tactical"` runs dungeon combat on a 5-foot square grid derived from the dungeon map, in the style of SSI's Gold
-    Box games: each combatant occupies a square, faces one of eight directions, moves along a path, and acts on an
-    individual turn. The session enters [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead
-    of `battle` and accepts [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+    With `"abstract"` (the default), every battle runs in `battle` mode. The session tracks party ranks and monster
+    group distances in feet, in the style of *The Bard's Tale* and *Wizardry* (see
+    [`osrlib.crawl.battle`][osrlib.crawl.battle]). Send one
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] per round for the whole party.
+
+    With `"tactical"`, dungeon battles start on the grid at any distance. On a wilderness hex with `"tactical"`,
+    the grid opens when a group willing to fight is within 120 feet of a living party member. A hex battle can
+    start on the grid or begin in `battle` mode and move to the grid later. Check the session's mode after every
+    command. By default, the session builds the grid from the dungeon map in a dungeon and uses an open field
+    on a hex. The referee can supply a battlefield in either location with
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield].
+
+    On the grid, the session runs in [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL].
+    As in SSI's Gold Box games, each combatant on the field occupies a square and faces one of eight directions.
+    Use [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
     [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
     [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]. See
     [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/).
-
-    Under `"tactical"`, a battle on a wilderness hex uses an open grid once a group that will fight is within 120 feet
-    of a member. If the sides start farther apart, it starts as an abstract battle in `battle` mode and moves to the
-    grid when they come that near, so check the session's mode after every command in a battle.
 
     Both modes apply the same B/X combat rules. See
     [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/).

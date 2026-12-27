@@ -107,25 +107,32 @@ OSE SRD leaves open. Measuring each group's distance, and each member's advance,
 line is one. The
 [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) lists each one.
 
-There's no command to end a battle. A round of an abstract battle, or any command in a tactical
-battle, ends it in one of three ways. Moving from the abstract battle to a grid doesn't end it:
+The referee can use [`EndEncounter`][osrlib.crawl.commands.EndEncounter] to close both the battle and
+the encounter. In that case, [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent] marks both
+endings and the session skips [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]. Moving to the
+grid continues the same battle.
+
+Otherwise, a battle ends in one of three ways.
 
 - Every party member is dead or turned to stone. The battle and the encounter close, and the
   session moves to `game_over`.
 - Every monster group is dead or has fled out of the fight. The battle ends in victory, and
   [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes the encounter.
-- The whole party retreats, or in a tactical battle every member who can move has left by an
-  exit. If the party gets away, the encounter closes. A chase can return play to `encounter` mode.
+- The party retreats in formation, or at least one member crosses a grid exit and nobody who can
+  move remains on the field. If the party gets away, the encounter closes. A chase can return play to `encounter`.
   On a hex, the same command can resolve a full day of flight. Even after capture the party can
   try [`Parley`][osrlib.crawl.commands.Parley] before battle resumes.
 
 You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.events]:
 
 - [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] when the battle opens, with every
-  member's advance and each group's distance and members. A `PartyRanksChangedEvent` with the
-  opening ranks follows in an abstract battle, and a
-  [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] on a grid.
-- [`BattleRoundEvent`][osrlib.crawl.events.BattleRoundEvent] at the start of each round.
+  member's advance and each group's distance and members. An abstract battle opens with a
+  [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] for the opening ranks.
+- [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] when the grid opens, even after
+  several abstract rounds.
+- [`BattleRoundEvent`][osrlib.crawl.events.BattleRoundEvent] at the start of each `ResolveBattleRound`.
+- [`TacticalRoundEvent`][osrlib.crawl.events.TacticalRoundEvent] with `tactical.round.opened` when a grid
+  round starts and `tactical.round.ended` when it finishes. A battle can end mid-round.
 - [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] for each spell declared that
   round.
 - [`MemberMovedEvent`][osrlib.crawl.events.MemberMovedEvent] when a member closes on a group or
@@ -138,9 +145,8 @@ You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.e
   line changes.
 - [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent] when the party line moves back,
   which changes every advance and every group's distance by the same amount.
-- [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] when the party's ranks or
-  a group's front rank change without a move, as when a member dies, right after the events of the
-  step that changed them.
+- `PartyRanksChangedEvent` when the party's ranks or a group's front rank change without a move,
+  as when a member dies, right after the events of the step that changed them.
 - [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] when a group fails its morale check
   and flees, and when the turned and afraid members of a group split off as a new group and flee.
 - [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] when a running group gets away
@@ -152,7 +158,7 @@ You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.e
   ends, so its `MonsterEscapedEvent` comes right before the `BattleEndedEvent`.
 - [`MonstersLeftBehindEvent`][osrlib.crawl.events.MonstersLeftBehindEvent] for helpless members a
   fleeing group leaves behind.
-- [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with victory, defeat, or flight.
+- `BattleEndedEvent` with victory, defeat, or flight.
   When an escape leaves no group fighting, the `BattleEndedEvent` comes after the
   `MonsterEscapedEvent`.
 
@@ -669,8 +675,8 @@ class BattleState(_Model):
     [`osrlib.crawl.commands`][osrlib.crawl.commands] instead of writing to this model. Referee
     commands are allowed in `battle` mode, so a referee can grant an item, award experience, set a
     flag, or advance the clock during a fight. The command log records the command, so a replay
-    reproduces the change. [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] adds a new
-    monster group to the fight between rounds, and the group acts from the next round.
+    reproduces the change. [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] adds a group that can
+    act from the next round in abstract combat. On a grid, each monster must enter the field before it can act.
 
     [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] and
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty] aren't legal in `battle`, so the session refuses
@@ -687,11 +693,12 @@ class BattleState(_Model):
     a hex moves to the grid. Both views already include the multiplier. Use their distances in feet directly. Areas,
     melee and touch reach stay unchanged."""
     round: int = 0
-    """The number of rounds resolved so far. It's 0 between
-    [`start_battle`][osrlib.crawl.battle.start_battle] and the first
-    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound], unless the monsters had a free
-    round, which counts as round 1. When a battle on a hex moves to the grid, the count goes on from
-    there."""
+    """Number of the current or most recent round, or 0 before the first round starts.
+
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] advances the count in abstract combat.
+    On the grid, [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] advances it before
+    anyone takes a turn. A free round for the monsters counts as round 1. The count continues when a battle
+    on a hex moves to the grid."""
     started_round: int
     """The session clock's round count when the battle opened."""
     monsters_hold_rounds: int = 0

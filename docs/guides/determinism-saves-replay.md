@@ -59,7 +59,7 @@ If you read JSON fields directly, check the document's [schema version](#schema-
 
 For [overland travel](overland-travel.md), keep [`party_state.journey`][osrlib.crawl.states.Journey] on the server. It records the party's true hex (`at`), its estimate while lost (`reckoned`), and discoveries made while lost (`notes`). Underground, `entered` preserves the true entry hex even if a tunnel changes `at`.
 
-The journey also records progress across the hex, time marched, rest owed, the day's deviation (`day.veer`), and pending foraging rolls (`forages`). [`replay_session`][osrlib.persistence.replay_session] starts from the opening position, including a start on the road. You can still load games saved by osrlib 3.2 on a map and games saved by 3.1 without one.
+The journey also records progress across the hex, time marched, rest owed, the day's deviation (`day.veer`), and pending foraging rolls (`forages`). [`replay_session`][osrlib.persistence.replay_session] starts from the opening position, including a start on the road. You can still load games saved by osrlib 3.2 on a map and games saved by 3.1 without one. Every save that osrlib 4.0 writes uses schema 7, whether or not the party [fights on a hex](#resume-a-battle-on-a-hex).
 
 For example, read the mode from `document["payload"]["run"]["mode"]` and the elapsed rounds from `document["payload"]["party_state"]["clock"]["rounds"]`. In Python you can still read `restored.mode` and `restored.clock.rounds` directly.
 
@@ -124,6 +124,8 @@ If you replay commands yourself with `GameSession.execute`, you can register lis
 
 ## Schema versions and migrations
 
+Follow [Upgrading to osrlib 4.0](upgrading-to-4.md) before writing schema 7 documents, reading older event logs or resuming a tactical game on a hex map.
+
 If you're moving from 2.38.0, follow [Upgrading to osrlib 3.0](upgrading-to-3.md) to convert your saves and preserve the endings of your adventures.
 
 Every stamped document has four keys, `kind`, `schema_version`, `engine_version`, and `payload`. [`stamp_document`][osrlib.versioning.stamp_document] creates this envelope and [`check_document`][osrlib.versioning.check_document] checks it.
@@ -149,7 +151,19 @@ Re-saving a pre-2.19.0 purchase with osrlib 2.19.0 through 3.2.0 added `"item_qu
 - **Item IDs.** When magic items or valuables share an instance ID, the first in the engine's lookup order retains it. The others get fresh IDs. For example, if two members each have one flaming sword and both swords have the same ID, the light on the second member follows that sword's new ID. The command and event logs retain the original IDs.
 - **Effects.** The migration drops stale references on equipment and removes conditions and modifiers that the referenced effect doesn't grant to that creature. If two characters refer to one blindness effect, only its target stays blind. A petrified creature with a stale reference gets a new petrification effect and stays a statue.
 
-`load_game` validates each block against its model and checks references across blocks. Without a map, `setting_state.towns` must include the town named by `adventure_state.key`. With a map, it must include the home town and any town the party is visiting. A game in `traveling` needs a `wilderness` location and a journey on that map. A [fight on a hex](overland-travel.md#fight-in-the-open) keeps that location through `encounter` and `battle`. A saved wilderness battle requires `range_scale=3` and no grid. A dungeon battle uses `range_scale=1` by default. If a block or reference fails validation, `load_game` raises [`ContentValidationError`][osrlib.errors.ContentValidationError].
+`load_game` validates each block against its model and checks references across blocks. Without a map, `setting_state.towns` must include the town named by `adventure_state.key`. With a map, it must include the home town and any town the party is visiting. A game in `traveling` needs a `wilderness` location and a journey on that map. If a block or reference fails validation, `load_game` raises [`ContentValidationError`][osrlib.errors.ContentValidationError].
+
+### Resume a battle on a hex
+
+A [fight on a hex](overland-travel.md#fight-in-the-open) keeps the `wilderness` location through `encounter`, `battle` and `tactical`. Read the mode after loading to resume in the right phase.
+
+- In `battle` on a hex, [`BattleState.range_scale`][osrlib.crawl.battle.BattleState.range_scale] is 3 and there's no grid. The referee can already have supplied a field.
+- In `tactical` on a hex, the ruleset must allow tactical combat. The grid has no underlying dungeon map (`field` is `None`). The scale is 1, as in a dungeon, so the save omits it.
+- [`TacticalBattle.opened_after`][osrlib.crawl.tactical.TacticalBattle.opened_after] counts completed rounds before the grid opened. It must be less than `battle.round` while a round is open. [`approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] maps each approaching group ID to its distance from the party's anchor in feet. Saves omit a zero count and an empty map. An approaching group must still be in the fight, at least 120 feet away, with nobody placed, waiting or gone by an exit. A save at exactly 120 feet preserves [the round of warning before entry](tactical-combat.md#track-approaching-groups).
+
+**Loading a 3.2.0 save doesn't open the grid.** Under `combat_mode="tactical"`, the next abstract round or a group joining can [trigger the switch](tactical-combat.md#switch-to-the-grid-on-a-hex). Members already in melee can still strike that round. If the fight ends first, no grid opens. Keep the original if you need to go back to 3.2.0. That version can't read schema 7, so it refuses every save written by 4.0.
+
+**Replay a 3.2.0 fight with 3.2.0 for the same result.** [`replay_session`][osrlib.persistence.replay_session] applies the installed rules. A logged melee attack can get `combat.attack.out_of_reach` or a `ResolveBattleRound` after the switch can get `session.command.wrong_mode`. Either refusal raises `ContentValidationError`. Even if every command succeeds, the new closing limit can change the outcome. A log that never reaches the limit or triggers the switch plays as before. To [check the version before replay](#replay-from-a-seed-and-command-log), pass `recorded_engine_version` to `replay_game`.
 
 ### Limits on older saves
 

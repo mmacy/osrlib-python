@@ -307,7 +307,7 @@ class EncounterGroup(_Model):
     ones."""
     distance_feet: int = Field(ge=0)
     """The distance between the party line and this group, in feet. The party line is where the party
-    stood when the encounter opened. In a battle, each member stands at their own advance from that
+    stood when the encounter opened. In abstract combat, each member stands at their own advance from that
     line, in [`BattleState.advance_feet`][osrlib.crawl.battle.BattleState.advance_feet], and monsters
     close at their encounter movement rate until they're within
     [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] of the nearest member they can see, or
@@ -316,31 +316,39 @@ class EncounterGroup(_Model):
     the line moves back to the foremost of them, and every group's distance grows by the same amount,
     as `BattleState.advance_feet` describes.
 
-    In a tactical battle, this stays the distance the group had when the grid opened, and the combatants' positions are
-    on the grid in [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid]. The player view measures each group's
-    distance there instead, in
+    Once the grid opens, this value stays at the distance the group had then or when it joined the battle later.
+    For current positions, read [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid]. For a group still
+    off the field on a hex, check [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching].
+    The player view reports the current distance in
     [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet].
 
-    During a pursuit, the party runs as one body, and this is the group's distance from the party. A
+    In a dungeon pursuit, the party runs as one body, and this is the group's distance from the party. A
     pursuing group's distance changes each round as
     [`PursuitState.gap_feet`][osrlib.crawl.encounter.PursuitState.gap_feet] describes. A group that
     doesn't pursue stands where it is, so its distance grows by the party's running rate each round.
-    A device used during the chase measures its reach from this distance."""
+    A device used during the chase measures its reach from this distance. On a hex, if pursuit continues after
+    a day of flight, the session rolls a new encounter distance for all pursuers. If they catch the party,
+    the distance is 5 feet."""
     fleeing: bool = False
-    """True once the group has failed a morale check and turned to run. Until it gets away, the
-    party can still attack it."""
+    """True once the group fails a morale check and turns to run.
+
+    The party can still attack a fleeing group within reach until it gets away. On a grid, only monsters on
+    the field can be targets. A group still approaching or waiting to enter is out of reach."""
     fled: bool = False
-    """True once the group has run past the escape limit and left the fight, or when its morale score
-    is 2 and it ran as it entered the battle. The limit is [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]
-    in a dungeon and three times that in an abstract battle on a hex. In a tactical battle, it becomes true once
-    every living monster of the group has left the field. A running group that's more than 120 feet away also gets away
-    when a battle on a hex moves to the grid, or while it approaches the grid. It also becomes true
-    when a battle ends with the group's living members all turned or afraid and the group past
-    the limit without a move of its own, so the group ends the encounter routed, as a group
-    that ran out does. Outside a battle, a group whose living members are all turned or afraid
-    is marked fled as the encounter round closes. The session refuses
-    every battle declaration aimed at the group, whether an attack, a move to close, an item, or a
-    spell, with `battle.declaration.unknown_group`.
+    """True once the group has escaped.
+
+    In abstract combat, a running group escapes beyond [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]
+    in a dungeon or three times that distance on a hex. A group whose living monsters are all turned or afraid
+    also escapes if it's past that limit when the battle ends, even if it didn't move. Outside battle, such a
+    group escapes at the end of the encounter round. A group that refuses to fight at morale 2 escapes at once.
+
+    On the field, the group escapes when its last living monster crosses an exit. On a hex, the session also
+    checks runners more than 120 feet from the nearest living member when the grid opens, then checks runners
+    still approaching before they move. A runner escapes off the field only if its running rate is positive
+    and at least one living monster can move. Immobile monsters stay behind in a separate group.
+
+    The session refuses any battle declaration aimed at an escaped group, including a move to close, with
+    `battle.declaration.unknown_group`.
 
     The session emits a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] for the
     group in the command result in which this becomes true, and in no other result. For a group
@@ -2218,22 +2226,24 @@ def _group_able_to_pursue(session, group: EncounterGroup) -> bool:
 
 
 def _start_flight(session, distances: dict[str, int], *, fled_through: Direction | None) -> list[Event]:
-    """End the battle the party runs from, then end the encounter as evaded or open a chase.
+    """End the battle and resolve the party's retreat as a dungeon or wilderness evasion.
 
-    The battle's retreat calls this once every standing member has broken off or left the grid. `distances` gives each
-    group's distance, by its id, from the nearest standing member at that moment, which is where the chase measures
-    from. `fled_through` is the direction of the door the party runs through, or None when it runs through no door. It
-    becomes [`EncounterState.fled_through`][osrlib.crawl.encounter.EncounterState.fled_through], so the chase checks
-    that door and a party that gets away leaves through it.
+    The party retreats in formation or leaves the grid through an exit. In a dungeon, `distances` maps each group
+    ID to its distance in feet from the nearest standing member in abstract combat or to the exit on the grid.
+    [`EncounterState.fled_through`][osrlib.crawl.encounter.EncounterState.fled_through] records the exit direction
+    `fled_through`, or `None`. The chase checks the door there, and a party that escapes leaves through it.
 
-    The retreat is an evasion, so it takes the test an `Evade` takes: only a group still willing and able to pursue,
-    and as fast as the party, gives chase (see `_keeping_pace`). When none does, the evasion succeeds at once and the
-    encounter ends as evaded. Otherwise the session goes back to `encounter` mode with a `PursuitState` whose gap is
-    the nearest pursuer's distance, and each group that hasn't fled stands at its distance in `distances`. The call
-    draws nothing.
+    Only willing pursuers that can keep pace give chase in a dungeon (see `_keeping_pace`). If none can, the
+    party escapes. Otherwise play resumes in `encounter` mode with a
+    [`PursuitState`][osrlib.crawl.encounter.PursuitState]. Each group still in the encounter starts at its
+    distance in `distances`, and the nearest pursuer sets the gap. This check takes no random draw.
+
+    On a hex, `_flight._run` ignores the gaps and exit direction. Even slower groups and groups still approaching
+    can pursue. The party escapes automatically if nobody pursues. Otherwise it rolls for wilderness evasion
+    and runs for up to a day on a failure.
 
     Returns:
-        `battle.ended.fled`, then the evasion's events when nobody pursues.
+        `battle.ended.fled` followed by any events from evasion, pursuit, or the end of the encounter.
     """
     state = session.encounter
     from osrlib.crawl import _tactical_monsters

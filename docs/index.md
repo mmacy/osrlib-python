@@ -2,10 +2,10 @@
 
 osrlib is a Python library for building turn-based dungeon crawlers with the 1981 B/X (Basic/Expert) fantasy adventure rules. You can play with or without a referee.
 
-The party explores a dungeon grid one cell at a time, as in the original *Bard's Tale*. Choose between two combat modes for dungeon battles:
+The party explores a dungeon grid one cell at a time, as in the original *Bard's Tale*. Choose how the party fights in dungeons and on wilderness hexes.
 
 - **Abstract battle (default).** As in *The Bard's Tale*, the party fights in ranks without a battle map. osrlib tracks each monster group's distance from the party in feet. One command resolves the entire round.
-- **Tactical battle.** Fight on a grid of 5-foot squares, as in SSI's Gold Box games. osrlib builds the battlefield from the dungeon map and tracks each combatant's position and facing. Combatants can move and attack on their turns. To use this mode, start the session with [`Ruleset(combat_mode="tactical")`][osrlib.core.ruleset.Ruleset.combat_mode].
+- **Tactical battle.** Fight on a grid of 5-foot squares, as in SSI's Gold Box games. Dungeon fights start on the grid. On a wilderness hex, the party fights in ranks until a group willing to fight comes within 120 feet of a member. The battle then moves to an open field where osrlib tracks each combatant's position and facing. Combatants can move and attack on their turns. To use this mode, start the session with [`Ruleset(combat_mode="tactical")`][osrlib.core.ruleset.Ruleset.combat_mode].
 
 Both modes use the same B/X rules for attacks, damage, saving throws, spells, and morale. See [Tactical combat](guides/tactical-combat.md) for a side-by-side comparison.
 

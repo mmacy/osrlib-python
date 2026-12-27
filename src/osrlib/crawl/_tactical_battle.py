@@ -1079,16 +1079,16 @@ def _party_fled(session, grid: TacticalBattle) -> bool:
 def _flee(session, grid: TacticalBattle) -> list[Event]:
     """Start the party's flight through the exit the last member to leave crossed, and return the events.
 
-    On a derived field the party goes to the cell inside the exit, facing out, and flees in the exit's direction.
-    The member who left from there walked into that cell, so it's already in the party's map memory, and the party's
-    arrival on it runs nothing else, as the start of an `Evade` runs nothing for the party's cell. The cell beyond the
-    exit gets the whole arrival of a step when the flight ends, from `encounter._leave_through_door`.
-    An exit through a door that stands open is shut behind the party, as an `Evade` through a door shuts it, unless
-    the door is wedged, and the chase then reads the door (see `encounter._door_check`). A supplied field has no
-    cells, so the party stays where it is and flees in no direction, and on a hex it then runs for a day as
-    `encounter._start_flight` decides. Every group's gap is
-    its walk to that exit (see `_flight_gap`). The members still on the field, who can't move, are carried, as an
-    `Evade` carries them, and nothing is dropped.
+    The party carries members who can't move and drops nothing. In a dungeon, `_flight_gap` measures each
+    group's distance to the exit. On a supplied dungeon field the party stays in its cell with no exit direction.
+
+    On a field derived from the dungeon, the party faces out from the cell just inside the exit. The member who
+    left already explored that cell, so arrival effects don't run again. The party shuts an open door behind it
+    unless it's wedged. The chase checks the door (see `encounter._door_check`). When the party gets away,
+    `encounter._leave_through_door` handles arrival in the next cell as a normal step.
+
+    On a hex, `encounter._start_flight` resolves wilderness evasion regardless of the exit. The party runs for
+    up to a day only if a group pursues and the evasion roll fails.
     """
     from osrlib.crawl import _tactical_doors
     from osrlib.crawl import encounter as encounter_module

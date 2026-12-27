@@ -325,7 +325,7 @@
   "tactical.declaration.not_in_melee": "`DeclareTacticalRound` sets `move` (`\"fighting_withdrawal\"` or `\"retreat\"`) for a member with no non-invisible able enemy adjacent (omit `move` to move freely). `params`: `character`.",
   "tactical.declaration.unknown_member": "`DeclareTacticalRound` references a `character_id` not standing on the battlefield. `params`: `character`.",
   "tactical.door.no_side": "`TakeTacticalAction` (`\"open_door\"` or `\"close_door\"`) omits `door_side`. `params`: `character`.",
-  "tactical.door.supplied_field": "`TakeTacticalAction` (`\"open_door\"` or `\"close_door\"`) was submitted on a custom `SetBattlefield` map, which has no doors. `params`: `character`.",
+  "tactical.door.supplied_field": "`TakeTacticalAction` (`\"open_door\"` or `\"close_door\"`) was submitted on a custom `SetBattlefield` map or on the open field of a wilderness hex. Neither has doors. `params`: `character`.",
   "tactical.field.abstract": "`SetBattlefield` was submitted in `encounter` mode while `Ruleset.combat_mode` is `\"abstract\"`.",
   "tactical.field.bad_anchor": "`SetBattlefield` places `party_anchor` or `monster_anchor` out of bounds or on a blocked square. `params`: `anchor` (`\"party\"` or `\"monsters\"`).",
   "tactical.field.round_declared": "`SetBattlefield` was submitted in `tactical` mode after `DeclareTacticalRound` opened round 1 or a monster surprise round ran.",

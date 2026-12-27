@@ -58,9 +58,10 @@ tests = [
   "tests/test_view_valuable_phrases.py",
 ]
 
-# The site: every published page and the config. The two example tests read every page,
-# test_docs_site builds the site, test_licensing reads mkdocs.yml's site_description, and
-# test_ci_scope reads mkdocs.yml's exclude_docs, which the ! patterns here must equal.
+# The docs/** rule includes new upgrade guides such as guides/upgrading-to-4.md.
+# Both example tests read every page and test_docs_site builds the site.
+# test_licensing reads mkdocs.yml's site_description and test_ci_scope checks
+# that the ! patterns here match exclude_docs in mkdocs.yml.
 [[prose]]
 paths = ["mkdocs.yml", "docs/**", "!docs/**/phase-*-plan.md", "!docs/**/docstring-audit.md"]
 also_detect = ["mkdocs"]

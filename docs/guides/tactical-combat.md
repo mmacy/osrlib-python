@@ -1,10 +1,12 @@
 # Tactical combat
 
-By default, [`GameSession`][osrlib.crawl.session.GameSession] resolves combat without a battle map, in the style of *The Bard's Tale* and *Wizardry*: party members stand in ranks, monster groups stand at a distance in feet, and each round resolves in one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command (osrlib calls this an **abstract battle**). Set [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] to `"tactical"` to run dungeon combat on a grid of 5-foot squares in the style of SSI's Gold Box games: each combatant occupies a square, faces one of eight compass directions, moves along a path, and acts on an individual turn (osrlib calls this a **tactical battle**). Both modes apply the same B/X rules for encounter distance, surprise, reactions, attacks, damage, saving throws, spells, morale, pursuit, and experience.
+By default, [`GameSession`][osrlib.crawl.session.GameSession] resolves combat without a battle map, in the style of *The Bard's Tale* and *Wizardry*. In an **abstract battle**, party members stand in ranks and monster groups stand at a distance in feet. One [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command resolves the whole round.
+
+Set [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] to `"tactical"` to fight on a grid of 5-foot squares in the style of SSI's Gold Box games. Dungeon fights start on the grid. On a hex, the grid opens at close range. In a **tactical battle**, each combatant occupies a square, faces one of eight compass directions, moves along a path and acts on an individual turn. Both modes apply the same B/X rules for encounter distance, surprise, reactions, attacks, damage, saving throws, spells, morale, pursuit and experience.
 
 | Aspect | Abstract battle | Tactical battle |
 | --- | --- | --- |
-| Positions | Group distances in feet from the party line, plus each member's advance | Coordinates and eight-way facing on a 5-foot grid built from the dungeon map |
+| Positions | Group distances in feet from the party line, plus each member's advance | Coordinates and eight-way facing on a dungeon map, an open field, or a field the referee supplies |
 | Commands per round | One [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] containing every member's declaration | [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], followed by [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] or [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] per member |
 | Session mode | `battle` | `tactical` |
 | Spatial rules | Ranks, corridor frontage, and distances in feet | Line of sight, rear-arc flanking, area templates, and walls between squares |
@@ -21,13 +23,40 @@ rules = Ruleset(combat_mode="tactical")
 session = GameSession.new(party, adventure, seed=9, ruleset=rules)
 ```
 
-Whenever a dungeon fight starts (through [`EngageBattle`][osrlib.crawl.commands.EngageBattle], hostile monsters attacking, or pursuers catching a fleeing party), the session enters [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`. The session rejects `ResolveBattleRound` in `tactical` mode with `session.command.wrong_mode`, and rejects tactical commands in `battle` mode with the same code. [Fights on a wilderness hex](overland-travel.md#fight-in-the-open) always use `battle`, even with `combat_mode="tactical"`. Check the current mode before opening a grid. During an encounter on a hex, [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] returns `tactical.field.abstract`. A dungeon level with `light="open_sky"` still supports tactical combat.
+A dungeon fight starts in [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] at any distance, even on a level with `light="open_sky"`. A [fight on a wilderness hex](overland-travel.md#fight-in-the-open) can start in `battle` and [move to `tactical`](#switch-to-the-grid-on-a-hex) during play. The session refuses `ResolveBattleRound` in `tactical` and tactical round commands in `battle` with `session.command.wrong_mode`.
 
 Three additional [`Ruleset`][osrlib.core.ruleset.Ruleset] fields configure grid behavior:
 
 - [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] (`"phases"` by default, or `"combatants"`): selects whether party members share side initiative by B/X combat phase or take complete individual turns (see [Declarations, initiative, and turn order](#declarations-initiative-and-turn-order)).
 - [`back_stab_engaged_foe`][osrlib.core.ruleset.Ruleset.back_stab_engaged_foe] (`True` by default): allows a thief to back-stab from behind an enemy already attacked in melee since that enemy's last turn (see [Melee, missiles, facing, and back-stabs](#melee-missiles-facing-and-back-stabs)).
 - [`readying_takes_action`][osrlib.core.ruleset.Ruleset.readying_takes_action] (`True` by default): with `False`, a member readies a weapon or a shield for free during their own turn with a [`ReadyItem`][osrlib.crawl.commands.ReadyItem] (see [Spells, items, and aiming areas](#spells-items-and-aiming-areas)).
+
+## Switch to the grid on a hex
+
+**Check [`GameSession.mode`][osrlib.crawl.session.GameSession.mode] after every command.** The session checks the distance when the battle starts, at the end of each abstract round and when a group joins. If a group willing to fight is within 120 feet of any living member, the battle goes straight to `tactical`. The group must have a living monster and still be in the fight. A group that failed morale or whose living monsters are all turned or afraid can't trigger the switch. A battle can end without ever reaching the grid.
+
+1. In `battle`, use [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] and send `ResolveBattleRound`. To advance, choose `action="move"` with `move="close"` and a `target_group_id`. See [how to close with an orc](overland-travel.md#close-with-an-orc-on-the-road).
+2. When the mode changes to `tactical`, [`EncounterView.in_battle`][osrlib.crawl.views.EncounterView.in_battle] stays true. Discard the abstract preview and read the [player view](#the-player-view) again. Draw `encounter.tactical`, refresh [movement rates, ranges and distances](views-and-visibility.md#distances-on-a-hex), and use the [tactical previews](#build-a-turn-loop-from-the-previews). The battle stays on the grid until it ends.
+
+### Close to 120 feet
+
+A member and a group stop closing when they're 120 feet apart if the group has a living monster and is willing to fight. A member can still close to 5 feet to run down a fleeing group or strike a fallen monster in a group with no survivors. The session checks each intervening group with a living monster against its own limit. Groups behind the member or beyond the target don't block the move. A member or group already at the limit or closer stays put, and the session emits no movement event for that attempt. Monsters close on the nearest member they can see, but the switch counts invisible members too. The gap can therefore be less than 120 feet.
+
+If a member can't get within 5 feet, a melee attack with `move="close"` gets `combat.attack.out_of_reach`. The session refuses the whole round without advancing time or rolling any dice. Offer the move alone. A weapon the member can throw, such as a dagger, counts as a missile beyond 5 feet and can get `combat.attack.out_of_range` instead.
+
+### Read the events at the switch
+
+A fleeing group more than 120 feet away escapes if it can move. If some monsters can't move, they stay behind as a separate group. The session reports the split with [`MonstersLeftBehindEvent`][osrlib.crawl.events.MonstersLeftBehindEvent] before the group's [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]. After any escapes, look for these events in order.
+
+1. [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] gives the width and height. The code is `tactical.field.open` for the [open field](#fight-on-an-open-field) or `tactical.field.supplied` for a [referee's field](#a-battlefield-the-referee-supplies).
+2. Each living combatant placed on the field gets a [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] with its square and facing. Bodies get no placement event.
+3. One [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] (`tactical.group.approached`) follows for each [approaching group](#track-approaching-groups) with a living monster. For example, "The 3 orcs (group-0002) are now 240' away." The starting distance is the gap to the nearest living member before the party forms up again. The last abstract event measured the distance from the party line.
+
+Filter events through [`player_copy`][osrlib.crawl.events.player_copy] before showing them to players. Reread `TacticalView.bodies` for fallen monsters and [each group's distance](views-and-visibility.md#distances-on-a-hex) after the switch.
+
+The round count continues. The switch preserves morale and melee history, retainer checks, concentration, hiding, reloads, effects and conditions. **The whole party forms up again**, wherever the members stood in the abstract phase. The session clears `advance_feet` and `arrived_round`. Use the new squares for movement and targeting.
+
+If the monsters surprise the party, they take their free round in the mode the battle starts in. If an abstract free round brings them close enough, the grid opens afterward. The party can use any remaining free round on the grid.
 
 ## Build a turn loop from the previews
 
@@ -60,11 +89,11 @@ Drive a front-end combat loop with this sequence:
 
 Read [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] (`session.view(Visibility.PLAYER).encounter.tactical`) to render the battlefield as the party sees it. Squares use `(x, y)` coordinates (`x` increases east, `y` increases south), mapping each 10-foot dungeon cell `(cx, cy)` to the `2x2` block from `(2 * cx, 2 * cy)` to `(2 * cx + 1, 2 * cy + 1)` so a 10-foot corridor fits two combatants abreast. [`TacticalView`][osrlib.crawl.views.TacticalView] groups battlefield state into map geometry, combatants, and round progress:
 
-- **Map geometry**: On a map-derived battlefield, `seen` lists squares from explored or lit dungeon cells, the squares of the combatants and bodies the view lists, and the squares along each open line of sight from a member who isn't blind to a listed monster or a body. The line's squares aren't added to the party's map memory, so they leave `seen` when the line closes. `width`, `height`, and `origin` are `None` so map bounds stay hidden (size your viewport from `seen`). On a custom battlefield from [`SetBattlefield`](#a-battlefield-the-referee-supplies), `width`, `height`, and `origin` define the full rectangle and `seen` is `None`. Outer boundaries act as solid walls unless opened by `exits` or `doors`, while `walls` and `exits` list internal or exit edges touching `seen` as canonical [`edge_key`][osrlib.core.tactical.edge_key] strings (`"{x},{y}:north"` or `":west"`). On a map-derived battlefield, `walls` also lists each side of a seen, unblocked square where the ground ends: the square past it is off the battlefield or is a blocked square outside `seen`, and the side isn't an exit. Draw a wall where a seen square's side is in `walls`, an exit where it's in `exits`, and darkness where the square past it isn't in `seen`. `blocked` lists impassable squares, `doors` lists [`TacticalDoorView`][osrlib.crawl.views.TacticalDoorView] entries (`.squares`, `.sides`, `.open`), and `effects` lists [`TacticalEffectView`][osrlib.crawl.views.TacticalEffectView] entries (`.kind`, `.squares`) for *webs* and burning oil.
+- **Map geometry**: On a map-derived battlefield, `seen` lists squares from explored or lit dungeon cells, the squares of the combatants and bodies the view lists, and the squares along each open line of sight from a member who isn't blind to a listed monster or a body. The line's squares aren't added to the party's map memory, so they leave `seen` when the line closes. `width`, `height`, and `origin` are `None` so map bounds stay hidden (size your viewport from `seen`). On an [open field](#fight-on-an-open-field) or a custom battlefield from [`SetBattlefield`](#a-battlefield-the-referee-supplies), `width`, `height`, and `origin` define the full rectangle and `seen` is `None`. Outer boundaries act as solid walls unless opened by `exits` or `doors`, while `walls` and `exits` list internal or exit edges touching `seen` as canonical [`edge_key`][osrlib.core.tactical.edge_key] strings (`"{x},{y}:north"` or `":west"`). On a map-derived battlefield, `walls` also lists each side of a seen, unblocked square where the ground ends: the square past it is off the battlefield or is a blocked square outside `seen`, and the side isn't an exit. Draw a wall where a seen square's side is in `walls`, an exit where it's in `exits`, and darkness where the square past it isn't in `seen`. `blocked` lists impassable squares, `doors` lists [`TacticalDoorView`][osrlib.crawl.views.TacticalDoorView] entries (`.squares`, `.sides`, `.open`), and `effects` lists [`TacticalEffectView`][osrlib.crawl.views.TacticalEffectView] entries (`.kind`, `.squares`) for *webs* and burning oil.
 - **Combatants and bodies**: `combatants` ([`TacticalCombatantView`][osrlib.crawl.views.TacticalCombatantView]) lists party members on the grid in marching order followed by every living monster on the field that isn't invisible, in the light or not, with `.id`, `.group_id`, `.square`, `.facing` (lowercase [`Facing`][osrlib.core.tactical.Facing] string such as `"northeast"`), `.side` (`"party"` or `"monsters"`), `.able`, and `.turn_over`. Look up member names and hit points on [`PlayerView.party`][osrlib.crawl.views.PlayerView.party] (monster hit points are never exposed). `bodies` ([`TacticalBodyView`][osrlib.crawl.views.TacticalBodyView]) lists the bodies of fallen monsters and NPCs on the field, in the light or not, while `waiting` and `left` list off-grid party members.
 - **Round progress**: `round`, `round_open`, `acting`, `movement_left` (`dict[str, int]` keyed by member ID), and `declarations` (`dict[str, TacticalDeclaration]`), along with the initiative and spell-tracking fields covered next.
 
-While `tactical` is set, abstract-battle fields on [`EncounterView`][osrlib.crawl.views.EncounterView] (such as `declarers`, `front_rank`, and `advance_feet`) remain empty, and [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] reports grid distance to the group's listed monsters (or `None` if none are listed). Light and darkness hide no monster on the grid: invisibility is the only thing that keeps one out of `combatants`, and `player_copy` strips an invisible monster's initiative and moves. [`EncounterGroupView.lit`][osrlib.crawl.views.EncounterGroupView.lit] still reports whether the party's light reaches the group, and [`seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] lists the members with a line of sight to one of its listed monsters.
+Use the [group distances in the current view](views-and-visibility.md#distances-on-a-hex) for monsters on the grid and groups still approaching. Light and darkness hide no monster on the grid: invisibility is the only thing that keeps one out of `combatants`, and `player_copy` strips an invisible monster's initiative and moves. [`EncounterGroupView.lit`][osrlib.crawl.views.EncounterGroupView.lit] still reports whether the party's light reaches the group, and [`seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] lists the members with a line of sight to one of its listed monsters.
 
 ## Declarations, initiative, and turn order
 
@@ -83,7 +112,7 @@ backing_off = TacticalDeclaration(character_id=hild.id, move=by_id[hild.id].move
 session.execute(DeclareTacticalRound(declarations=(casting, backing_off)))
 ```
 
-`DeclareTacticalRound` calls [`roll_initiative`][osrlib.core.combat.roll_initiative] for everyone on the grid, preserving fixed slots for monsters such as zombies that always act last. Surprised monsters lose round 1, whereas monsters that surprise the party resolve their free round automatically inside the command that starts the battle. Commands for a member outside `TacticalView.acting` fail with `tactical.turn.not_yours` at no cost, and incapacitated members lose their turn when reached.
+`DeclareTacticalRound` calls [`roll_initiative`][osrlib.core.combat.roll_initiative] for everyone on the grid, preserving fixed slots for monsters such as zombies that always act last. If the party still has a free round, the monsters sit it out. Commands for a member outside `TacticalView.acting` fail with `tactical.turn.not_yours` at no cost, and incapacitated members lose their turn when reached.
 
 A member under *confusion* makes a saving throw as the round opens if they are 3rd level or higher. A member who makes it takes orders as usual that round. For any other confused member, the session rolls on the spell's behaviour table and takes the turn itself: the member isn't in `acting`, commands that name them fail with `session.command.member_confused` while the party is acting, and their declaration is void. [`TacticalView.session_played`][osrlib.crawl.views.TacticalView.session_played] lists these members for the round, so your client can say why they have no turn. Show the player the attack and movement events that the session returns for the member, and let the other members play on. When every member is confused, `DeclareTacticalRound` plays the whole round, so open the next one. The save is new each round, so keep offering confused members their declarations. See [the adaptations register](../adaptations.md#the-tactical-battle-a-confused-combatants-turn) for how the table reads on the grid.
 
@@ -122,7 +151,12 @@ path = preview.path(leave.square, exit=leave.exit)
 session.execute(MoveCombatant(character_id=wat.id, path=path, exit=leave.exit))
 ```
 
-When at least one member has exited and every member still on the grid is immobilized (incapacitated, caught in a *web*, or overloaded to `0` movement rate, rather than out of `movement_left` for the turn), the party flees, carrying helpless members as [`Evade`][osrlib.crawl.commands.Evade] does. On a map-derived battlefield, the party moves to the dungeon cell beyond the last exit crossed, shuts the door if that exit was a doorway, and resolves B/X evasion and pursuit using each monster group's walking distance to the exit.
+End the path on the field. A step off the open field gets `tactical.move.illegal_step` with `problem="out_of_bounds"`. An exit that doesn't touch the last square gets `tactical.move.no_exit`.
+
+A member who leaves takes no further turns and rejoins the party if the battle ends another way. The session checks victory and defeat first. Otherwise, once at least one member has left and nobody still on the field can move, the party flees, carrying helpless members. Spending the last movement point of a turn doesn't make a member helpless.
+
+- On a hex, follow the [wilderness evasion and flight events](overland-travel.md#escape-from-battle).
+- In a dungeon, the party faces out from the cell inside the last exit crossed and shuts the door if it can. Pursuit uses each group's walking distance to the exit. On a supplied dungeon field the party stays on its current cell and flees without a direction.
 
 ## Actions: attacks, spells, areas, and doors
 
@@ -236,6 +270,42 @@ Door actions belong to the `"movement"` phase so allies acting afterward can wal
 
 ## Battlefields, monsters, and saves
 
+### Fight on an open field
+
+[`open_field`][osrlib.crawl.tactical.open_field] builds a rectangle with no walls or blocked squares. As on a supplied field, `TacticalView` shows the whole map. Here `width` is 37, `height` is 25, `origin` is `(0, 0)`, `exits` lists all 124 boundary edges and `seen` is `None`.
+
+Each side has an **anchor**, the square where waiting combatants first try to enter. The party's anchor is `(6, 12)` and the monsters' anchor is `(36, 12)`, on the east edge. The field always runs west to east, so its orientation gives away nothing about the party's direction of travel.
+
+[`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field] places everyone without a random draw.
+
+- The party faces east in ranks extending west from its anchor, normally three abreast. Members who advanced farthest stand in front. Earlier arrival breaks ties, then marching order. The party's chosen [rank width](views-and-visibility.md#render-maps-encounters-and-battle-positions) still applies.
+- Each group within 120 feet forms up facing the party, even if it's running away. Count east from the party's anchor by the group's distance from the nearest living member, rounding up to at least one square. Groups take the nearest free squares closer to their starting square than to the party's anchor. The nearest group forms up first, with ties in encounter order.
+- All dead party members lie at the party's anchor, even those who died before the battle. Fallen monsters lie at their group's starting square. If the group is still more than 120 feet away at the switch, its dead stay off the field. Bodies occupy no space. A fallen monster on the field can still be targeted or rise again.
+
+A routed or turned monster runs for the nearest exit it can reach. A monster that can't move can't escape. The group escapes when its last living monster crosses an exit.
+
+A campfire lights a group with a monster within 30 feet of the party's anchor, even through a wall on a supplied field. The player view doesn't give the fire's location ([#1070](https://github.com/mmacy/osrlib-python/issues/1070)).
+
+A stationary *silence* prevents party members from casting anywhere at the encounter site in either phase. NPC adventurers ignore it in the abstract phase ([#1066](https://github.com/mmacy/osrlib-python/issues/1066)) but can't cast on the hex grid while it lasts.
+
+### Track approaching groups
+
+Look for [`EncounterGroupView.approaching`][osrlib.crawl.views.EncounterGroupView.approaching] in the player view. An approaching group has no combatants on the field. It can't attack, cast or be targeted, even if a bow could shoot that far. Show its [distance from where the party formed up](views-and-visibility.md#distances-on-a-hex) beside the field. The party can't win while living enemies are still approaching. If a group splits, the new group starts at the same distance. Read that distance from `MonsterFledEvent` or `MonstersLeftBehindEvent`.
+
+**Reaching 120 feet gives the party a round of warning.** When you send `DeclareTacticalRound`, the session handles entry and movement before initiative. During a free round for the party, only the first step applies. A free round for the monsters skips all three.
+
+1. Waiting combatants and groups that reached 120 feet in an earlier round try to enter. Look for `tactical.combatant.entered` for each combatant that takes a square. Monsters held by surprise enter but can't act. Fallen monsters in an entering group lie at the monsters' anchor. If the group's last survivor died at 120 feet, the session places its bodies there at this step. Anyone who died while waiting in the queue lies at their side's anchor.
+2. A fleeing group still approaching escapes if it can move. Monsters that can't move stay behind in a separate group at the same distance. If the last enemies escape, the command ends the battle. Other groups advance at three times the encounter rate of their slowest living monster that can move. Double that rate if every living monster in the group is hasted. A group with no mobile monsters stays put.
+3. Groups stop at 120 feet. If none reaches that distance and no living monster is on the field or waiting to enter, the nearest group with a living monster jumps to 120 feet, whatever its speed. The session compares distances after movement and breaks ties in encounter order. Each group whose distance changed gets one `GroupApproachedEvent`.
+
+A group that reaches 120 feet either way stays at `distance_feet=120` with `approaching=True` and takes no turn that round. It tries to enter when you declare the next round. If nobody fits, the group stays at 120 feet and tries again each round. Once one monster enters, the rest join the queue if they can't fit.
+
+For each monster entering on a hex, the session tries the east edge first only if `encounter.supplied_field` is absent or `None` and the battlefield and both anchors match [`open_field()`][osrlib.crawl.tactical.open_field]. The monster takes the free square on that edge nearest `(36, 12)`, preferring the northern square in a tie. The edge is 150 feet from where the party formed up, so a group reported at 120 feet can be farther away once it enters.
+
+If the edge is full or the field doesn't meet those conditions, the monster tries its side's anchor. Party members always try their anchor first. If the anchor is occupied, the combatant tries the neighbouring squares clockwise, starting in the direction of the other anchor, then the nearest free square anywhere on the field.
+
+[`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] can trigger the switch in `battle`. On a grid that's already open on a hex, reinforcements more than 120 feet away approach as above. **At 120 feet or less, they join the queue directly.** Until they enter, the player view shows `distance_feet=None` and `approaching=False`. At the next declaration they enter at the monsters' anchor if it's free, then follow the usual entry rules. For example, even with `distance_feet=5`, the first monster takes `(36, 12)` on the open field if that square is free ([#1069](https://github.com/mmacy/osrlib-python/issues/1069)).
+
 ### Map-derived battlefields and standalone geometry
 
 When a dungeon fight starts without a custom map, [`derive_field`][osrlib.crawl.tactical.derive_field] floods from the party's cell across open floor and open doors, taking keyed rooms whole and extending corridors to encounter distance plus [`CORRIDOR_MARGIN_FEET`][osrlib.crawl.tactical.CORRIDOR_MARGIN_FEET] (30 feet), up to 64 cells per side. Open flood boundaries become exits, closed boundary doors become door exits (turning into exits if opened), and unfound secret doors stay walls. [`choose_anchors`][osrlib.crawl.tactical.choose_anchors] and [`place_combatants`][osrlib.crawl.tactical.place_combatants] place both sides without RNG draws, queuing overflow combatants in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] to enter at the start of later rounds.
@@ -251,17 +321,29 @@ hall = Battlefield(width=8, height=2, blocked=((4, 0),), exits=("0,0:west", "0,1
 session.execute(SetBattlefield(battlefield=hall, party_anchor=(1, 0), monster_anchor=(7, 1)))
 ```
 
-In a dungeon with tactical combat enabled, send `SetBattlefield` in `encounter` mode to store the map for the upcoming fight, or in `tactical` mode before `DeclareTacticalRound` opens round 1 (and before any monster surprise round) to replace the derived map and re-place combatants. Once a round has been declared or a surprise round has run, `SetBattlefield` fails with `tactical.field.round_declared`. Supplied battlefields have no underlying dungeon cells, doors, or cell hazards, and fleeing across an exit leaves the party on its current cell without directional pursuit.
+With `combat_mode="tactical"`, choose when to send `SetBattlefield`. The session never waits for the referee.
+
+| Mode | Result |
+| --- | --- |
+| `encounter` or `battle` | The session stores the field for this encounter (`tactical.field.stored`). It doesn't change the abstract rounds or open the grid early. |
+| `tactical` before the first round on the grid | The session replaces the field and places everyone again (`tactical.field.supplied`). You can replace it more than once. Earlier abstract rounds don't count. |
+| `tactical` once a round on the grid has been declared or the monsters have taken a free round there | The session refuses the change with `tactical.field.round_declared`. |
+
+Choose distinct, unblocked anchors inside the field. The party forms up in marching order and all groups on the field gather around the monsters' anchor, regardless of their earlier distances. On a hex, the fallen lie at their side's anchor and [approaching groups](#track-approaching-groups) retain their distances. A day of flight clears the stored field even if the party stays on the same hex.
+
+Only the exits you supply work. Open and supplied fields have no dungeon cells, so *web* and burning oil leave no hazards on the squares. Door actions get `tactical.door.supplied_field`. With `combat_mode="abstract"`, the session refuses `SetBattlefield` with `tactical.field.abstract` in `encounter` and `session.command.wrong_mode` in `battle`.
 
 ### Monster behavior and battle endings
 
-Monsters and NPC bands run through built-in grid policies inside party commands (registered [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] callbacks are ignored on the grid, and player turns have no auto-combat mode). Each monster checks morale at turn start, fleeing toward the nearest exit if routed. Otherwise, it holds position when adjacent to an able member or in clear ranged sight, or walks the lowest-cost path toward the nearest visible member before attacking on the monster-action RNG stream. Monster abilities and [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] rules use grid geometry for breath templates, adjacent gazes, coordinated group curses, NPC spell declarations and touch cures, regenerating corpses standing up on the nearest free square, and invisibility ending after an attack or cast resolves (see [the adaptations register](../adaptations.md#the-tactical-grid-5-foot-squares-and-a-step-cost-of-2-or-3)).
+On any grid, monsters and NPC bands use built-in behavior, and the session ignores an [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] you registered for their group. In a fight on a hex, the session calls your policy only until the grid opens. The session runs their turns during party commands. Players still choose their own actions.
 
-Every tactical battle ends with [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] on victory (all monster groups slain or routed), defeat (all members dead or petrified, entering `game_over`, which includes a round that ends with nobody in the party able to act while a monster that can act is on the field; see [the adaptations register](../adaptations.md#a-battle-ends-in-defeat-when-nobody-in-the-party-can-act)), exit flight (entering `exploring` or pursuit in `encounter`), or referee [`EndEncounter`][osrlib.crawl.commands.EndEncounter], clearing grid positions afterward.
+Each monster checks morale at turn start, fleeing toward the nearest exit if routed. Otherwise, it holds position when adjacent to an able member or in clear ranged sight, or walks the lowest-cost path toward the nearest visible member before attacking on the monster-action RNG stream. Monster abilities and [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] rules use grid geometry for breath templates, adjacent gazes, coordinated group curses, NPC spell declarations and touch cures, regenerating corpses standing up on the nearest free square, and invisibility ending after an attack or cast resolves (see [the adaptations register](../adaptations.md#the-tactical-grid-5-foot-squares-and-a-step-cost-of-2-or-3)).
+
+Read [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] for victory, [defeat](../adaptations.md#a-battle-ends-in-defeat-when-nobody-in-the-party-can-act) or [flight](#leave-the-battle-by-an-exit). A win normally returns the party to `exploring` in a dungeon or `traveling` on a hex. A defeat leads to `game_over`. The referee can also close the fight with [`EndEncounter`][osrlib.crawl.commands.EndEncounter] without a `BattleEndedEvent`. Check the mode after each command.
 
 ## Save in the middle of a round
 
-[`save_game`][osrlib.persistence.save_game], [`load_game`][osrlib.persistence.load_game], and [`replay_session`][osrlib.persistence.replay_session] work between any two commands, including mid-round. Replay starts from the opening, so it reproduces the party's initial formation even if the players never issued a formation command. [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] serializes [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle] and [`TacticalRound`][osrlib.crawl.tactical.TacticalRound] (battlefield, positions, facings, initiative order, completed turns, remaining movement, declarations, and phase), and a client restoring mid-round can rebuild its UI directly from [`TacticalView`][osrlib.crawl.views.TacticalView].
+[`save_game`][osrlib.persistence.save_game], [`load_game`][osrlib.persistence.load_game], and [`replay_session`][osrlib.persistence.replay_session] work between any two commands, including mid-round. Replay starts from the opening, so it reproduces the party's initial formation even if the players never issued a formation command. [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] serializes [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle] and [`TacticalRound`][osrlib.crawl.tactical.TacticalRound] (battlefield, positions, facings, initiative order, completed turns, remaining movement, declarations, and phase), and a client restoring mid-round can rebuild its UI directly from [`TacticalView`][osrlib.crawl.views.TacticalView]. See [saves and replay on a hex](determinism-saves-replay.md#resume-a-battle-on-a-hex) for groups still approaching and logs from 3.2.0.
 
 ## The complete program
 
