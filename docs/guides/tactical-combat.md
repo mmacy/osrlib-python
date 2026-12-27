@@ -335,7 +335,7 @@ Only the exits you supply work. Open and supplied fields have no dungeon cells, 
 
 ### Monster behavior and battle endings
 
-If you register an [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] for a group on a hex, the session calls it only during abstract combat. Once the grid opens, monsters and NPC bands use the same built-in behavior as on a dungeon grid. The session runs their turns during party commands. Players still choose their own actions.
+On any grid, monsters and NPC bands use built-in behavior, and the session ignores an [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] you registered for their group. In a fight on a hex, the session calls your policy only until the grid opens. The session runs their turns during party commands. Players still choose their own actions.
 
 Each monster checks morale at turn start, fleeing toward the nearest exit if routed. Otherwise, it holds position when adjacent to an able member or in clear ranged sight, or walks the lowest-cost path toward the nearest visible member before attacking on the monster-action RNG stream. Monster abilities and [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] rules use grid geometry for breath templates, adjacent gazes, coordinated group curses, NPC spell declarations and touch cures, regenerating corpses standing up on the nearest free square, and invisibility ending after an attack or cast resolves (see [the adaptations register](../adaptations.md#the-tactical-grid-5-foot-squares-and-a-step-cost-of-2-or-3)).
 
