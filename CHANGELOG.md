@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- With `Ruleset(combat_mode="tactical")`, a battle on a wilderness hex starts as an abstract battle and moves to a grid of 5-foot squares once monsters that will fight are within 120 feet. Check `GameSession.mode` after every command in a battle, because a command such as `ResolveBattleRound` or `SpawnMonsters` can switch it from `battle` to `tactical` ([#1067](https://github.com/mmacy/osrlib-python/pull/1067)).
+
 ## [3.2.0] - 2026-12-26
 
 ### Added
