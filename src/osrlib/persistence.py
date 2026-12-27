@@ -7,7 +7,7 @@ Keep the save on the server or with the referee because it includes hidden infor
 and the seed for future rolls.
 
 To inspect the data without the document envelope, call
-[`session_state`][osrlib.persistence.session_state]. The schema 6 payload has five blocks.
+[`session_state`][osrlib.persistence.session_state]. The schema 7 payload has five blocks.
 
 - `party_state` contains the party, clock, ID counters, effects, current trip, and any journey on a map.
 - `setting_state` records changes to towns and regions.
@@ -129,7 +129,7 @@ from osrlib.crawl.campaign import Campaign, CampaignAdventure
 from osrlib.crawl.commands import Command, JoinParty, LeaveParty, PlaceParty, SessionMode, parse_command
 from osrlib.crawl.dungeon import DroppedItem, DropPile, _PartyDrop
 from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
-from osrlib.crawl.events import parse_any_event
+from osrlib.crawl.events import GameOverEvent, ItemAcquiredEvent, parse_any_event
 from osrlib.crawl.hiring import _refuse_oversized_hiring
 from osrlib.crawl.party import CompanionRecord, Party, RetainerRecord
 from osrlib.crawl.session import GameSession, _adventure_digest, _check_party
@@ -161,6 +161,7 @@ __all__ = [
     "migrate_3_to_4",
     "migrate_4_to_5",
     "migrate_5_to_6",
+    "migrate_6_to_7",
     "replay_game",
     "replay_session",
     "save_campaign",
@@ -368,8 +369,72 @@ def migrate_5_to_6(payload: dict) -> dict:
         raise ContentValidationError(f"save payload failed validation: {_parse_problems(error)}") from error
 
 
+def _purchase_key(entry: dict) -> tuple[str, tuple[str, ...]] | None:
+    """Match the buyer and ordered lots, leaving malformed records for the parsers."""
+    buyer = entry.get("character_id")
+    items = entry.get("item_ids")
+    if isinstance(buyer, str) and isinstance(items, (list, tuple)) and all(isinstance(item, str) for item in items):
+        return buyer, tuple(items)
+    return None
+
+
+def migrate_6_to_7(payload: dict) -> dict:
+    """Update game endings and purchases in a schema 6 save's event log.
+
+    [`load_game`][osrlib.persistence.load_game] runs this step automatically. It uses the same
+    [`parse_any_event`][osrlib.crawl.events.parse_any_event] reader as a standalone log. A game ending
+    loses its English `reason` after the reader infers any missing `cause`. A purchase lists each unit
+    in lot order. The command still lists lots and identifies purchases re-saved with empty counts.
+
+    Args:
+        payload: The payload of a schema 6 save. The migration leaves it unchanged.
+
+    Returns:
+        A copy in schema 7 format. A save without an event log still omits it.
+
+    Raises:
+        ContentValidationError: If a known game ending or purchase fails validation.
+    """
+    payload = copy.deepcopy(payload)
+    run = payload.get("run")
+    purchases = Counter(
+        key
+        for command in _dicts(_entries(run, "command_log"))
+        if command.get("command_type") == "purchase_equipment" and (key := _purchase_key(command)) is not None
+    )
+    for entry in _dicts(_entries(run, "event_log")):
+        if entry.get("event_type") == "game_over":
+            event = parse_any_event(entry)
+            if isinstance(event, GameOverEvent):
+                entry["cause"] = event.cause
+                entry.pop("reason", None)
+        elif entry.get("event_type") == "item_acquired" and entry.get("origin") == "purchase":
+            # Re-saving a pre-2.19 purchase filled in {} without expanding its lots. Each command
+            # accounts for one event. If a listener logged an identical record, the first one in the log wins.
+            key = _purchase_key(entry)
+            matched = key if key is not None and purchases[key] > 0 else None
+            record = entry
+            if matched is not None and entry.get("item_quantities") == {}:
+                record = entry.copy()
+                del record["item_quantities"]
+            event = parse_any_event(record)
+            if isinstance(event, ItemAcquiredEvent):
+                if matched is not None:
+                    purchases[matched] -= 1
+                entry["item_ids"] = list(event.item_ids)
+                entry["item_quantities"] = dict(event.item_quantities)
+    return payload
+
+
 MIGRATIONS: Mapping[int, Callable[[dict], dict]] = MappingProxyType(
-    {1: migrate_1_to_2, 2: migrate_2_to_3, 3: migrate_3_to_4, 4: migrate_4_to_5, 5: migrate_5_to_6}
+    {
+        1: migrate_1_to_2,
+        2: migrate_2_to_3,
+        3: migrate_3_to_4,
+        4: migrate_4_to_5,
+        5: migrate_5_to_6,
+        6: migrate_6_to_7,
+    }
 )
 """The steps that upgrade an old save payload, one schema version at a time.
 
@@ -926,7 +991,7 @@ class _Run(_Model):
     battle: BattleState | None
     """The open battle, or null."""
     opening: _Opening | None = None
-    """The state before the first command, absent from saves migrated from earlier schemas."""
+    """The state before the first command, absent from saves written before schema 6."""
     rng_streams: dict[str, RngStreamState]
     """Each RNG stream's position, by stream name."""
     command_log: list[object]
@@ -936,7 +1001,7 @@ class _Run(_Model):
 
 
 class _SavePayload(_Model):
-    """The five blocks of a schema 6 save, each read directly into its model."""
+    """The five blocks of a schema 7 save, each read directly into its model."""
 
     model_config = ConfigDict(title="save payload")
 
@@ -1390,9 +1455,11 @@ def load_game(document: Mapping[str, object]) -> GameSession:
 
     For older saves, `load_game` runs [`MIGRATIONS`][osrlib.persistence.MIGRATIONS] on a copy of
     the payload. [`migrate_5_to_6`][osrlib.persistence.migrate_5_to_6] repairs duplicate item IDs
-    and stale effect references and restores missing trips. The loader validates each block
-    against its model and checks references across blocks. Without a map, `adventure_state.key`
-    must identify a town in `setting_state.towns`. On a map the loader checks the party's journey
+    and stale effect references and restores missing trips. [`migrate_6_to_7`][osrlib.persistence.migrate_6_to_7]
+    removes the English reason from game endings and expands purchase lots in the event log.
+    The loader validates each block against its model and checks references across blocks.
+    Without a map, `adventure_state.key` must identify a town in `setting_state.towns`.
+    On a map the loader checks the party's journey
     against the region, town, and location. Call `save_game` on the result to write the
     current format.
 
@@ -1423,8 +1490,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     [`EncounterGroup.morale_checks_held`][osrlib.crawl.encounter.EncounterGroup.morale_checks_held] as it loads, so a
     group that held two checks keeps fighting after the battle ends and in a later battle of the same encounter.
 
-    Schema 6 records each member's [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp]
-    entry when the trip has a treasure snapshot. Schema 5 saves can omit entries, and saves from
+    Saves from schema 6 onward record each member's
+    [`treasure_baselines_cp`][osrlib.crawl.session.GameSession.treasure_baselines_cp] entry
+    when the trip has a treasure snapshot. Schema 5 saves can omit entries, and saves from
     osrlib 2.34.0 and earlier omit all of them. The migration first uses each retainer's
     [`RetainerRecord.treasure_baseline_cp`][osrlib.crawl.party.RetainerRecord.treasure_baseline_cp]
     when available, then the value of each other member's coins and valuables. If either group
@@ -1756,7 +1824,7 @@ def load_party_state(document: Mapping[str, object]) -> PartyState:
         from osrlib.persistence import load_party_state
 
         try:
-            load_party_state({"kind": "save", "schema_version": 6, "payload": {}})
+            load_party_state({"kind": "save", "schema_version": 7, "payload": {}})
         except ContentValidationError as error:
             print(error)
         # expected a 'party_state' document, got kind 'save'
@@ -1847,8 +1915,8 @@ def load_setting(document: Mapping[str, object]) -> Setting:
 
         draft = '''{
             "kind": "setting",
-            "schema_version": 6,
-            "engine_version": "3.2.0",
+            "schema_version": 7,
+            "engine_version": "4.0.0",
             "payload": {
                 "id": "vale",
                 "name": "The Vale",

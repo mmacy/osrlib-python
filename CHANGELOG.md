@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - With `Ruleset(combat_mode="tactical")`, a battle on a wilderness hex moves to a grid of 5-foot squares once monsters that will fight are within 120 feet, while `EncounterGroupView.approaching` and `GroupApproachedEvent` track the groups still on their way. Check `GameSession.mode` after every command in a battle, because a command such as `ResolveBattleRound` or `SpawnMonsters` can switch it from `battle` to `tactical` ([#1067](https://github.com/mmacy/osrlib-python/pull/1067)).
+- **All documents now use schema 7.** `load_game` upgrades older saves automatically, but engines before osrlib 4.0 refuse schema 7 documents, including adventures ([#1068](https://github.com/mmacy/osrlib-python/pull/1068)).
+- **`GameOverEvent.reason` is gone.** Check `cause == "party_fallen"` to identify a fall or an abandoned rescue, or call `format_message` for the English text ([#1068](https://github.com/mmacy/osrlib-python/pull/1068)).
+- **`ItemAcquiredEvent.item_ids` now lists each unit.** One `"torch"` in `PurchaseEquipment.item_ids` buys a lot of six torches, so the event lists `"torch"` six times ([#1068](https://github.com/mmacy/osrlib-python/pull/1068)).
+- **`PlayerView.emptied_caches` is gone.** Read `MapFeatureView.emptied` on each cache to draw it as open without exposing its authored ID ([#1068](https://github.com/mmacy/osrlib-python/pull/1068)).
 
 ## [3.2.0] - 2026-12-26
 

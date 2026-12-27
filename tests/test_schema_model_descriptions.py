@@ -225,8 +225,10 @@ Rejections:
 
 Events:
 
-`ItemAcquiredEvent` listing the
-purchases, `origin` `"purchase"`, with who paid in `payers` and `payments_gp`."""
+`ItemAcquiredEvent` with `origin="purchase"`.
+Its `item_ids` lists each unit in purchase order.
+A single `"torch"` in the command produces six entries in the event. Read `payers` and
+`payments_gp` to see who helped pay."""
 
 # What the description of `TownSpec` becomes: the text before `Attributes:`, `Raises:`, and `Examples:`, which are all
 # left out. Each property describes its field, and each constraint that `Raises:` lists is in its field's description.
