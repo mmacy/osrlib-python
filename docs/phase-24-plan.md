@@ -182,7 +182,7 @@ Approach happens at the start of each round the party declares, before initiativ
 1. **A group that has become a runner has escaped if its movement rate is above 0 and one of its monsters can move,** with `MonsterEscapedEvent`, after `_leave_helpless_behind` has split off the monsters that can't move.
 2. **Each other approaching group moves** by three times the encounter rate of its slowest living monster that can move, because it's still at outdoor distances. The move stops at 120 feet. A group with no monster that can move stays where it is. A new event, `GroupApproachedEvent` with the code `tactical.group.approached`, reports the group and its distance after the move to the players, once.
 3. **A group at 120 feet has arrived.** It stays in `approaching` at 120 feet, where it can't attack or be attacked, until the next round is declared. Then it leaves `approaching`, and its living monsters enter with `tactical.combatant.entered`, as reinforcements do in 3.2, and take their turns in that round. Its fallen monsters lie at the monsters' anchor. On the open field, the group comes on at the east edge, 150 feet from where the party formed up, so its distance can be higher after it enters than the 120 feet reported before.
-4. **An empty field brings the next group.** If no living monster is on the field, none is waiting, and no other group is at 120 feet, the nearest approaching group with a living monster arrives at once, at 120 feet, whatever its rate, and enters in the next round. A waiting monster whose group has fled has left the queue by then, so it doesn't delay the arrival. Ties go to encounter order. The party waits at most one round for an empty field to fill, and a group that can't move can't keep a battle open. A group with no living monster stays in `approaching` until one of its monsters rises.
+4. **An empty field brings the next group.** If no living monster is on the field, none is waiting, and no other group is at 120 feet, the nearest approaching group with a living monster arrives at once, at 120 feet, whatever its rate, and enters in the next round. A waiting monster whose group has fled has left the queue by then, so it doesn't delay the arrival. Ties go to encounter order. The party waits at most one round for an empty field to fill, and a group that can't move can't keep a battle open. A group whose last monster dies while it's more than 120 feet away stays in `approaching` until one of its monsters rises. If it had already arrived at 120 feet, it leaves `approaching` when the next round is declared, and its bodies are laid at the monsters' anchor.
 
 Approach takes no draw. A save made between a group's arrival and its entry stores the group in `approaching` at 120 feet, and it loads to the same views.
 
@@ -190,7 +190,7 @@ Approach takes no draw. A save made between a group's arrival and its entry stor
 
 In 3.2, a waiting combatant enters at its side's anchor or one of the squares next to it, up to nine in all, and waits when they're taken. A hex battle changes this in two ways:
 
-- **On the open field, a waiting monster takes a square on the east edge first.** It enters at the free square of column 36 nearest the monsters' anchor, and the northern one of two at the same distance. A group therefore comes on beside a party that stands at the edge, not behind it. Column 36 has 25 squares. The rule for other fields applies only when they're all taken. A field from the referee has no such edge, so it uses that rule from the start.
+- **On the open field, a waiting monster takes a square on the east edge first.** It enters at the free square of column 36 nearest the monsters' anchor, and the northern one of two at the same distance. A group therefore comes on beside a party that stands at the edge, not behind it. Column 36 has 25 squares. The rule for other fields applies only when they're all taken. A field from the referee uses that rule from the start, and so does any grid whose battlefield or anchors aren't those of `open_field()`.
 - **A waiting combatant that finds its anchor and the squares next to it taken enters at the free square nearest the anchor,** over the whole field. The party therefore can't hold a group off the field by standing on the monsters' anchor.
 
 A combatant waits only when the field has no free square, which a supplied field smaller than the battle can cause, as in 3.2. An arrived group with no square to enter stays at 120 feet. The open field has 925 squares and exits on every side, so it can't stall this way. #1064 covers the supplied field.
@@ -203,7 +203,7 @@ A combatant waits only when the field has no free square, which a supplied field
 | --- | --- | --- |
 | Abstract | Leaves an opening group | The group joins, and the switch follows in the same command. |
 | Abstract | Leaves no opening group | The group joins the abstract battle, as in 3.2. |
-| Grid | 120 feet or less | The group joins `waiting` and enters at the monsters' anchor at the next round, as in a dungeon, whatever its distance. |
+| Grid | 120 feet or less | The group joins `waiting` and enters at the next round by the rules in "Entering a crowded field", whatever its distance. On the open field, that's the east edge first. |
 | Grid | More than 120 feet | The group joins `approaching` at that distance. |
 
 An NPC party acts in the abstract phase as in 3.2: a policy registered for its group decides first, and `NpcPartyPolicy` otherwise. On the grid, it acts as an NPC party does in a dungeon's tactical battle, which ignores registered policies.
@@ -301,7 +301,7 @@ This design needs no schema change. osrlib is on schema 7 for reasons of its own
 - `supplied_field` is allowed on a wilderness encounter.
 - The range scale must be 3 on a hex without a grid and 1 everywhere else.
 - `opened_after` must be from 0 to `battle.round`, 0 in a dungeon, and below `battle.round` while a round on the grid is open.
-- Each key of `approaching` must be a group of the encounter that hasn't fled, at a distance over 120 feet, and none of its monsters may be in `positions`, `waiting`, or `left`. `approaching` must be empty in a dungeon.
+- Each key of `approaching` must be a group of the encounter that hasn't fled, at a distance of at least 120 feet, and none of its monsters may be in `positions`, `waiting`, or `left`. `approaching` must be empty in a dungeon.
 - No ID may appear twice in `waiting`, or in both `waiting` and `positions`.
 - On a hex, each monster of a group that hasn't fled, living or fallen, must be on the field, waiting, gone by an exit, or in an approaching group. A fallen monster can rise again and needs a place to stand.
 
