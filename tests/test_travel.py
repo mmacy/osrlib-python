@@ -1067,14 +1067,14 @@ class TestEncountersOnTheRoad:
             game = start(seed=FROM_BATTLE, ruleset=Ruleset(combat_mode="tactical"))
             play(game, SetOut(), NORTHEAST, hostile("orc", 1), sample_command(SetBattlefield))
             play(game, EngageBattle(), SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=60))
-            assert list(game.battle.grid.approaching.values()) == [300]
+            far, near = game.encounter.groups
+            assert game.battle.grid.approaching == {far.id: 300}
             field = open_field()
             play(
                 game,
                 SetBattlefield(battlefield=field.battlefield, party_anchor=(1, 12), monster_anchor=(30, 12)),
             )
             game.battle.monsters_hold_rounds = 1
-            near, far = game.encounter.groups
             for monster in [*near.monster_ids, *(() if pursued else far.monster_ids)]:
                 grant_condition(game.combatant(monster), Condition.PARALYSED, None)
             events = play(game, DeclareTacticalRound())

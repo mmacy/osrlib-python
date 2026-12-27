@@ -981,6 +981,20 @@ class TestApproaching:
         squares = [event.square for event in session.event_log if event.code == "tactical.combatant.entered"]
         assert squares == expected
 
+    def test_a_save_without_the_referees_field_still_enters_by_its_grid(self):
+        session = hex_session(attackers("orc", 1, 120))
+        field = Battlefield(width=12, height=5, origin=(0, 10))
+        play(session, SetBattlefield(battlefield=field, party_anchor=(2, 12), monster_anchor=(11, 12)))
+        play(session, reinforcements(60))
+        document = save_game(session)
+        assert document["payload"]["run"]["encounter"].pop("supplied_field")
+        session = load_game(document)
+        play(session, DeclareTacticalRound())
+        squares = [event.square for event in session.event_log if event.code == "tactical.combatant.entered"]
+        assert squares == [(10, 12)]
+        for viewer in Visibility:
+            session.view(viewer)
+
     def test_a_group_with_no_free_square_to_enter_stays_120_feet_away(self):
         session = hex_session(attackers("orc", 1, 120))
         pair = Battlefield(width=2, height=1)

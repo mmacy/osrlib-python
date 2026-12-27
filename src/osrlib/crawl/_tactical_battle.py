@@ -31,6 +31,7 @@ from osrlib.crawl.tactical import (
     choose_anchors,
     derive_field,
     door_edges,
+    open_field,
     place_combatants,
 )
 
@@ -948,6 +949,16 @@ def _nearest_free_square(battlefield: Battlefield, start: Square, taken: Collect
     )
 
 
+def _is_open_field(grid: TacticalBattle) -> bool:
+    """Whether the grid has the battlefield and the anchors of `open_field`."""
+    field = open_field()
+    return (grid.battlefield, grid.party_anchor, grid.monster_anchor) == (
+        field.battlefield,
+        field.party_anchor,
+        field.monster_anchor,
+    )
+
+
 def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
     """Bring each waiting combatant that can come on onto the field, in order, and return the events.
 
@@ -961,7 +972,8 @@ def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
     """
     on_hex = _on_hex(session)
     edge: list[Square] = []
-    if on_hex and session.encounter.supplied_field is None:
+    # A save can lack the referee's field and still have the grid built from it, so the grid itself has to match.
+    if on_hex and session.encounter.supplied_field is None and _is_open_field(grid):
         x, y = grid.monster_anchor
         edge = sorted(((x, row) for row in range(grid.battlefield.height)), key=lambda square: abs(square[1] - y))
     events: list[Event] = []
