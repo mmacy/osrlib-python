@@ -53,6 +53,8 @@ In the abstract phase of a tactical game, a move to close therefore stops 120 fe
 
 A declaration to close and attack in melee is refused with `combat.attack.out_of_reach`, as it is today when the member can't get there. Missile attacks, spells, and retreats work as in 3.2.
 
+The limit applies only between a member and a group that can cause the switch. A member can still close to 5 feet with a group that's running away and attack it in melee, as in 3.2, because that group doesn't open the grid.
+
 ### What the client receives
 
 The command that causes the switch returns these events after the round's other events:
@@ -298,6 +300,8 @@ Add this entry after "Areas, reach and sight in the open":
 > > **Ranges and movement rates:** Are measured in yards, instead of feet. This means that ranges and movement rates are tripled.
 >
 > Under `combat_mode="tactical"`, osrlib applies that rule only while the sides are more than 120 feet apart. The battle is abstract until then, with tripled rates and ranges. When a group is within 120 feet of a member, the battle moves to a grid of 5-foot squares and uses the rates and ranges of a dungeon. A member who moves 120 feet per round before the switch moves 40 feet, or 8 squares, after it. Groups that are still farther away stay off the grid and approach at the tripled rate. The battle doesn't move back.
+>
+> Three more rulings keep every melee on the grid and every battle moving. Before the grid opens, a move to close stops 120 feet from the other side, so nobody reaches melee in the abstract battle. A group that's still off the grid can't attack or be attacked. When no monster is left on the grid, the nearest group off it comes to 120 feet at once.
 >
 > A wilderness encounter can start 240 yards away, which is 144 squares of 5 feet. A battlefield that large is unusable on a client with a small viewport, such as a phone. Starting the grid at 120 feet keeps it to the distances of a dungeon encounter, which Dungeon Adventuring puts at "2d6 × 10 feet away".
 >
