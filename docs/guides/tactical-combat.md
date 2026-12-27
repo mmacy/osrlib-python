@@ -40,15 +40,23 @@ Three additional [`Ruleset`][osrlib.core.ruleset.Ruleset] fields configure grid 
 
 ### Close to 120 feet
 
-Both sides stop closing at 120 feet from an opponent willing to fight. A member also stops short of each intervening group. Against a fleeing group the limit is still 5 feet, so a member can run it down and strike. Nobody moves back to satisfy a limit. Monsters close on the nearest member they can see, but the switch counts invisible members too. The gap can therefore be less than 120 feet.
+A member and a group stop closing when they're 120 feet apart if the group has a living monster and is willing to fight. A member can still close to 5 feet to run down a fleeing group or strike a fallen monster in a group with no survivors. The session checks each intervening group with a living monster against its own limit. Groups behind the member or beyond the target don't block the move. Nobody moves back to satisfy a limit. Monsters close on the nearest member they can see, but the switch counts invisible members too. The gap can therefore be less than 120 feet.
 
 If a member can't get within 5 feet, a melee attack with `move="close"` gets `combat.attack.out_of_reach`. The session refuses the whole round without advancing time or rolling any dice. Offer the move alone. A weapon the member can throw, such as a dagger, counts as a missile beyond 5 feet and can get `combat.attack.out_of_range` instead.
 
 ### Read the events at the switch
 
-A fleeing group more than 120 feet away escapes if it can move. Any monsters that can't move split off and stay behind. The session reports each escape with [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent], then announces the grid with [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent]. The field code is `tactical.field.open` for the [open field](#fight-on-an-open-field) or `tactical.field.supplied` for a [referee's field](#a-battlefield-the-referee-supplies). A [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] follows for each living combatant placed. Filter events through [`player_copy`][osrlib.crawl.events.player_copy] before showing them to players.
+A fleeing group more than 120 feet away escapes if it can move. Monsters that can't move split off and stay behind. After any [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] messages, look for these events in order.
 
-The round count continues. The switch preserves morale and melee history, retainer checks, concentration, hiding, reloads, effects and conditions. The grid replaces the ranks and individual advances. If the monsters surprise the party, they take their free round in the mode the battle starts in. If an abstract free round brings them close enough, the grid opens afterward. The party can use any remaining free round on the grid.
+1. [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] gives the width and height. The code is `tactical.field.open` for the [open field](#fight-on-an-open-field) or `tactical.field.supplied` for a [referee's field](#a-battlefield-the-referee-supplies).
+2. Each living combatant placed on the field gets a [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] with its square and facing. Bodies get no placement event.
+3. One [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] (`tactical.group.approached`) follows for each [approaching group](#track-approaching-groups) with a living monster. For example, "The 3 orcs (group-0002) are now 240' away." The starting distance is the gap to the nearest living member before the party forms up again. The last abstract event measured the distance from the party line.
+
+Filter events through [`player_copy`][osrlib.crawl.events.player_copy] before showing them to players. Reread `TacticalView.bodies` for fallen monsters and [each group's distance](views-and-visibility.md#distances-on-a-hex) after the switch.
+
+The round count continues. The switch preserves morale and melee history, retainer checks, concentration, hiding, reloads, effects and conditions. **The whole party forms up again**, wherever the members stood in the abstract phase. The session clears `advance_feet` and `arrived_round`. Use the new squares for movement and targeting.
+
+If the monsters surprise the party, they take their free round in the mode the battle starts in. If an abstract free round brings them close enough, the grid opens afterward. The party can use any remaining free round on the grid.
 
 ## Build a turn loop from the previews
 
@@ -264,27 +272,37 @@ Door actions belong to the `"movement"` phase so allies acting afterward can wal
 
 ### Fight on an open field
 
-[`open_field`][osrlib.crawl.tactical.open_field] builds a rectangle 37 squares wide and 25 high, with no walls or blocked squares. All 124 boundary edges are exits. Each side has an **anchor**, the square where waiting combatants first try to enter. The party's anchor is `(6, 12)` and the monsters' anchor is `(30, 12)`. The field always runs west to east, so its orientation gives away nothing about the party's direction of travel.
+[`open_field`][osrlib.crawl.tactical.open_field] builds a rectangle with no walls or blocked squares. As on a supplied field, `TacticalView` shows the whole map. Here `width` is 37, `height` is 25, `origin` is `(0, 0)`, `exits` lists all 124 boundary edges and `seen` is `None`.
+
+Each side has an **anchor**, the square where waiting combatants first try to enter. The party's anchor is `(6, 12)` and the monsters' anchor is `(36, 12)`, on the east edge. The field always runs west to east, so its orientation gives away nothing about the party's direction of travel.
 
 [`place_on_open_field`][osrlib.crawl.tactical.place_on_open_field] places everyone without a random draw.
 
 - The party faces east in ranks extending west from its anchor, normally three abreast. Members who advanced farthest stand in front. Earlier arrival breaks ties, then marching order. The party's chosen [rank width](views-and-visibility.md#render-maps-encounters-and-battle-positions) still applies.
 - Each group within 120 feet forms up facing the party, even if it's running away. Count east from the party's anchor by the group's distance from the nearest living member, rounding up to at least one square. Groups take the nearest free squares closer to their starting square than to the party's anchor. The nearest group forms up first, with ties in encounter order.
-- Fallen members lie at the party's anchor and fallen monsters at their group's starting square. Bodies occupy no space. A fallen monster can still be targeted or rise again.
+- All dead party members lie at the party's anchor, even those who died before the battle. Fallen monsters lie at their group's starting square. If the group is still more than 120 feet away at the switch, its dead stay off the field. Bodies occupy no space. A fallen monster on the field can still be targeted or rise again.
 
-A routed or turned monster runs for the nearest exit it can reach. The group escapes once all its living monsters have left.
+A routed or turned monster runs for the nearest exit it can reach. A monster that can't move can't escape. The group escapes when its last living monster crosses an exit.
 
-A campfire lights a group with a monster within 30 feet of the party's anchor, even through a wall on a supplied field. On the grid, a stationary *silence* prevents members and NPC adventurers from casting anywhere at the encounter site. During the abstract rounds only party members face that restriction.
+A campfire lights a group with a monster within 30 feet of the party's anchor, even through a wall on a supplied field. The player view doesn't give the fire's location ([#1070](https://github.com/mmacy/osrlib-python/issues/1070)).
+
+A stationary *silence* prevents party members from casting anywhere at the encounter site in either phase. NPC adventurers ignore it in the abstract phase ([#1066](https://github.com/mmacy/osrlib-python/issues/1066)) but can't cast on the hex grid while it lasts.
 
 ### Track approaching groups
 
-A group more than 120 feet away stays off the field. It can't attack, cast or be targeted, but the party can't win while the group has living enemies. If the group splits, both groups approach from the same distance. [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] can trigger the switch in `battle`. Once the grid is open, reinforcements on a hex approach from beyond 120 feet or queue for entry at the next round if they're already that close.
+Look for [`EncounterGroupView.approaching`][osrlib.crawl.views.EncounterGroupView.approaching] in the player view. An approaching group has no combatants on the field. It can't attack, cast or be targeted, even if a bow could shoot that far. Show its [distance from where the party formed up](views-and-visibility.md#distances-on-a-hex) beside the field. The party can't win while living enemies are still approaching. If a group splits, the new group starts at the same distance. Read that distance from `MonsterFledEvent` or `MonstersLeftBehindEvent`.
 
-Approaching groups stay put during either side's free round. Otherwise, `DeclareTacticalRound` brings them closer before initiative.
+**Reaching 120 feet gives the party a round of warning.** When you send `DeclareTacticalRound`, the session handles entry and movement before initiative. During a free round for the party, only the first step applies. A free round for the monsters skips all three.
 
-1. A fleeing group still approaching escapes if it can move. If the last enemies escape, the command ends the battle. Each remaining group advances at three times the encounter rate of its slowest living monster that can move. Double that rate if every living monster in the group is hasted. A group with no mobile monsters stays put.
-2. Each group stops at 120 feet. If none arrives and no living monster is on the grid or waiting to enter, the nearest group with a living monster arrives immediately, even if it can't move. The session compares distances after movement and breaks ties in encounter order. Both audiences get one [`GroupApproachedEvent`][osrlib.crawl.events.GroupApproachedEvent] (`tactical.group.approached`) per group whose distance changed, with its `group_id` and new `distance_feet` from the party's anchor.
-3. Arriving monsters join the queue and can enter that same round, before initiative. Look for `tactical.combatant.entered`. Waiting combatants try their side's anchor and its eight neighbours first. On a hex they can then take the nearest free square anywhere on the field. They wait another round only if the field is full. Fallen monsters in an arriving group lie at the monsters' anchor. Anyone who dies while waiting lies at their side's anchor.
+1. Waiting combatants and groups that reached 120 feet in an earlier round try to enter. Look for `tactical.combatant.entered` for each living combatant that takes a square. Those combatants can act this round. Fallen monsters in an entering group lie at the monsters' anchor. Anyone who died while waiting lies at their side's anchor.
+2. A fleeing group still approaching escapes if it can move. Monsters that can't move stay behind in a separate group at the same distance. If the last enemies escape, the command ends the battle. Other groups advance at three times the encounter rate of their slowest living monster that can move. Double that rate if every living monster in the group is hasted. A group with no mobile monsters stays put.
+3. Groups stop at 120 feet. If none reaches that distance and no living monster is on the field or waiting to enter, the nearest group with a living monster jumps to 120 feet, whatever its speed. The session compares distances after movement and breaks ties in encounter order. Each group whose distance changed gets one `GroupApproachedEvent`.
+
+A group that reaches 120 feet either way stays at `distance_feet=120` with `approaching=True` and takes no turn that round. It enters when you declare the next round.
+
+On the open field, each entering monster takes the free square on the east edge nearest `(36, 12)`, preferring the northern square in a tie. That edge is 150 feet from where the party formed up. A group reported at 120 feet can therefore read farther away once it enters. If the edge is full, or on a supplied field, combatants try their side's anchor and its neighbours, then the nearest free square anywhere on the field. If nobody in the group fits, it stays at 120 feet. If only some fit, the rest wait for another round.
+
+[`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] can trigger the switch in `battle`. On a grid that's already open on a hex, reinforcements more than 120 feet away approach as above. **At 120 feet or less, they join the queue directly.** Until they enter, the player view shows `distance_feet=None` and `approaching=False`. At the next declaration they enter at the monsters' anchor if it's free, then follow the usual entry rules. For example, even with `distance_feet=5`, the first monster takes `(36, 12)` on the open field if that square is free ([#1069](https://github.com/mmacy/osrlib-python/issues/1069)).
 
 ### Map-derived battlefields and standalone geometry
 
@@ -311,7 +329,7 @@ With `combat_mode="tactical"`, choose when to send `SetBattlefield`. The session
 
 Choose distinct, unblocked anchors inside the field. The party forms up in marching order and all groups on the field gather around the monsters' anchor, regardless of their earlier distances. On a hex, the fallen lie at their side's anchor and [approaching groups](#track-approaching-groups) retain their distances. A day of flight clears the stored field even if the party stays on the same hex.
 
-Only the exits you supply work. Open and supplied fields have no dungeon cells, so *web* and burning oil leave no hazards on the squares. Door actions get `tactical.door.supplied_field`. With `combat_mode="abstract"`, `SetBattlefield` gets `tactical.field.abstract` in both `encounter` and `battle`.
+Only the exits you supply work. Open and supplied fields have no dungeon cells, so *web* and burning oil leave no hazards on the squares. Door actions get `tactical.door.supplied_field`. With `combat_mode="abstract"`, the session refuses `SetBattlefield` with `tactical.field.abstract` in `encounter` and `session.command.wrong_mode` in `battle`.
 
 ### Monster behavior and battle endings
 

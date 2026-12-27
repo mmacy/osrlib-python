@@ -124,7 +124,7 @@ If you replay commands yourself with `GameSession.execute`, you can register lis
 
 ## Schema versions and migrations
 
-If you use tactical combat on a hex map, follow [Upgrading to osrlib 4.0](upgrading-to-4.md) before resuming a fight.
+Follow [Upgrading to osrlib 4.0](upgrading-to-4.md) before writing schema 7 documents, reading older event logs or resuming a tactical game on a hex map.
 
 If you're moving from 2.38.0, follow [Upgrading to osrlib 3.0](upgrading-to-3.md) to convert your saves and preserve the endings of your adventures.
 
@@ -155,11 +155,11 @@ Re-saving a pre-2.19.0 purchase with osrlib 2.19.0 through 3.2.0 added `"item_qu
 
 ### Resume a battle on a hex
 
-A [fight on a hex](overland-travel.md#fight-in-the-open) keeps the `wilderness` location through `encounter`, `battle` and `tactical`. Read the saved mode to resume. Schema 6 still applies.
+A [fight on a hex](overland-travel.md#fight-in-the-open) keeps the `wilderness` location through `encounter`, `battle` and `tactical`. Read the mode after loading to resume in the right phase.
 
 - In `battle` on a hex, [`BattleState.range_scale`][osrlib.crawl.battle.BattleState.range_scale] is 3 and there's no grid. The referee can already have supplied a field.
 - In `tactical` on a hex, the ruleset must allow tactical combat. The grid has no underlying dungeon map (`field` is `None`). The scale is 1, as in a dungeon, so the save omits it.
-- [`TacticalBattle.opened_after`][osrlib.crawl.tactical.TacticalBattle.opened_after] counts completed rounds before the grid opened. [`approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] maps each approaching group ID to its distance from the party's anchor in feet. Saves omit a zero count and an empty map. An approaching group must still be in the fight, more than 120 feet away, with nobody placed, waiting or gone by an exit.
+- [`TacticalBattle.opened_after`][osrlib.crawl.tactical.TacticalBattle.opened_after] counts completed rounds before the grid opened. It must be less than `battle.round` while a round is open. [`approaching`][osrlib.crawl.tactical.TacticalBattle.approaching] maps each approaching group ID to its distance from the party's anchor in feet. Saves omit a zero count and an empty map. An approaching group must still be in the fight, at least 120 feet away, with nobody placed, waiting or gone by an exit. A save at exactly 120 feet preserves [the round of warning before entry](tactical-combat.md#track-approaching-groups).
 
 **Loading a 3.2.0 save doesn't open the grid.** Under `combat_mode="tactical"`, the next abstract round or a group joining can [trigger the switch](tactical-combat.md#switch-to-the-grid-on-a-hex). Members already in melee can still strike that round. If the fight ends first, no grid opens. Keep the original if you need to go back to 3.2.0. That version refuses saves with a grid or a stored battlefield on a hex.
 

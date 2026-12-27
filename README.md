@@ -33,7 +33,7 @@ You can use osrlib in several ways:
 
 ## Installation
 
-Upgrade all readers before writing documents with osrlib 4.0. Earlier versions can't read schema 7. Follow [Upgrading to osrlib 4.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-4/) to update your event handlers, player view, and battle loop on a hex map and to replay older fights.
+Upgrade all readers before writing documents with osrlib 4.0. Earlier versions can't read schema 7. Follow [Upgrading to osrlib 4.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-4/) to update your event handlers and cache displays. If you use tactical combat on a hex map, follow the same guide to update your battle loop and replay older fights.
 
 Moving from 2.x? Start with [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-3/) before writing new saves or adventures.
 

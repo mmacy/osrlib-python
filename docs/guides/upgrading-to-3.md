@@ -2,7 +2,7 @@
 
 ## Move your files from 2.38.0
 
-1. **Upgrade readers first.** Back up your files. Upgrade every game, editor, and service that reads them before writing with 3.0. All new documents use schema 6, including saves, adventures, characters, parties, and content packs. Older readers raise `SaveVersionError`. If you still support 2.x, retain the originals for those readers. Never change a version stamp by hand.
+1. **Upgrade readers first.** Back up your files. Upgrade every game, editor, and service that reads them before writing with 3.0. osrlib 3.x writes schema 6 for all documents, including saves, adventures, characters, parties, and content packs. Readers from 2.x raise `SaveVersionError`. Retain the originals for those readers. If you're moving on to [osrlib 4.0](upgrading-to-4.md), upgrade readers again before writing schema 7. Never change a version stamp by hand.
 2. **Load each save with `load_game` and write a new file with `save_game`.** The engine upgrades a copy, including the embedded adventure. You don't need to replay any commands.
 3. **Read separate adventure files through `check_document`.** Pass the whole document so the engine can recognize an older adventure and preserve its ending.
 
@@ -93,7 +93,7 @@ Without an open trip (`session.party_state.expedition is None`), assigning `trea
 
 ### If you read save JSON
 
-Update readers of `session_state(game)` and `save_game(game)["payload"]`. The [schema 6 payload](determinism-saves-replay.md#read-the-save-payload) has five blocks. You can still read `game.mode` and `game.clock.rounds` directly. Use `save_game` for storage because a `RefereeView` dump no longer matches the save.
+Update readers of `session_state(game)` and `save_game(game)["payload"]`. Schema 6 introduced the [five blocks of the save payload](determinism-saves-replay.md#read-the-save-payload) that schema 7 still uses. You can still read `game.mode` and `game.clock.rounds` directly. Use `save_game` for storage because a `RefereeView` dump no longer matches the save.
 
 | Schema 5 | Schema 6 |
 | --- | --- |

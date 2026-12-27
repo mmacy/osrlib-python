@@ -270,8 +270,10 @@ Explain a disabled Run choice with the rejection for that drop. `encounter.evade
 On the grid, use the [tactical previews](tactical-combat.md#build-a-turn-loop-from-the-previews) to decide what a member can reach. Read [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] again after every command.
 
 - For a group on the field, the player view shows the shortest straight-line distance between a member and a visible monster in the group. If there's no such pair, the distance is `None`.
-- For an [approaching group](tactical-combat.md#track-approaching-groups) with a living monster, the player view shows its distance from the party's anchor. Draw the distance beside the field. The monsters have no squares yet.
-- A group waiting to enter has no distance until a visible monster takes a square. Use `encounter.tactical.combatants` to find monsters on the field. A distance alone doesn't mean the party can attack.
+- If [`EncounterGroupView.approaching`][osrlib.crawl.views.EncounterGroupView.approaching] is true, draw the group beside the field. Its distance is measured from where the party formed up, even after members move. Players still learn the count and distance of invisible monsters, as in the abstract phase. If every monster in the group is dead, the distance is `None`.
+- A group [waiting to enter](tactical-combat.md#track-approaching-groups) has `approaching=False` and no distance until a visible monster takes a square. Use `encounter.tactical.combatants` to find monsters on the field. A distance alone doesn't mean the party can attack.
+
+Every serialized encounter group in the player view includes `approaching`. It's always false in a dungeon or under an abstract ruleset. On a hex grid it stays true [through the round at 120 feet](tactical-combat.md#track-approaching-groups).
 
 A referee client reads [`RefereeView.battle`][osrlib.crawl.views.RefereeView.battle]. Use `battle.grid.positions` for squares and `battle.grid.approaching[group_id]` for the current distance of a group still approaching. [`EncounterGroup.distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet] in the referee's encounter record stays at the distance from the party line when the grid opened or the group joined. For example, if reinforcements move from 300 feet to 180, the encounter record still shows 300. The player view and `approaching` show 180.
 
