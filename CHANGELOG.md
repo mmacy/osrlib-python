@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-26
+
 ### Added
 
 - `review_adventure` flags dungeons a lost party could miss on a bundled map. Look for `review.dungeon.hard_to_find` even when a referee runs the game ([#1059](https://github.com/mmacy/osrlib-python/pull/1059)).
@@ -1605,7 +1607,8 @@ See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgra
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/mmacy/osrlib-python/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/mmacy/osrlib-python/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/mmacy/osrlib-python/compare/v2.38.0...v3.0.0
 [2.38.0]: https://github.com/mmacy/osrlib-python/compare/v2.37.0...v2.38.0
