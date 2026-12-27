@@ -6341,28 +6341,29 @@ def _all_classes_by_type() -> dict[str, type[Event]]:
 
 
 def _purchase_units(event: ItemAcquiredEvent) -> ItemAcquiredEvent:
-    """Expand old lots in order, even when the same lot appears on either side of another item."""
+    """Expand old lots in order, leaving purchases that don't fit the shop's rules intact."""
     listed = Counter(event.item_ids)
     if listed == event.item_quantities:
         return event  # Already one entry per unit.
-    from osrlib.data import load_equipment
-    from osrlib.errors import ContentValidationError
+    # Pre-2.19 logs omit the field. A listener can supply an empty or partial map instead.
+    has_counts = "item_quantities" in event.model_fields_set
+    if has_counts and listed.keys() != event.item_quantities.keys():
+        return event
 
-    # Only the built-in shop sells lots. Its sizes supply the missing counts in pre-2.19 logs
-    # and bound how far an untrusted log can expand a single entry.
+    from osrlib.data import load_equipment
+
+    # The shop's largest lot bounds how far an untrusted log can expand a single entry.
     catalog = load_equipment()
     sizes = {item.id: item.lot_size for item in (*catalog.gear, *catalog.ammunition)}
-    if event.item_quantities:
-        if listed.keys() != event.item_quantities.keys():
-            raise ContentValidationError("purchase quantities and lots list different items")
+    if has_counts:
         largest = max(sizes.values())
         for key, lots in listed.items():
             size, remainder = divmod(event.item_quantities[key], lots)
             if remainder or not 1 <= size <= largest:
-                raise ContentValidationError("purchase quantities disagree with the listed lots")
+                return event
             sizes[key] = size
     units = tuple(key for key in event.item_ids for _ in range(sizes.get(key, 1)))
-    quantities = event.item_quantities or Counter(units)
+    quantities = event.item_quantities if has_counts else Counter(units)
     return event.model_copy(update={"item_ids": units, "item_quantities": quantities})
 
 

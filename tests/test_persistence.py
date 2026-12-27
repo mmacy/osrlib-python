@@ -862,5 +862,22 @@ class TestSchemaSeven:
         assert upgraded["payload"]["run"]["command_log"] == purchase_and_fall["payload"]["run"]["command_log"]
         assert save_game(load_game(upgraded)) == upgraded
 
+    def test_listener_purchases_survive_migration_and_reload(self):
+        # A shop listener returned these five events when SetFlag set "sold" in 3.2.0.
+        path = Path(__file__).parent / "saves" / "listener_purchases_3.2.0.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (6, "3.2.0")
+        log = document["payload"]["run"]["event_log"]
+        assert [(e["item_ids"], e["item_quantities"]) for e in log if e.get("origin") == "purchase"] == [
+            (["arrows"], {"arrows": 100}),
+            (["arrows", "arrows"], {"arrows": 25}),
+            (["torch", "magic-item-0003"], {"torch": 6}),
+            ([], {"torch": 6}),
+            (["torch"] * 6, {}),
+        ]
+        upgraded = save_game(load_game(document))
+        assert upgraded["payload"]["run"]["event_log"] == log
+        assert save_game(load_game(upgraded)) == upgraded
+
     def test_replay_recreates_the_migrated_events_from_the_commands(self, purchase_and_fall):
         assert session_state(replay_session(purchase_and_fall)) == session_state(load_game(purchase_and_fall))
