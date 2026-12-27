@@ -30,7 +30,7 @@ The player view has a fixed list of fields, each one safe to show a player. It i
 - the mapped cells and their edges: the cells the party walked, the cells its light has
   shown it, and what its light shows right now, with an undiscovered secret door shown
   as wall
-- piles on dungeon cells the party has walked, emptied caches, and the pile on the current hex
+- piles on dungeon cells the party has walked and the pile on the current hex
 - entered dungeons and areas, with only the area cells the party has walked
 - known custom features, caches, transitions, and the entrance, plus the safe feature handles
   treasure commands accept
