@@ -159,6 +159,8 @@ class StartRefused(ContentValidationError):
     [`Campaign.open`][osrlib.crawl.campaign.Campaign.open], call
     [`GameSession.check_new`][osrlib.crawl.session.GameSession.check_new] or
     [`Campaign.check_open`][osrlib.crawl.campaign.Campaign.check_open], respectively.
+    For a finished standalone game, call [`Campaign.check_from_game`][osrlib.crawl.campaign.Campaign.check_from_game]
+    before [`Campaign.from_game`][osrlib.crawl.campaign.Campaign.from_game].
     [`Campaign.start`][osrlib.crawl.campaign.Campaign.start] lists its party refusals separately.
 
     Attributes:
