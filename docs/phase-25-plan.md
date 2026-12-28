@@ -4,32 +4,35 @@ In osrlib 4.1.0, `Campaign.from_game` turns a finished game that no campaign ope
 
 ## The design in brief
 
-- **One call and one check.** `Campaign.from_game(name, session, id=...)` returns a `Campaign`. `Campaign.check_from_game(session)` returns the reasons for a refusal.
-- **The result matches a campaign that opened the game itself.** For a game that began with a new party, the two campaign documents differ in one value: the digest of run 1's opening.
-- **A party on the road is accepted.** The next run starts on the same hex with the trip still open.
-- **A fallen party is refused.** Somebody has to carry on first.
-- **The game is unchanged.** Neither method changes the session, takes time, rolls dice, or emits an event.
+- **One call and one check.** `Campaign.from_game(name, session, id=...)` returns a `Campaign`. `Campaign.check_from_game(session)` returns the reasons for a refusal. [One table](#which-games-it-accepts) lists every refusal in order.
+- **The result matches a campaign that opened the game itself,** apart from [four listed values](#the-same-campaign-as-if-it-had-opened-the-game).
+- **The result always loads.** `load_campaign` accepts the saved document of every campaign that `from_game` returns.
+- **Two rules stay fixed.** A new ruleset can't change `xp_award_timing` or `deprivation_penalties`.
+- **The game is unchanged.** Neither method changes the session, takes game time, rolls dice, or emits an event.
 - **Schema 7 stays.** The campaign document gets no new field, so this is a minor release.
 
 ```python
 game.execute(LeaveAdventure())
 if reasons := Campaign.check_from_game(game, key="mines"):
-    ...  # Show why the game can't become a campaign.
-campaign = Campaign.from_game("The Salt Road", game, id="road-31", key="mines")
-document = save_campaign(campaign)
-game = campaign.open("mines", seed=18)  # Return to the first adventure.
+    print("This game can't become a campaign:", [reason.code for reason in reasons])
+else:
+    campaign = Campaign.from_game("The Salt Road", game, id="road-31", key="mines")
+    game = campaign.open("mines", seed=18)  # Go back to the first adventure.
+    documents = save_campaign(campaign), save_game(game)
+    game.register_listener(Interpreter(game))
+    game.execute(ResumeAdventure())
 ```
 
 ## Answers for bxapi
 
 | Question | Answer |
 | --- | --- |
-| What are run 1's `opened_round` and `opening_digest`? | `opened_round` is the party's clock when the game opened: 0 for a new party, and the clock of the `PartyState` otherwise. `opening_digest` is the digest of `GameSession.opening` in both cases. See [Run 1](#run-1). |
+| What are run 1's `opened_round` and `opening_digest`? | `opened_round` is the party's clock when the game opened: 0 for a new party, and the clock of the `PartyState` otherwise. `opening_digest` is the digest of `GameSession.opening` in both cases. It covers only how the game started, and two games can have the same one, so store your own link from the campaign to the source session. See [Run 1](#run-1). |
 | Does the call take a key? | Yes, `key` is optional and works as it does in `hand_off(key)`. Without it, the campaign uses the game's key. See [The adventure and the map](#the-adventure-and-the-map). |
 | Which map does the campaign get? | The game's. The campaign's `setting` and the entry's `placement` are the ones the game was played with. A game with no map makes a campaign with no map, where each adventure has a town of its own. The call has no `setting` parameter. |
-| Can it accept a party that left on the road? | Yes. |
+| Can it accept a party that left on the road? | Yes. The trip stays open, and the next run starts on the same hex. |
 | What about a party that's still fallen? | It's refused, with `campaign.party.can_carry_on` if somebody in town can go on, and with `session.start.party_fallen` if nobody can. |
-| Can a referee replace the ruleset? | Yes, with `ruleset`. While a trip is open, the replacement must have the same `xp_award_timing` as the game. See [The ruleset](#the-ruleset). |
+| Can a referee replace the ruleset? | Yes, with `ruleset`, except for `xp_award_timing` and `deprivation_penalties`. A replacement that changes either is refused with `campaign.ruleset.field_fixed`. See [The ruleset](#the-ruleset). |
 | Does the reason that `Campaign.start` begins with fresh towns and a fresh chart apply here? | No. See [Why the towns and the chart can stay](#why-the-towns-and-the-chart-can-stay). |
 
 `Campaign.start` with a `PartyState` works as it does in 4.0.0. Use it to take the party to another map, or to no map.
@@ -68,55 +71,64 @@ def check_from_game(
 | `ruleset` | The rules for later runs. Defaults to `session.ruleset`. `Campaign.start` defaults to `Ruleset()`, because a `PartyState` doesn't say which rules it was played with. |
 
 - **The call takes a `GameSession`, not a `Handoff`.** A `Handoff` contains the three states. Run 1 also needs the adventure, the map, the placement, the mode the game ended in, the opening, and the ruleset, which only the session has.
+- **Malformed arguments raise before any check runs,** whatever state the game is in. Both methods raise `TypeError` if `session` isn't a `GameSession` or `ruleset` isn't a `Ruleset`, and `ValueError` for a malformed key or a ruleset that assigns companions to an absent referee. `from_game` also raises `ValueError` if the name or ID is empty or too long.
 - **`from_game` raises `StartRefused`** with the rejections that `check_from_game` returns.
-- **Both raise `ValueError`** for a malformed key or a ruleset that assigns companions to an absent referee, and `TypeError` if `session` isn't a `GameSession`. `from_game` also raises `ValueError` if the name or ID is empty or too long.
 - **The states in the campaign are copies.** The campaign and the session share only the adventure document, which is frozen, as they do after `Campaign.open`.
 
-The game still has no campaign ID in its opening, so a later `check_close` with it returns `campaign.run.mismatch`. osrlib can't tell that a game has already become a campaign. An application that allows this once per game has to record it, as bxapi does.
+The game's opening still has no campaign ID, so a later `check_close` with this game returns `campaign.run.mismatch`. osrlib can't tell that a game has already become a campaign. An application that allows this once per game has to record it.
 
 **Why not add a parameter to `start`?** `start` returns a campaign with no adventures or runs, and takes a `setting` that this call can't accept. One method with two results would need a rule for each combination of arguments.
 
 ## Which games it accepts
 
-The call accepts a game that a new campaign could have opened as its first run, once that game has ended.
+`from_game` looks only at the finished game. It doesn't matter whether a campaign could have started with the party that began it.
 
-| The game | Result |
-| --- | --- |
-| Won, in `victory`, wherever the party won | Accepted. |
-| Left in town, in `left` | Accepted. |
-| Left on the road, in `left` | Accepted, with the trip still open. |
-| Over, in `game_over`, and somebody carried on with `CarryOn` | Accepted. |
-| Ended with the party still fallen, and somebody in town can carry on | `campaign.party.can_carry_on` |
-| Ended with the party still fallen, and nobody can carry on | `session.start.party_fallen` |
-| Won or left, and then the party fell | As for any party that's still fallen. |
-| In progress, including during an encounter or a battle | `session.hand_off.still_playing` |
-| Opened by a campaign | `campaign.game.in_campaign` |
-| Began as a return to an adventure, or with the towns or chart of an earlier one | `campaign.game.earlier_runs` |
+The check stops at the first step that refuses the game and returns every rejection from that step. It accepts a game that passes all six.
+
+| Step | Refused if | Code | Parameters | What to do |
+| --- | --- | --- | --- | --- |
+| 1 | A campaign opened the game: the opening's `campaign_id` is present and isn't `None`. | `campaign.game.in_campaign` (new) | `campaign`, `run` | Close the game in the campaign that opened it. |
+| 2 | The game continues [earlier games](#games-that-continue-earlier-ones). | `campaign.game.earlier_runs` (new) | `adventures`, the sorted keys of the adventures whose earlier games are missing | Go on with those adventures as separate games. To start a campaign from the party alone, end one of those games with no trip open and pass its `PartyState` to `Campaign.start`. |
+| 3 | The game hasn't ended. Its mode isn't `victory`, `left`, or `game_over`. | `session.hand_off.still_playing` | `mode` | Play on, or send `LeaveAdventure` in town or on the road. |
+| 3 | The adventure, from an older save, uses an ID in the reserved form `@<key>/<id>`. | `session.hand_off.reserved_id` | `id` | None. The game can't be handed off. |
+| 3 | `key` isn't the game's, and the party, a town, or the chart already uses it for another adventure. | `session.hand_off.key_in_use` | `key` | Omit `key` or choose another. |
+| 4 | `PartyState.fallen` lists somebody, and somebody in town can carry on. | `campaign.party.can_carry_on`, once for each town | `characters`, and `town` on a map | Send `CarryOn` with characters from one group and check again. |
+| 4 | `PartyState.fallen` lists somebody and nobody can carry on, or nobody in the party stands. | `session.start.party_fallen` | None | Rescue someone who fell and check again, or start over with new characters. |
+| 5 | `ruleset` changes a [fixed field](#the-ruleset). | `campaign.ruleset.field_fixed` (new) | `fields`, the sorted names of the fields that differ | Pass a ruleset that has the game's values for those fields. |
+| 6 | The game [contradicts its opening or itself](#games-that-contradict-themselves), or is over a limit for saved documents. | `campaign.game.inconsistent` (new) | None | Read the `StartRefused` message from `from_game`, which states the problem. If the save was edited, load an unedited one. |
+
+Play can't change the answer to step 1 or 2, so an application can hide the choice while the game is still in progress.
 
 `Campaign.close` accepts a fallen party because the campaign existed before the fall, and its history should say how it ended. A new campaign that's already over can't be played, so `from_game` refuses that party, as `Campaign.start` does.
 
-### The checks, in order
+### Parties that recovered from a fall
 
-The check stops at the first row that refuses the game and returns every rejection from that row.
+A `game_over` game passes step 4 once `PartyState.fallen` is empty and someone stands. `CarryOn` is the usual way to get there, but it isn't required. If the last standing character was turned to stone with `SetMemberCondition`, for example, `ClearMemberCondition` ends the fall and the mode stays `game_over`.
 
-| Step | Code | Parameters | What to do |
-| --- | --- | --- | --- |
-| 1 | `campaign.game.in_campaign` (new) | `campaign`, `run` | Close the game in the campaign that opened it. |
-| 2 | `campaign.game.earlier_runs` (new) | `adventures`, the sorted keys of the adventures whose earlier games are missing | Start a campaign from the party alone, with `Campaign.start`. |
-| 3 | The codes of `GameSession.check_hand_off(key)`: `session.hand_off.still_playing`, `reserved_id`, `key_in_use`, and `key_fixed` | As in `check_hand_off` | As in `check_hand_off`. |
-| 4 | `campaign.party.can_carry_on` | `characters`, and `town` on a map | Send `CarryOn` with characters from one group and check again. |
-| 4 | `session.start.party_fallen` | None | Start again with new characters. |
-| 5 | `campaign.ruleset.trip_open` (new) | `field`, which is `"xp_award_timing"` | Keep the game's timing for now. Assign the new rules to `campaign.ruleset` after a run closes with no trip open. |
-| 6 | `campaign.game.inconsistent` (new) | None | Load an unedited save of the game. |
+- **The outcome comes from the mode.** Run 1 of a `game_over` game is `"fallen"`, even though the party goes on. A party that fell after `left` or `victory` and carried on keeps `"left"` or `"won"`.
+- **A trip open at the fall closes without an award.** `CarryOn` closes it in any mode, and the hand-off closes it for every `game_over` game. The one trip that stays open belongs to a party that left on the road, fell, and was rescued there without `CarryOn`. Its mode is still `left`, so its trip goes on, as it does after `Campaign.close`.
 
-Steps 1 and 2 come first because further play can't change them, so an application can hide the choice while the game is still in progress.
+### Games that continue earlier ones
 
-- **Step 1** refuses a game whose opening has a `campaign_id`.
-- **Step 2** refuses a game whose opening has a `left_round` in its adventure state, which marks a return. It also refuses one whose states name an adventure other than the game's own as the owner of a town without a map, of a chart entry in any region, or of an entry in a lost party's notes. A campaign's history has to include a run for each of these adventures, and this game is the only run there is.
-- **Step 4** returns `session.start.party_fallen` when `PartyState.fallen` isn't empty and `_carry_on_options` returns nothing, or when nobody in the party stands.
-- **Step 6** refuses a game whose states contradict each other, for example one that left on the road with no open trip. Play doesn't produce such a game, but an edited save or code that assigns to the states can.
+A campaign's history has to include a run for each adventure that owns a town without a map or an entry on the chart. This game is the only run there is, so step 2 refuses a game if either is true:
 
-A game that began with a `PartyState` can still name other adventures in its item IDs, in `PartyState.needed`, and in `PartyState.away`. Step 2 accepts those, as `Campaign.start` does.
+- The adventure state in its opening has a `left_round`, which means the game began as a return to the adventure.
+- Its states show an adventure other than its own as the owner of a town without a map, of a chart entry in any region, or of an entry in a lost party's notes.
+
+A game that began with a `PartyState` alone passes step 2. The party can still have other adventures in its item IDs, in `PartyState.needed`, and in `PartyState.away`.
+
+### Games that contradict themselves
+
+Step 6 makes two comparisons.
+
+- **The opening against the game.** The seed, the key, and the ruleset have to match, as in `replay_session`. The adventure has to match the opening's digest if the installed osrlib version is the one that recorded it, which is also replay's rule, because another version can have other fields in an adventure. The `opened_round` in the opening's adventure state has to match the game's. Replay doesn't compare that round, but run 1 records it.
+- **The campaign against the loader.** `from_game` saves the campaign it built with `save_campaign` and loads that document with `load_campaign`. It discards the loaded copy. The loader checks each value, the run history, and the states of the party, the towns, the map, and the adventure.
+
+Edited saves and code that assigns to the states can fail either comparison. One game that no one edited fails the second: `GrantCoins` accepts an amount of more than 1,000 digits, which no saved document can contain ([#1087](https://github.com/mmacy/osrlib-python/issues/1087)).
+
+A campaign that loads can still have an adventure that `open` refuses, for example after an edit that removes its quests. `check_open` reports it, as for any campaign.
+
+**A game with no opening gets a weaker check.** `GameSession.opening` is `None` in a save from before osrlib 3.0 and in a session made by calling the `GameSession` constructor. osrlib then can't tell whether a campaign opened the game, whether it began as a return, or whether somebody changed its seed, key, ruleset, adventure, or opening round. All the other checks still apply.
 
 ## Run 1
 
@@ -127,13 +139,13 @@ A game that began with a `PartyState` can still name other adventures in its ite
 | `opened_round` | `adventure_state.opened_round`. It's 0 for a new party and the clock of the `PartyState` for a party from an earlier game. |
 | `opening_digest` | The digest of `session.opening`, computed as `Campaign.open` computes it. |
 | `closed_round` | `party_state.clock.rounds` at the hand-off. |
-| `outcome` | `"won"` for `victory`, `"left"` for `left`, and `"fallen"` for `game_over`, including after `CarryOn`. |
+| `outcome` | `"won"` for `victory`, `"left"` for `left`, and `"fallen"` for `game_over`. |
 
-`Campaign.check_close` compares `opening_digest` with the game's opening while a run is open. Run 1 is closed, so osrlib never compares this digest. The referee's view shows it, and it lets an application match the run to the stored save. Replay reads the opening in the game's save and doesn't use the digest.
+`Campaign.check_close` compares `opening_digest` with the game's opening while a run is open. Run 1 is closed, so osrlib never compares this digest. The referee's view shows it.
 
-The opening isn't changed. It has no `campaign_id` or `run_number`, and if `key` renamed the adventure, it still has the old key.
+**Two games can have the same digest,** because it covers only the opening. Games that start alike have the same one, whatever happens in them. The opening doesn't include the player-handle key, so games that differ only in that key share a digest too. A game with no opening gets the SHA-256 of the JSON text `null`, so all such games have the same digest. An application that needs to find the source game has to store its own link to it.
 
-A save from before osrlib 3.0 has no opening. Its digest is the SHA-256 of the JSON text `null`, so every such game has the same one.
+The opening isn't changed. It has no `campaign_id` or `run_number`, and if `key` renamed the adventure, it still has the old key. Replay reads the opening in the game's save and doesn't use the digest.
 
 ## The adventure and the map
 
@@ -146,11 +158,11 @@ The campaign gets one entry:
 | `placement` | `session.adventure.placement`, or `None` without a map. |
 | `state` | `adventure_state` from the hand-off. |
 
-- **A new key renames the adventure everywhere.** `hand_off(key)` changes the town of a game without a map, the chart entries, the qualified item IDs, `needed`, and the towns of waiting characters. `key_in_use` refuses a key that any of them already uses.
+- **A new key renames the references that osrlib manages.** `hand_off(key)` changes the town of a game without a map, the chart entries, the qualified item IDs, `needed`, and the towns of waiting characters. It doesn't change `listener_state`, so a listener that stored the old key still has it.
 - **The placement is fixed.** `place_adventure` refuses an adventure that has a run.
-- **The adventure isn't validated again.** `GameSession.new` validated it at the start, and `close` doesn't repeat that either. If a later osrlib adds an authoring rule, `check_open` reports it for this adventure and the rest of the campaign stays playable.
+- **The adventure doesn't get full authoring validation again.** `GameSession.new` validated it at the start, and `close` doesn't repeat that either. If a later osrlib adds an authoring rule, `check_open` reports it for this adventure and the rest of the campaign stays playable.
 
-After the call, `open` with the key returns to the adventure. A win there removes its key from `needed`, and the party can sell what the quest needed. Other adventures are added with `add_adventure` as usual.
+After the call, `open` with the key returns to the adventure. Other adventures are added with `add_adventure` as usual.
 
 The other fields of the campaign:
 
@@ -159,49 +171,72 @@ The other fields of the campaign:
 | `party_state`, `setting_state` | From the hand-off. |
 | `setting` | `session.adventure.setting`, or `None`. |
 | `ruleset` | `ruleset`, or `session.ruleset`. |
-| `from_party_state` | See below. |
+| `from_party_state` | [What the history checks need](#from_party_state). |
 
-A game doesn't record whether it began with a `Party` or a `PartyState`. `from_party_state` is true if the hand-off shows something that a new party can't have:
+### Items the adventure still needs
+
+If the party didn't win, the adventure can still depend on what the party found there, such as a door key or a valuable that a quest asks for. The hand-off lists those items and valuables in `party_state.needed`, under the adventure's key. The rule that protects them changes as the campaign goes on:
+
+1. **In another adventure,** the entry in `needed` protects them. The sale of a listed valuable is refused with `town.sell.still_needed`.
+2. **When the party returns,** opening the adventure removes its key from the game's `needed`. The adventure in play then protects what it still depends on.
+3. **After a win,** the hand-off adds nothing back to `needed`, so the party can sell the valuables in any later run. After leaving without a win, the hand-off lists them again.
+
+### `from_party_state`
+
+A game doesn't record whether it began with a `Party` or a `PartyState`. In a campaign from `from_game`, the field therefore says what the history checks in `load_campaign` have to allow, not how the game began. It's true if the hand-off shows something that a party with no earlier game can't have:
 
 - The adventure's `opened_round` is above 0.
 - The party's `start_hour` isn't the adventure's.
 - `needed` has a key other than the adventure's.
 - A character in `away` waits in a town that `setting_state` doesn't have.
 
-Otherwise it's false. Those four facts are what the history checks in `load_campaign` use the field for once a run has closed, so a false value can't make a valid campaign fail to load.
+Otherwise it's false. The history checks refuse the first three in any campaign where the field is false, and the fourth in a campaign on a map. Once a run has closed, they use the field for nothing else.
 
 ### Why the towns and the chart can stay
 
-A campaign requires each chart entry, and each town without a map, to belong to an adventure in its run history. `Campaign.start` receives only a `PartyState`, which has no towns or chart, and returns a campaign with no adventures, so there's nothing to keep and nothing they could belong to. `from_game` receives the adventure and its run along with the towns and the chart, so the requirement is met.
+A campaign requires each chart entry, and each town without a map, to belong to an adventure in its run history. `Campaign.start` receives only a `PartyState`, which has no towns or chart. It returns a campaign with no adventures, so a town or chart entry would have no run to belong to. `from_game` receives the adventure and its run along with the towns and the chart, so the requirement is met.
 
 ## The ruleset
 
-A replacement works like assigning `campaign.ruleset` between runs. The next run uses it, and run 1 keeps what it earned. The stored states don't limit it, apart from an open trip.
+`from_game` refuses a `ruleset` whose value for either of these fields differs from the game's:
 
-**While a trip is open, `xp_award_timing` can't change.** The trip records what the party had when it set out, and its award assumes one timing for the whole trip. With 500 gp of treasure on the road, a change from `on_return` to `immediate` pays no experience for it, and a change from `immediate` to `on_return` pays it twice. Only a party that left on the road has an open trip at hand-off.
+| Fixed field | What the stored states record under it | What a change would do |
+| --- | --- | --- |
+| `xp_award_timing` | An open trip records what the party had when it set out. A pile on a hex or in a dungeon records what the party dropped there and how much of it the party had brought. Later awards use both. | A change from `on_return` to `immediate` pays no experience for treasure found on a trip that's still open, or for found treasure that the party dropped and comes back for after settling the trip. The opposite change pays for it twice. |
+| `deprivation_penalties` | A character who goes hungry or thirsty with the penalties on gets an effect with -1 to attack rolls. The effect stays with the character. | With the penalties off, nothing releases the effect, so the -1 stays after the character has eaten. |
+
+osrlib has no way to convert either record to the other setting. The refusal applies to every game, whether or not its states have such a record, so the answer depends only on the two rulesets.
+
+Every other field can change. The next run uses the new rules, and run 1 keeps what it earned. With `winning_town="any"`, a party that has completed the concluding quest and stopped in a town other than the home town wins as soon as it resumes the adventure.
+
+**Assigning `campaign.ruleset` afterwards isn't checked.** osrlib 4.0.0 lets you assign any ruleset between runs, and `from_game` doesn't change that. Both problems in the table can happen that way in every campaign ([#1084](https://github.com/mmacy/osrlib-python/issues/1084) and [#1085](https://github.com/mmacy/osrlib-python/issues/1085)). Until those issues are fixed, give both fields their current values in any ruleset you assign.
 
 ## The same campaign as if it had opened the game
 
-Take a party `P`, an adventure with its map and placement if it has them, a seed, a player-handle key, a ruleset, and a list of commands that ends the game.
+Take a party `P`, an adventure with its map and placement if it has them, a seed, a player-handle key, a ruleset, the same listeners, and a list of commands that ends the game.
 
 1. **Campaign first:** call `Campaign.start(name, P, id=id, ruleset=ruleset, setting=setting)` and `add_adventure(adventure, key=key, placement=placement)`, open the game, send the commands, and close it.
 2. **Game first:** call `GameSession.new(P, adventure, ...)` with the same seed, handle key, ruleset, and map, send the commands, and call `Campaign.from_game(name, game, id=id, key=key)`.
 
-If step 2 accepts the game, `save_campaign` returns the same payload for both, except for these values:
+If `Campaign.start` accepts `P` and `from_game` accepts the game, `save_campaign` returns the same payload for both, except for these values:
 
-| Field | When it differs | Why |
+| Value | When it differs | Why |
 | --- | --- | --- |
 | `runs[0].opening_digest` | Always | `Campaign.open` puts the campaign ID, run number, and key in the opening. |
-| `from_party_state` | `P` is a `PartyState` at round 0 with the adventure's starting hour, nothing needed elsewhere, and nobody waiting in another town | `from_game` can't tell it from a new party. The value is false where `start` sets true. Nothing in the campaign behaves differently. |
+| `from_party_state` | `P` is a `PartyState`, and the hand-off shows [none of the four signs](#from_party_state) of an earlier game. For example, `P` is at round 0, and the one character who waited in another town has rejoined. | The value is false where `start` sets true. Nothing in the campaign behaves differently. |
+| `party_state.journey.check` | `P` is a `PartyState` with a scheduled check for a wandering encounter in the wilderness, and the game is on another map. | `GameSession.new` keeps the check and `Campaign.start` drops it ([#1086](https://github.com/mmacy/osrlib-python/issues/1086)). Once the party marches or rests outdoors, the two games can roll different encounters, and nothing after that is comparable. |
+| `adventures[0].state.listener_state` | A listener stored the game's key, and `key` renamed the adventure. | The hand-off doesn't change listener data. |
 
-The player views are the same. The referee views differ only in the digest. The next game from `open` with the same key and seed has the same save.
+When only the digest differs, the player views are the same and the referee views differ only in the digest. The next game from `open` with the same key, seed, and player-handle key then has the same save.
 
-One start isn't comparable. If `P` is a `PartyState` that's already on the same map, `Campaign.open` moves it to the first adventure's home town, but `GameSession.new` starts it where it stopped. The party begins in a different place, so the same commands don't mean the same thing. `from_game` accepts the game and keeps where the party really went.
+Two starts are outside this comparison:
+
+- **`P` is a `PartyState` that's already on the same map.** `Campaign.open` moves it to the first adventure's home town, but `GameSession.new` starts it where it stopped. The same commands then have different results in the two games. `from_game` accepts the game and keeps where the party really went.
+- **`Campaign.start` refuses `P`.** A party of statues, for example, can start a game but not a campaign. If a standing character joins it and the party leaves, `from_game` accepts the game.
 
 ## Saves
 
 - **The document is a schema 7 campaign** with the fields of 4.0.0, and `save_campaign`, `load_campaign`, and `Campaign.view` need no change. osrlib 4.0.0 can load it.
-- **`check_from_game` runs the campaign's history checks,** the same ones as `load_campaign`, so an accepted game makes a campaign whose history loads.
 - **Games saved by an earlier osrlib need no special case.** `from_game` keeps what `hand_off()` returns for them. A game that an earlier version saved in `victory` underground gets no experience for the treasure of that trip.
 
 ## What changes in the API
@@ -209,19 +244,30 @@ One start isn't comparable. If `P` is a `PartyState` that's already on the same 
 | Member | Change |
 | --- | --- |
 | `Campaign.from_game`, `Campaign.check_from_game` | New. |
-| `campaign.game.in_campaign`, `campaign.game.earlier_runs`, `campaign.game.inconsistent`, `campaign.ruleset.trip_open` | New rejection codes. |
-| `CampaignRun`, `CampaignRun.opening_digest`, `Campaign.from_party_state`, `Campaign.runs`, `Campaign.start` | The docstrings cover a run that began outside a campaign. |
+| `campaign.game.in_campaign`, `campaign.game.earlier_runs`, `campaign.game.inconsistent`, `campaign.ruleset.field_fixed` | New rejection codes. |
+| `CampaignRun`, `CampaignRun.opening_digest`, `Campaign.runs`, `Campaign.start` | The docstrings cover a run that began outside a campaign. |
+| `Campaign.from_party_state` | The docstring says what the field means after `from_game`. |
+| `Campaign.ruleset` | The docstring says that osrlib doesn't convert stored experience and deprivation records when you assign new rules. |
 | `StartRefused` | The docstring lists `from_game` and its check. |
 
 There are no new events, commands, or view fields. `osrlib.messages` formats events and has no text for rejections, so it doesn't change.
 
 ### In the code
 
-A private class method builds the campaign and raises `StartRefused`. `from_game` returns its result, and `check_from_game` returns the rejections, as `open` and `check_open` do with `_prepare`. The method runs the checks, calls `session.hand_off(key)`, constructs the `Campaign`, and calls `_check_history` on it. `_digest` accepts `None` for a missing opening.
+A private class method checks the arguments, runs the six steps, and returns the campaign or raises `StartRefused`. `from_game` returns its result, and `check_from_game` returns the rejections, as `open` and `check_open` do with `_prepare`. `check_from_game` passes a valid placeholder name and ID.
 
-### Guides
+- **Step 1** reads `opening.get("campaign_id")`, because an opening can have the field with the value `None`.
+- **Step 3** calls `session.check_hand_off(key)`. Its fourth code, `session.hand_off.key_fixed`, applies only to a return, which step 2 has already refused.
+- **Step 4** calls `_carry_on_options` if `PartyState.fallen` isn't empty, then checks `fallen` and `_anyone_standing`.
+- **Step 6** parses the opening with `_Opening` and shares the comparison of seed, key, ruleset, and digest with `replay_session`. It then calls `session.hand_off(key)`, constructs the `Campaign`, and passes `save_campaign(campaign)` to `load_campaign`. An error from any of these becomes `campaign.game.inconsistent`, with the error's text in the `StartRefused` message.
+- **`_digest`** accepts `None` for a missing opening.
 
-- `campaigns.md` gets a section on turning a finished game into a campaign, with a tested example that goes back to the first adventure. "Start from a hand-off" then covers only the party on its own. The table of refusals gets the new codes.
+**Why not call the loader's checks directly?** `_check_campaign_states` works on states that were parsed from a document. It refuses a state with fields that nobody has set, which every new game has. It also relies on `load_campaign` to have validated each value. A save and a load cover both, and for an adventure of 480 KB they take about 0.1 seconds.
+
+### Reference and guides
+
+- `tools/docs/rejection_codes.json` gets a description of each new code. The description of `campaign.party.can_carry_on` covers `from_game` as well as closing a run.
+- `campaigns.md` gets a section on turning a finished game into a campaign, with a tested example that goes back to the first adventure. "Start from a hand-off" then covers only the party on its own. The table of refusals gets the new codes. The paragraph on assigning a new ruleset says to leave the two fixed fields as they are.
 - `carrying-a-party.md` points to the new section where it tells readers to settle the trip before starting a campaign.
 - `determinism-saves-replay.md` says that the opening of a game that became run 1 has no campaign ID.
 - `CHANGELOG.md` gets one bullet under "Added".
@@ -232,10 +278,14 @@ These go in `tests/test_campaign.py`. They use fixed seeds and the adventures al
 
 - **The same document, without a map.** The party leaves a character in town, falls, and carries on. The campaign-first and game-first documents differ only in `opening_digest`, and the game had another key before `from_game` renamed it.
 - **The same document, on a map.** The party leaves on the road while lost, with the seed that `test_losing_the_way.py` uses. The documents and player views match as above, and the next game starts on the same hex with the trip open.
+- **A party that changed maps.** A `PartyState` with a scheduled encounter check starts on a second map and leaves at once. The game-first campaign has the check, and the document loads.
 - **A needed valuable.** The party leaves with a valuable that an incomplete quest needs. A sale in the second adventure gets `town.sell.still_needed`. After a win in the first, the sale is accepted.
 - **A game that began with a `PartyState`.** `opened_round` is the party's clock, `from_party_state` is true, and the document loads.
-- **Refusals.** One parametrized test has a case for each new code, for a party in progress, and for a fallen party with and without somebody in town. It checks that the save of the game is unchanged and that `from_game` raises the same rejections.
-- **The ruleset.** A replacement is stored and used by the next run. A changed `xp_award_timing` is refused on the road and accepted in town.
+- **A recovered party.** The last character turns to stone on the road and is cured without `CarryOn`. The run is `"fallen"`, the trip is closed, the campaign isn't over, and the next game opens. A party that leaves, falls, and carries on has the outcome `"left"`.
+- **Refusals.** One parametrized test has a case for each new code, for a party in progress, and for a fallen party with and without somebody in town. It checks that the save of the game is unchanged and that `from_game` raises the same rejections. The cases for `campaign.game.inconsistent` are a different seed in the opening, an edited `opened_round`, and a flag round for a flag that doesn't exist, which passes the history checks and fails the others.
+- **Openings that pass.** An opening whose `campaign_id` and `run_number` are both `None` is accepted, and so is one from another osrlib version whose adventure digest differs.
+- **Arguments first.** A malformed key raises `ValueError` for a game that's still in progress.
+- **The ruleset.** `campaign.ruleset.field_fixed` lists both fields when both differ, for a party in town with no trip open. A replacement that changes only other fields is stored and used by the next run.
 - **A save with no opening.** `barrow_won_2.38.0.json` becomes a won campaign that loads.
 
 ## Work
@@ -244,7 +294,14 @@ One pull request contains the code, tests, docstrings, guides, and changelog bul
 
 ## Related issues
 
+Four defects in osrlib 4.0.0 affect campaigns with or without `from_game`. This phase doesn't fix them:
+
+- [#1084](https://github.com/mmacy/osrlib-python/issues/1084): assigning a ruleset with a different `xp_award_timing` between runs pays treasure experience twice or never. `from_game` refuses the change.
+- [#1085](https://github.com/mmacy/osrlib-python/issues/1085): turning off `deprivation_penalties` between runs leaves the attack penalty on characters for good. `from_game` refuses the change.
+- [#1086](https://github.com/mmacy/osrlib-python/issues/1086): `Campaign.start` drops the scheduled encounter check of a party from an earlier game. A fix removes `party_state.journey.check` from the list of values that can differ.
+- [#1087](https://github.com/mmacy/osrlib-python/issues/1087): `GrantCoins` accepts an amount that no saved document can contain. `from_game` refuses the game.
+
+Two open requests are related:
+
 - [#1078](https://github.com/mmacy/osrlib-python/issues/1078): a party whose fallen members were all left behind still counts as fallen, so `from_game` refuses it. `from_game` reads `PartyState.fallen`, so it follows whichever fix that issue gets.
 - [#1082](https://github.com/mmacy/osrlib-python/issues/1082) asks for the characters who can carry on in the player view. `check_from_game` returns them for a game outside a campaign, but the view is still the right place for players to see them.
-
-[#1079](https://github.com/mmacy/osrlib-python/issues/1079), [#1080](https://github.com/mmacy/osrlib-python/issues/1080), and [#1081](https://github.com/mmacy/osrlib-python/issues/1081) don't affect this design.
