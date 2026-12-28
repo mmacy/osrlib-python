@@ -1,5 +1,6 @@
 """Play, save and recover campaigns independently of their open games."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from osrlib.crawl.campaign import Campaign
 from osrlib.crawl.commands import (
     AdvanceTime,
     CarryOn,
+    ClearMemberCondition,
     CompleteQuest,
     DamageMember,
     DropItems,
@@ -34,9 +36,11 @@ from osrlib.crawl.commands import (
     Rejoin,
     Rest,
     ResumeAdventure,
+    SellTreasure,
     SessionMode,
     SetFlag,
     SetHiringIllWill,
+    SetMemberCondition,
     SetOut,
     TakeTreasure,
     Travel,
@@ -827,3 +831,309 @@ def test_a_shared_flag_changes_town_and_keeps_the_round_of_a_write_while_away():
     assert game.flags["rang"] and not game.view("player").town_description
     assert [event.rounds_total for event in events if event.code == "session.time.elapsed"] == [73]
     assert replay_session(save_game(game)).flags == game.flags
+
+
+def as_first_run(game, **options):
+    before = save_game(game)
+    assert Campaign.check_from_game(game, **options) == ()
+    assert save_game(game) == before
+    campaign = Campaign.from_game("Road", game, id="road", **options)
+    assert save_game(game) == before
+    assert campaign.party_state.party is not game.party
+    assert campaign.setting_state is not game.setting_state
+    assert campaign.adventures[0].state is not game.adventure_state
+    return restored(campaign)
+
+
+def compare_first_runs(played, commands, *, seed=3, state=None):
+    """Play the same commands in a campaign and a standalone game, then compare both histories."""
+    campaign = Campaign.start("Road", state or build_party(), id="road", setting=played.setting)
+    campaign.add_adventure(played, key="first")
+    opened = campaign.open("first", seed=seed)
+    standalone = GameSession.new(state or build_party(), played, seed=seed, key="original")
+    for game in (opened, standalone):
+        play(listening(game), *commands)
+    campaign.close(opened)
+    converted = as_first_run(load_game(save_game(standalone)), key="first")
+    expected, actual = (save_campaign(c)["payload"] for c in (campaign, converted))
+    assert expected["runs"][0].pop("opening_digest") != actual["runs"][0].pop("opening_digest")
+    if state is not None:
+        # Campaign.start drops a previous map's encounter check (#1086).
+        assert actual["party_state"]["journey"].pop("check") == state.journey.check.model_dump(mode="json")
+    assert actual == expected
+    assert converted.view("player") == campaign.view("player")
+    return campaign, converted
+
+
+def test_from_game_renames_the_adventure_after_a_fall_and_a_new_party():
+    commands = (
+        LeaveBehind(character_id=MAGE),
+        GrantItem(character_id=SECOND, item_id="silver-key"),
+        IN_THE_VAULT,
+        *(DamageMember(character_id=member, amount=99) for member in (LEAD, SECOND, THIRD)),
+        CarryOn(character_ids=(MAGE,)),
+    )
+    _, converted = compare_first_runs(adventure(), commands)
+    assert converted.runs[0].outcome == "fallen" and not converted.over
+    assert converted.party_state.needed["first"] == ["@first/idol", "@first/silver-key"]
+
+
+def test_from_game_preserves_an_open_trip_and_a_lost_partys_position():
+    campaign, converted = compare_first_runs(wood(), (SetOut(), NORTH, LeaveAdventure()), seed=LEFT)
+    assert converted.view("player").at == "0504"
+    game = converted.open("first", seed=77)
+    assert save_game(game) == save_game(campaign.open("first", seed=77))
+    assert game.party_state.journey.at == "0404" and game.party_state.expedition is not None
+    play(game, ResumeAdventure())
+    assert game.mode is SessionMode.TRAVELING
+
+
+def test_from_game_preserves_a_previous_maps_encounter_check():
+    game = GameSession.new(build_party(), crypt(at="0302"), seed=3)
+    play(game, SetOut(), *TO_THE_CRYPT[:2], Rest(kind="night"))
+    play(game, PlaceParty(location={"kind": "town", "town_id": "alder"}, ends_expedition=True), LeaveAdventure())
+    state = game.hand_off().party_state
+    assert state.journey.check is not None and state.journey.check.due is None
+    compare_first_runs(wood(), (LeaveAdventure(),), state=state)
+
+
+def test_from_game_protects_the_idol_in_other_adventures_until_the_party_wins():
+    game = GameSession.new(build_party(), adventure(), key="first", seed=3)
+    play(game, IN_THE_VAULT)
+    play(game, loot(game), TravelToTown(), LeaveAdventure())
+    campaign = as_first_run(game)
+    campaign.add_adventure(build_adventure(), key="second")
+    second = campaign.open("second", seed=4)
+    (idol,) = second.member(LEAD).inventory.valuables
+    sell = SellTreasure(item_ids=(idol.instance_id,))
+    assert [r.code for r in second.execute(sell).rejections] == ["town.sell.still_needed"]
+    play(second, LeaveAdventure())
+    campaign.close(second)
+    first = campaign.open("first", seed=5)
+    play(first, ResumeAdventure(), CompleteQuest(quest_id="last"))
+    assert first.mode is SessionMode.VICTORY
+    campaign.close(first)
+    play(campaign.open("second", seed=6), ResumeAdventure(), sell)
+
+
+def test_from_game_records_the_opening_round_of_a_party_from_another_game():
+    previous = GameSession.new(build_party(), build_adventure(), key="old", seed=7)
+    play(previous, AdvanceTime(n=15, unit="round"), LeaveAdventure())
+    game = GameSession.new(previous.hand_off().party_state, adventure(), seed=8)
+    play(game, AdvanceTime(n=2, unit="round"), LeaveAdventure())
+    campaign = as_first_run(game)
+    assert campaign.from_party_state
+    assert (campaign.runs[0].opened_round, campaign.runs[0].closed_round) == (15, 17)
+
+
+def test_from_game_uses_the_ending_mode_after_a_cure_on_the_road():
+    game = GameSession.new(build_party(), crypt(), key="first", seed=3)
+    play(game, SetOut(), GrantCoins(character_id=LEAD, coins={"gp": 400}))
+    for member in (LEAD, SECOND, THIRD, MAGE):
+        play(game, SetMemberCondition(character_id=member, condition=Condition.PETRIFIED))
+    play(game, ClearMemberCondition(character_id=LEAD, condition=Condition.PETRIFIED))
+    assert game.mode is SessionMode.GAME_OVER and not game.party_state.fallen
+    assert game.party_state.expedition is not None
+    campaign = as_first_run(game)
+    assert campaign.runs[0].outcome == "fallen" and not campaign.over
+    assert campaign.party_state.expedition is None
+    back = campaign.open("first", seed=5)
+    play(back, ResumeAdventure())
+    assert back.member(LEAD).xp == game.member(LEAD).xp == 0
+
+    play(game, PlaceParty(location={"kind": "wilderness"}, hex="0302"), LeaveAdventure())
+    campaign = as_first_run(game)
+    assert campaign.runs[0].outcome == "left" and campaign.party_state.expedition is not None
+
+
+def test_from_game_records_a_departure_even_if_the_party_later_falls_and_carries_on():
+    game = GameSession.new(build_party(), crypt(), seed=3)
+    play(game, LeaveBehind(character_id=MAGE), SetOut(), LeaveAdventure())
+    play(game, *(DamageMember(character_id=member, amount=99) for member in (LEAD, SECOND, THIRD)))
+    play(game, CarryOn(character_ids=(MAGE,)))
+    assert as_first_run(game).runs[0].outcome == "left"
+
+
+def refused_first_run(game, code, params, **options):
+    before = save_game(game)
+    reasons = Campaign.check_from_game(game, **options)
+    assert save_game(game) == before
+    assert [(reason.code, reason.params) for reason in reasons] == [(code, params)]
+    with pytest.raises(StartRefused) as error:
+        Campaign.from_game("Road", game, id="road", **options)
+    assert error.value.rejections == reasons
+    assert save_game(game) == before
+    return str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("case", "code", "params"),
+    [
+        ("campaign", "campaign.game.in_campaign", {"campaign": "road", "run": 1}),
+        ("return", "campaign.game.earlier_runs", {"adventures": ("first",)}),
+        ("playing", "session.hand_off.still_playing", {"mode": "town"}),
+        ("waiting", "campaign.party.can_carry_on", {"characters": (MAGE,)}),
+        ("fallen", "session.start.party_fallen", {}),
+        ("rules", "campaign.ruleset.field_fixed", {"fields": ("deprivation_penalties", "xp_award_timing")}),
+        ("seed", "campaign.game.inconsistent", {}),
+        ("round", "campaign.game.inconsistent", {}),
+        ("clock", "campaign.game.inconsistent", {}),
+        ("flag", "campaign.game.inconsistent", {}),
+        ("digest", "campaign.game.inconsistent", {}),
+    ],
+)
+def test_from_game_refusals(case, code, params):
+    game = GameSession.new(build_party(), adventure(), key="first", seed=3)
+    options = {}
+    if case == "campaign":
+        game = prepared().open("mines", seed=3)
+    elif case in ("waiting", "fallen"):
+        if case == "waiting":
+            # Checking who can carry on rolls for healing on a copy.
+            play(game, DamageMember(character_id=MAGE, amount=1), LeaveBehind(character_id=MAGE))
+            play(game, AdvanceTime(n=2, unit="day"))
+        play(game, *(DamageMember(character_id=member.id, amount=99) for member in game.party.members))
+    elif case != "playing":
+        play(game, AdvanceTime(n=10, unit="round"), LeaveAdventure())
+        if case == "return":
+            left = game.hand_off()
+            game = GameSession.new(
+                left.party_state,
+                game.adventure,
+                seed=4,
+                setting_state=left.setting_state,
+                adventure_state=left.adventure_state,
+            )
+            play(game, ResumeAdventure(), LeaveAdventure())
+            options["key"] = "renamed"
+        elif case == "rules":
+            assert game.party_state.expedition is None
+            options["ruleset"] = Ruleset(deprivation_penalties=True, xp_award_timing="immediate")
+        elif case == "flag":
+            game.adventure_state.flag_rounds["missing"] = 0
+        else:
+            document = save_game(game)
+            opening = document["payload"]["run"]["opening"]
+            if case == "seed":
+                opening["seed"] += 1
+            elif case == "round":
+                opening["adventure_state"]["opened_round"] = document["payload"]["adventure_state"]["opened_round"] = 5
+            elif case == "clock":
+                del opening["party_state"]["clock"]
+            elif case == "digest":
+                opening["adventure_digest"] = "0" * 64
+            game = load_game(document)
+    message = refused_first_run(game, code, params, **options)
+    if case in ("flag", "clock"):
+        assert case in message
+
+
+def test_from_game_lists_earlier_adventures_from_both_the_towns_and_the_chart():
+    game = GameSession.new(build_party(), adventure(), seed=3, key="vault")
+    play(game, LeaveAdventure())
+    first = game.hand_off()
+    game = GameSession.new(first.party_state, crypt(), seed=5, key="crypt", setting_state=first.setting_state)
+    play(game, LeaveAdventure())
+    second = game.hand_off()
+    game = GameSession.new(second.party_state, adventure(), seed=7, key="new", setting_state=second.setting_state)
+    refused_first_run(game, "campaign.game.earlier_runs", {"adventures": ("crypt", "vault")})
+
+
+def test_from_game_recognizes_an_earlier_adventure_only_in_a_lost_partys_notes():
+    forest = wood(dungeons={"vault": SitePlacement(at="0404", charted=False)})
+    game = GameSession.new(build_party(), forest, seed=LEFT, key="old")
+    play(game, SetOut(), NORTH)
+    for member in (LEAD, SECOND, THIRD, MAGE):
+        play(game, SetMemberCondition(character_id=member, condition=Condition.PETRIFIED))
+    play(game, ClearMemberCondition(character_id=LEAD, condition=Condition.PETRIFIED))
+    state = game.hand_off().party_state
+    assert state.expedition is None and "old" in state.journey.notes[0].sites
+    next_game = GameSession.new(state, wood(), seed=2, key="new")
+    play(next_game, LeaveAdventure())
+    refused_first_run(next_game, "campaign.game.earlier_runs", {"adventures": ("old",)})
+
+
+def test_from_game_accepts_null_campaign_fields_and_a_digest_from_an_older_engine():
+    game = GameSession.new(build_party(), adventure(), seed=3)
+    play(game, LeaveAdventure())
+    document = save_game(game)
+    opening = document["payload"]["run"]["opening"]
+    opening.update(campaign_id=None, run_number=None)
+    as_first_run(load_game(document))
+    opening.update(engine_version="3.2.0", adventure_digest="0" * 64)
+    as_first_run(load_game(document))
+
+
+def earlier_map_save():
+    game = GameSession.new(build_party(), crypt(), key="first", seed=3)
+    play(game, LeaveAdventure())
+    document = save_game(game)
+    document["payload"]["run"]["opening"]["engine_version"] = "3.2.0"
+    return document
+
+
+def test_from_game_refuses_a_map_the_engine_no_longer_accepts():
+    document = earlier_map_save()
+    town = document["payload"]["adventure"]["setting"]["towns"][1]["town"]
+    town.update(offered_services=[{"kind": "outfitter", "name": "Shop"}], healing_prices={"raise_dead": 100})
+    game = load_game(document)
+    refused_first_run(
+        game,
+        "campaign.ruleset.field_fixed",
+        {"fields": ("xp_award_timing",)},
+        ruleset=Ruleset(xp_award_timing="immediate"),
+    )
+    assert "healing_prices" in refused_first_run(game, "session.start.setting_invalid", {})
+    with pytest.raises(ContentValidationError, match="healing_prices"):
+        Campaign.start("Road", build_party(), id="road", setting=game.adventure.setting)
+
+
+def test_from_game_leaves_adventure_authoring_checks_to_open():
+    document = earlier_map_save()
+    document["payload"]["adventure"]["triggers"] = [
+        {
+            "id": "missing",
+            "when": {"pattern_type": "hex_entered", "at": "9999"},
+            "consequences": [{"command_type": "set_flag", "key": "x", "value": True}],
+        }
+    ]
+    campaign = as_first_run(load_game(document))
+    assert [r.code for r in campaign.check_open("first")] == ["session.start.placement_invalid"]
+    campaign.add_adventure(crypt(), key="other")
+    assert campaign.open("other", seed=4).mode is SessionMode.TOWN
+
+
+def test_from_game_checks_arguments_before_refusing_a_game_in_progress():
+    game = GameSession.new(build_party(), adventure(), seed=3)
+    for call in (Campaign.check_from_game, lambda session, **kw: Campaign.from_game("Road", session, id="road", **kw)):
+        with pytest.raises(ValueError, match="invalid adventure key"):
+            call(game, key="Bad Key")
+        with pytest.raises(TypeError, match="GameSession"):
+            call(object())
+        with pytest.raises(TypeError, match="Ruleset"):
+            call(game, ruleset="wrong")
+        with pytest.raises(ValueError, match="referee"):
+            call(game, ruleset=Ruleset.model_construct(referee="absent", companion_control="referee"))
+    with pytest.raises(ValueError):
+        Campaign.from_game("", game, id="road")
+    with pytest.raises(ValueError):
+        Campaign.from_game("Road", game, id="x" * 201)
+
+
+def test_from_game_uses_the_replacement_rules_only_for_future_runs():
+    game = GameSession.new(build_party(), adventure(), key="first", seed=3, ruleset=Ruleset(deprivation_penalties=True))
+    play(game, LeaveAdventure())
+    rules = game.ruleset.model_copy(update={"winning_town": "any"})
+    before = rules.model_dump()
+    campaign = as_first_run(game, ruleset=rules)
+    assert rules.model_dump() == before
+    assert campaign.ruleset == campaign.open("first", seed=4).ruleset == rules
+
+
+def test_from_game_accepts_a_won_save_without_an_opening():
+    path = Path(__file__).parent / "saves" / "barrow_won_2.38.0.json"
+    game = load_game(json.loads(path.read_text()))
+    assert game.opening is None
+    campaign = as_first_run(game)
+    assert campaign.runs[0].outcome == "won" and campaign.adventures[0].status == "won"
+    assert campaign.runs[0].opening_digest == hashlib.sha256(b"null").hexdigest()

@@ -1938,6 +1938,21 @@ def load_setting(document: Mapping[str, object]) -> Setting:
     return setting
 
 
+def _matching_opening(saved: GameSession) -> _Opening:
+    """Check the recorded start before replaying a game or making it the first run of a campaign."""
+    opening = _Opening.model_validate(saved.opening)
+    if (opening.seed, Ruleset.model_validate(opening.ruleset), opening.key) != (
+        saved.master_seed,
+        saved.ruleset,
+        saved.adventure_state.key,
+    ):
+        raise ContentValidationError("the save's opening has a seed, ruleset, or key that isn't the save's")
+    # A newer engine adds fields to a saved adventure, so only the same one can compare the digest.
+    if opening.engine_version == engine_version() and opening.adventure_digest != _adventure_digest(saved.adventure):
+        raise ContentValidationError("the save's opening was taken with a different adventure")
+    return opening
+
+
 def replay_session(document: Mapping[str, object]) -> GameSession:
     """Replay a game from its save by running every accepted command in order.
 
@@ -2009,18 +2024,7 @@ def replay_session(document: Mapping[str, object]) -> GameSession:
             "the save has no opening, so replay_session can't rebuild it: replay its command log with replay_game"
         )
     try:
-        opening = _Opening.model_validate(saved.opening)
-        if (opening.seed, Ruleset.model_validate(opening.ruleset), opening.key) != (
-            saved.master_seed,
-            saved.ruleset,
-            saved.adventure_state.key,
-        ):
-            raise ContentValidationError("the save's opening has a seed, ruleset, or key that isn't the save's")
-        # A newer engine adds fields to a saved adventure, so only the same one can compare the digest.
-        if opening.engine_version == engine_version() and opening.adventure_digest != _adventure_digest(
-            saved.adventure
-        ):
-            raise ContentValidationError("the save's opening was taken with a different adventure")
+        opening = _matching_opening(saved)
         # Load the starting state as a save so it passes the same checks as the current state. A game that began with a
         # return began with the round the party had left in.
         started = AdventureState.model_validate(opening.adventure_state)
