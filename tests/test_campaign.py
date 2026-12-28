@@ -842,6 +842,15 @@ def as_first_run(game, **options):
     assert campaign.party_state.party is not game.party
     assert campaign.setting_state is not game.setting_state
     assert campaign.adventures[0].state is not game.adventure_state
+    assert campaign.adventures[0].adventure is game.adventure
+    if options.get("ruleset") is None:
+        assert campaign.ruleset is game.ruleset
+    opening = before["payload"]["run"].get("opening")
+    if opening is not None:
+        opening["adventure_state"].pop("listener_state")
+        assert (
+            campaign.runs[0].opening_digest == hashlib.sha256(json.dumps(opening, sort_keys=True).encode()).hexdigest()
+        )
     return restored(campaign)
 
 
@@ -926,6 +935,26 @@ def test_from_game_records_the_opening_round_of_a_party_from_another_game():
     assert (campaign.runs[0].opened_round, campaign.runs[0].closed_round) == (15, 17)
 
 
+@pytest.mark.parametrize("evidence", ["none", "hour", "needed", "away"])
+def test_from_game_recognizes_prior_history_at_round_zero(evidence):
+    previous = GameSession.new(
+        build_party(), adventure() if evidence == "needed" else build_adventure(), key="old", seed=4
+    )
+    if evidence == "away":
+        play(previous, LeaveBehind(character_id=MAGE))
+    play(previous, LeaveAdventure())
+    state = previous.hand_off().party_state
+    assert state.clock.rounds == 0
+    assert bool(state.needed) == (evidence == "needed")
+    assert bool(state.away) == (evidence == "away")
+    hour = (state.start_hour + 1) % 24 if evidence == "hour" else state.start_hour
+    game = GameSession.new(state, adventure().model_copy(update={"start_hour": hour}), key="first", seed=3)
+    play(game, LeaveAdventure())
+    assert as_first_run(game).from_party_state == (evidence != "none")
+    if evidence == "needed":
+        refused_first_run(game, "session.hand_off.key_in_use", {"key": "old"}, key="old")
+
+
 def test_from_game_uses_the_ending_mode_after_a_cure_on_the_road():
     game = GameSession.new(build_party(), crypt(), key="first", seed=3)
     play(game, SetOut(), GrantCoins(character_id=LEAD, coins={"gp": 400}))
@@ -946,12 +975,19 @@ def test_from_game_uses_the_ending_mode_after_a_cure_on_the_road():
     assert campaign.runs[0].outcome == "left" and campaign.party_state.expedition is not None
 
 
-def test_from_game_records_a_departure_even_if_the_party_later_falls_and_carries_on():
-    game = GameSession.new(build_party(), crypt(), seed=3)
-    play(game, LeaveBehind(character_id=MAGE), SetOut(), LeaveAdventure())
+@pytest.mark.parametrize("outcome", ["left", "won"])
+def test_from_game_keeps_the_outcome_when_the_party_later_falls_and_carries_on(outcome):
+    game = GameSession.new(build_party(), crypt() if outcome == "left" else adventure(), seed=3)
+    play(game, LeaveBehind(character_id=MAGE))
+    if outcome == "left":
+        play(game, SetOut(), LeaveAdventure())
+    else:
+        play(game, CompleteQuest(quest_id="last"))
+        assert game.mode is SessionMode.VICTORY
     play(game, *(DamageMember(character_id=member, amount=99) for member in (LEAD, SECOND, THIRD)))
+    assert game.party_state.fallen
     play(game, CarryOn(character_ids=(MAGE,)))
-    assert as_first_run(game).runs[0].outcome == "left"
+    assert as_first_run(game).runs[0].outcome == outcome
 
 
 def refused_first_run(game, code, params, **options):
@@ -976,8 +1012,6 @@ def refused_first_run(game, code, params, **options):
         ("fallen", "session.start.party_fallen", {}),
         ("rules", "campaign.ruleset.field_fixed", {"fields": ("deprivation_penalties", "xp_award_timing")}),
         ("seed", "campaign.game.inconsistent", {}),
-        ("round", "campaign.game.inconsistent", {}),
-        ("clock", "campaign.game.inconsistent", {}),
         ("flag", "campaign.game.inconsistent", {}),
         ("digest", "campaign.game.inconsistent", {}),
     ],
@@ -1016,16 +1050,144 @@ def test_from_game_refusals(case, code, params):
             opening = document["payload"]["run"]["opening"]
             if case == "seed":
                 opening["seed"] += 1
-            elif case == "round":
-                opening["adventure_state"]["opened_round"] = document["payload"]["adventure_state"]["opened_round"] = 5
-            elif case == "clock":
-                del opening["party_state"]["clock"]
             elif case == "digest":
                 opening["adventure_digest"] = "0" * 64
             game = load_game(document)
     message = refused_first_run(game, code, params, **options)
-    if case in ("flag", "clock"):
-        assert case in message
+    if case == "flag":
+        assert "flag" in message
+
+
+def test_from_game_refuses_statues_even_without_fallen_records():
+    game = GameSession.new(build_party([("Ada", "fighter")]), adventure(), seed=3)
+    play(game, SetMemberCondition(character_id=LEAD, condition=Condition.PETRIFIED))
+    document = save_game(game)
+    document["payload"]["party_state"]["fallen"] = []
+    game = load_game(document)
+    assert not game.party_state.fallen
+    refused_first_run(game, "session.start.party_fallen", {})
+
+
+@pytest.mark.parametrize(
+    ("block", "field", "value"),
+    [
+        ("party_state", "provisions_day", 1),
+        ("party_state", "turns_since_rest", 10**1001),
+        ("adventure_state", "won_round", 1),
+        ("adventure_state", "flag_rounds", {"missing": 0}),
+        ("setting_state", "towns", {}),
+    ],
+)
+def test_from_game_requires_a_starting_session_that_replay_can_load(block, field, value):
+    game = GameSession.new(build_party(), adventure(), seed=1)
+    play(game, LeaveAdventure())
+    document = save_game(game)
+    document["payload"]["run"]["opening"][block][field] = value
+    with pytest.raises(ContentValidationError):
+        replay_session(document)
+    refused_first_run(load_game(document), "campaign.game.inconsistent", {})
+
+
+@pytest.mark.parametrize(
+    ("block", "field"),
+    [
+        ("party_state", "turns_since_rest"),
+        ("party_state", "clock"),
+        ("clock", "rounds"),
+        ("setting_state", "towns"),
+        ("adventure_state", "won_round"),
+        ("ruleset", "xp_award_timing"),
+    ],
+)
+def test_from_game_requires_saved_fields_even_when_the_default_matches(block, field):
+    game = GameSession.new(build_party(), crypt(), seed=3)
+    play(game, LeaveAdventure())
+    document = save_game(game)
+    opening = document["payload"]["run"]["opening"]
+    fields = opening["party_state"]["clock"] if block == "clock" else opening[block]
+    del fields[field]
+    message = refused_first_run(load_game(document), "campaign.game.inconsistent", {})
+    assert field in message
+    if field == "towns":
+        # A later check would also reject a party whose town is missing from the map.
+        assert "missing required fields" in message
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("ruleset", {}), ("seed", True), ("seed", "1"), ("rounds", False), ("opened_round", "0")],
+)
+def test_from_game_refuses_defaults_and_coercions_that_replay_accepts(field, value):
+    game = GameSession.new(build_party(), adventure(), seed=1)
+    play(game, LeaveAdventure())
+    document = save_game(game)
+    opening = document["payload"]["run"]["opening"]
+    if field == "rounds":
+        opening["party_state"]["clock"][field] = value
+    elif field == "opened_round":
+        opening["adventure_state"][field] = value
+    else:
+        opening[field] = value
+    assert replay_session(document).mode is SessionMode.LEFT
+    refused_first_run(load_game(document), "campaign.game.inconsistent", {})
+
+
+@pytest.mark.parametrize("left", [[], "bad", "0", False, -1])
+def test_from_game_refuses_invalid_left_round_before_reporting_a_return(left):
+    game = GameSession.new(build_party(), adventure(), seed=3)
+    document = save_game(game)
+    document["payload"]["run"]["opening"]["adventure_state"]["left_round"] = left
+    refused_first_run(load_game(document), "campaign.game.inconsistent", {})
+
+
+@pytest.mark.parametrize("number", [None, 0, True, "1", MAX_CAMPAIGN_RUNS + 1, pytest.param(10**5001, id="oversized")])
+def test_from_game_checks_the_campaign_run_before_reporting_it(number):
+    game = prepared().open("mines", seed=3)
+    if number is None:
+        del game.opening["run_number"]
+    else:
+        game.opening["run_number"] = number
+        if type(number) is int and number > MAX_CAMPAIGN_RUNS:
+            game = load_game(save_game(game))
+    refused_first_run(game, "campaign.game.inconsistent", {})
+
+
+def test_from_game_checks_the_opening_adventure_key_even_when_it_has_a_town():
+    game = GameSession.new(build_party(), adventure(), seed=3, key="first")
+    play(game, LeaveAdventure())
+    document = save_game(game)
+    opening = document["payload"]["run"]["opening"]
+    opening["adventure_state"]["key"] = "other"
+    towns = opening["setting_state"]["towns"]
+    towns["other"] = towns.pop("first")
+    assert "key" in refused_first_run(load_game(document), "campaign.game.inconsistent", {})
+
+
+@pytest.mark.parametrize(("clock", "opened", "live"), [(5, 0, 0), (5, 0, 5), (0, 0, 5)])
+def test_from_game_checks_all_three_opening_rounds(clock, opened, live):
+    game = GameSession.new(build_party(), adventure(), seed=3)
+    play(game, AdvanceTime(n=10, unit="round"), LeaveAdventure())
+    document = save_game(game)
+    opening = document["payload"]["run"]["opening"]
+    opening["party_state"]["clock"]["rounds"] = clock
+    opening["adventure_state"]["opened_round"] = opened
+    document["payload"]["adventure_state"]["opened_round"] = live
+    assert replay_session(document).mode is SessionMode.LEFT
+    assert "round" in refused_first_run(load_game(document), "campaign.game.inconsistent", {})
+
+
+@pytest.mark.parametrize("mismatch", ["levels", "quests"])
+def test_from_game_refuses_progress_that_belongs_to_another_adventure(mismatch):
+    game = GameSession.new(build_party(), adventure(), key="first", seed=3)
+    play(game, IN_THE_VAULT)
+    play(game, loot(game), TravelToTown(), LeaveAdventure())
+    document = save_game(game)
+    state = document["payload"]["adventure_state"]
+    if mismatch == "levels":
+        state["dungeon"]["explored"]["bogus:1"] = []
+    else:
+        state["quests"] = {}
+    assert mismatch in refused_first_run(load_game(document), "campaign.game.inconsistent", {})
 
 
 def test_from_game_lists_earlier_adventures_from_both_the_towns_and_the_chart():
@@ -1051,6 +1213,16 @@ def test_from_game_recognizes_an_earlier_adventure_only_in_a_lost_partys_notes()
     next_game = GameSession.new(state, wood(), seed=2, key="new")
     play(next_game, LeaveAdventure())
     refused_first_run(next_game, "campaign.game.earlier_runs", {"adventures": ("old",)})
+
+
+def test_from_game_checks_the_start_without_executing_the_log():
+    game = GameSession.new(build_party(), adventure(), seed=3)
+    play(game, LeaveAdventure())
+    game.command_log.append(ResumeAdventure())
+    document = save_game(game)
+    with pytest.raises(ContentValidationError, match="replayed command"):
+        replay_session(document)
+    assert as_first_run(load_game(document)).runs[0].outcome == "left"
 
 
 def test_from_game_accepts_null_campaign_fields_and_a_digest_from_an_older_engine():
@@ -1123,6 +1295,7 @@ def test_from_game_checks_arguments_before_refusing_a_game_in_progress():
 def test_from_game_uses_the_replacement_rules_only_for_future_runs():
     game = GameSession.new(build_party(), adventure(), key="first", seed=3, ruleset=Ruleset(deprivation_penalties=True))
     play(game, LeaveAdventure())
+    assert as_first_run(game).ruleset == game.ruleset
     rules = game.ruleset.model_copy(update={"winning_town": "any"})
     before = rules.model_dump()
     campaign = as_first_run(game, ruleset=rules)

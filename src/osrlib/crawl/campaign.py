@@ -28,8 +28,9 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _journey
 from osrlib.crawl._away import _carry_on_options
-from osrlib.crawl._hand_off import _began_with_a_return, _keys_named
+from osrlib.crawl._hand_off import _keys_named
 from osrlib.crawl._names import _check_key, _Key
+from osrlib.crawl._returning import _stranger_problems
 from osrlib.crawl._start import _refuse_unready, _refusing, _stand_in
 from osrlib.crawl.adventure import (
     MAX_ID_LENGTH,
@@ -167,7 +168,11 @@ def _earlier_adventures(session: GameSession) -> tuple[str, ...]:
     if journey := session.party_state.journey:
         for note in journey.notes:
             keys.update(note.sites)
-    if _began_with_a_return(session):
+    opening: dict[str, Any] | None = session.opening
+    left = opening["adventure_state"].get("left_round") if opening is not None else None
+    if left is not None:
+        if type(left) is not int or left < 0:
+            raise ValueError("the opening's left_round must be a nonnegative integer or null")
         keys.add(session.adventure_state.key)
     else:
         keys.discard(session.adventure_state.key)
@@ -176,10 +181,12 @@ def _earlier_adventures(session: GameSession) -> tuple[str, ...]:
 
 def _first_run_rejections(session: GameSession, key: str | None, ruleset: Ruleset) -> tuple[Rejection, ...]:
     """Stop at the first reason the game can't stand alone as run 1."""
+    from osrlib.persistence import MAX_CAMPAIGN_RUNS
+
     opening = session.opening
     if opening is not None and opening.get("campaign_id") is not None:
-        campaign, run = opening["campaign_id"], opening["run_number"]
-        if not isinstance(campaign, str) or not isinstance(run, int):
+        campaign, run = opening["campaign_id"], opening.get("run_number")
+        if not isinstance(campaign, str) or type(run) is not int or not 1 <= run <= MAX_CAMPAIGN_RUNS:
             raise ValueError("invalid campaign ID or run number in the opening")
         return (Rejection(code="campaign.game.in_campaign", params={"campaign": campaign, "run": run}),)
     if earlier := _earlier_adventures(session):
@@ -199,24 +206,30 @@ def _first_run_rejections(session: GameSession, key: str | None, ruleset: Rulese
 
 
 def _check_first_opening(session: GameSession) -> None:
-    """Require a consistent opening round even when a state model would supply a default."""
-    from osrlib.persistence import _matching_opening, _require_saved_fields
+    """Check the serialized fields before replay can supply defaults or coerce numbers."""
+    from osrlib.persistence import _session_from_opening
 
-    if session.opening is None:
+    opening: dict[str, Any] | None = session.opening
+    if opening is None:
         return
-    opening = _matching_opening(session)
-    party = PartyState.model_validate(opening.party_state)
-    progress = AdventureState.model_validate(opening.adventure_state)
-    _require_saved_fields(party, "opening.party_state")
-    _require_saved_fields(party.clock, "opening.party_state.clock")
-    _require_saved_fields(SettingState.model_validate(opening.setting_state), "opening.setting_state")
-    _require_saved_fields(progress, "opening.adventure_state")
-    if progress.key != opening.key:
-        raise ValueError("the opening's adventure state has a different key")
-    if not party.clock.rounds == progress.opened_round == session.adventure_state.opened_round:
+    # The serializer omits some defaults, such as winning_town="home".
+    missing = session.ruleset.model_dump(mode="json").keys() - opening["ruleset"].keys()
+    if missing:
+        raise ValueError(f"the opening's ruleset is missing fields: {', '.join(sorted(missing))}")
+    if type(opening["seed"]) is not int:
+        raise ValueError("the opening's seed must be an integer")
+    if type(opening["party_state"]["clock"].get("rounds")) is not int:
+        raise ValueError("the opening clock must record an integer number of rounds")
+    if type(opening["adventure_state"]["opened_round"]) is not int:
+        raise ValueError("the opening's opened_round must be an integer")
+
+    started = _session_from_opening(session)
+    clock = started.clock.rounds
+    opened = started.adventure_state.opened_round
+    if not clock == opened == session.adventure_state.opened_round:
         raise ValueError(
-            f"the opening clock is at round {party.clock.rounds}, the opening's adventure starts at "
-            f"{progress.opened_round} and the game's at {session.adventure_state.opened_round}"
+            f"the opening clock is at round {clock}, the opening's adventure starts at "
+            f"{opened} and the game's at {session.adventure_state.opened_round}"
         )
 
 
@@ -435,6 +448,8 @@ class Campaign(_Model):
             _check_first_opening(session)
             handoff = session.hand_off(key)
             party, places, progress = handoff.party_state, handoff.setting_state, handoff.adventure_state
+            if strangers := _stranger_problems(progress, adventure):
+                raise ContentValidationError("\n".join(strangers))
             # A game doesn't record its party's origin. Allow prior history only where the hand-off shows it.
             prior = (
                 progress.opened_round > 0
@@ -485,8 +500,9 @@ class Campaign(_Model):
         """Start a campaign with a finished standalone game as its first closed run.
 
         Use this after the party wins, leaves or recovers from a fall. The campaign copies the
-        party, towns, chart and adventure progress without changing the game. It uses the game's
-        map and placement, if any. A party that left on the road continues the trip on the same hex.
+        party, towns, chart and adventure progress without changing the game. It shares the game's
+        frozen adventure, including any map and placement, and its frozen ruleset unless you supply
+        a replacement. A party that left on the road continues the trip on the same hex.
         To take only the party to a new campaign, settle the trip and pass the party state to
         [`start`][osrlib.crawl.campaign.Campaign.start].
 
@@ -512,6 +528,7 @@ class Campaign(_Model):
                 return to it or [`add_adventure`][osrlib.crawl.campaign.Campaign.add_adventure] to play another.
 
         Raises:
+            TypeError: `session` isn't a `GameSession`, or `ruleset` is neither a `Ruleset` nor `None`.
             StartRefused: The game can't become run 1. See
                 [`check_from_game`][osrlib.crawl.campaign.Campaign.check_from_game] for the codes in
                 [`StartRefused.rejections`][osrlib.errors.StartRefused.rejections] and how to respond.
@@ -558,10 +575,13 @@ class Campaign(_Model):
         Inspect each [`Rejection`][osrlib.core.validation.Rejection] by `code` and `params`.
         The check stops at the first step that fails.
 
-        1. `campaign.game.in_campaign` identifies the original campaign and run in `campaign` and `run`.
+        1. If the opening names a campaign, the check first validates the run number. A missing or
+           invalid number gives `campaign.game.inconsistent`. With a valid number, `campaign.game.in_campaign`
+           identifies the original campaign and run in `campaign` and `run`.
            Close the game there. If that campaign no longer exists, settle any open trip and pass the game's
            [`PartyState`][osrlib.crawl.states.PartyState] to [`Campaign.start`][osrlib.crawl.campaign.Campaign.start].
-        2. `campaign.game.earlier_runs` lists the sorted keys in `adventures` for a return visit or for
+        2. An invalid `left_round` in the opening gives `campaign.game.inconsistent`.
+           `campaign.game.earlier_runs` lists the sorted keys in `adventures` for a return visit or for
            earlier games recorded in the towns, chart or travel notes. Continue those games separately
            or start a campaign with the party alone.
         3. [`check_hand_off`][osrlib.crawl.session.GameSession.check_hand_off] can report
@@ -574,9 +594,12 @@ class Campaign(_Model):
            Restore the game's values for those fields.
         6. For `session.start.setting_invalid`, run [`validate_setting`][osrlib.crawl.adventure.validate_setting]
            for details. You can start with the party alone on a corrected map after settling the trip.
-        7. `campaign.game.inconsistent` means the opening is malformed, the game contradicts its opening
-           or the resulting campaign fails validation. Read the [`StartRefused`][osrlib.errors.StartRefused]
-           message from `from_game` and recover an unedited save.
+        7. `campaign.game.inconsistent` also applies if the starting session fails validation, the game
+           contradicts its opening, the progress doesn't match the adventure or the campaign fails to load.
+           The check rebuilds the starting session without executing the command log.
+
+        For `campaign.game.inconsistent`, read the [`StartRefused`][osrlib.errors.StartRefused] message
+        from `from_game` and recover an unedited save.
 
         A save without an opening lacks the evidence to check its origin, whether the game began as a
         return, or whether the seed, key, rules, adventure or opening round changed.
@@ -591,6 +614,7 @@ class Campaign(_Model):
             An empty tuple on success, otherwise all rejections from the first failed step.
 
         Raises:
+            TypeError: `session` isn't a `GameSession`, or `ruleset` is neither a `Ruleset` nor `None`.
             ValueError: The key is malformed or the ruleset assigns companions to an absent referee.
 
         Examples:
