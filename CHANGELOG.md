@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-27
+
 ### Added
 
 - Use `Campaign.check_from_game` to check a finished standalone game and `Campaign.from_game` to make it the first run of a campaign with the same party, towns, map and adventure progress. A party that left on the road keeps its open trip ([#1089](https://github.com/mmacy/osrlib-python/pull/1089)).
@@ -1627,7 +1629,8 @@ See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgra
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/mmacy/osrlib-python/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/mmacy/osrlib-python/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/mmacy/osrlib-python/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/mmacy/osrlib-python/compare/v3.0.0...v3.1.0
