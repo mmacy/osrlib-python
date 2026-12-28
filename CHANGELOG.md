@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Turn a finished standalone game into the first run of a campaign with `Campaign.from_game`, preserving the party, towns, map, adventure progress and any trip still open on the road. Call `Campaign.check_from_game` to find out what would prevent the transfer ([#PRNUMBER](https://github.com/mmacy/osrlib-python/pull/PRNUMBER)).
+- Turn a finished standalone game into the first run of a campaign with `Campaign.from_game`, preserving the party, towns, map, adventure progress and any trip still open on the road. Call `Campaign.check_from_game` to find out what would prevent the transfer ([#1089](https://github.com/mmacy/osrlib-python/pull/1089)).
 
 ## [4.0.0] - 2026-12-27
 
