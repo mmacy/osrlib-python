@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Turn a finished standalone game into the first run of a campaign with `Campaign.from_game`, preserving the party, towns, map, adventure progress and any trip still open on the road. Call `Campaign.check_from_game` to find out what would prevent the transfer ([#PRNUMBER](https://github.com/mmacy/osrlib-python/pull/PRNUMBER)).
+
 ## [4.0.0] - 2026-12-27
 
 See [Upgrading to osrlib 4.0](https://mmacy.github.io/osrlib-python/guides/upgrading-to-4/) to move your 3.2.0 saves and update your game for schema 7, the changed events and views, and tactical fights on hex maps.

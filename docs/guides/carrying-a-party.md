@@ -2,7 +2,7 @@
 
 After victory or a voluntary departure from town or the road, call [`GameSession.hand_off`][osrlib.crawl.session.GameSession.hand_off]. Pass the resulting `party_state` to [`GameSession.new`][osrlib.crawl.session.GameSession.new] with the next adventure and a seed. For [an open trip](#continue-on-the-same-map), include the map and `setting_state` too. The party continues at the same hour, with the same members, belongings, debts, and active effects.
 
-A [campaign](campaigns.md) manages these hand-offs for you, with or without a map. On a [campaign map](campaigns.md#play-on-a-map), you can switch adventures on the road without ending the trip. To [start a new campaign from a hand-off](campaigns.md#start-from-a-hand-off), settle the trip first.
+A [campaign](campaigns.md) manages these hand-offs for you, with or without a map. On a [campaign map](campaigns.md#play-on-a-map), you can switch adventures on the road without ending the trip. To [start a campaign with the party alone](campaigns.md#start-from-a-hand-off), settle the trip first. To continue an open trip with the same map, towns and adventure progress, [turn the finished standalone game into a campaign](campaigns.md#turn-a-finished-game-into-a-campaign).
 
 If the players are stopping for the evening and want to pick up where they left off, [save the game](determinism-saves-replay.md#saves) instead.
 

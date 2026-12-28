@@ -2,11 +2,11 @@
 
 Use a [`Campaign`][osrlib.crawl.campaign.Campaign] in osrlib 3.1 or later to track one party's progress across adventures. Give each adventure a **key**, a short name such as `mines`. Open a game by key and close it when play ends. From 3.2, you can [play on one map](#play-on-a-map) and walk from one adventure to the next.
 
-If you only need to take the party to the next adventure, [hand it off](carrying-a-party.md). You can [start a campaign from that hand-off](#start-from-a-hand-off) later.
+If you've already played a standalone game, [turn the finished game into a campaign](#turn-a-finished-game-into-a-campaign) to return to the same adventure. To take only the party to another adventure, [hand it off](carrying-a-party.md).
 
 ## Decide what to save
 
-A **run** lasts from [`campaign.open`][osrlib.crawl.campaign.Campaign.open] until you close or abandon the game. Only one run can be open at a time. While it's open, store two documents.
+A **run** is one game in the campaign's history. Start a run with [`campaign.open`][osrlib.crawl.campaign.Campaign.open] and close or abandon it when you're done. Only one run can be open at a time. While it's open, store two documents.
 
 | Document | When to save | What you can recover |
 | --- | --- | --- |
@@ -110,7 +110,7 @@ print([entry.status for entry in campaign.adventures])
 # ['unfinished', 'won']
 ```
 
-Between runs you can assign a new [`Ruleset`][osrlib.core.ruleset.Ruleset] to `campaign.ruleset`. Assigning one while a run is open raises `ValueError` with `campaign.run.open`. If you play without a map, you can charge travel time between towns by sending [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] once the next game is in `town`.
+Between runs you can assign a new [`Ruleset`][osrlib.core.ruleset.Ruleset] to `campaign.ruleset`. Leave `xp_award_timing` and `deprivation_penalties` unchanged. Assignment doesn't convert the party's records, so a change can cost the party treasure experience, pay it twice or leave a character with an attack penalty after eating and drinking. Assigning a ruleset while a run is open raises `ValueError` with `campaign.run.open`. If you play without a map, you can charge travel time between towns by sending [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] once the next game is in `town`.
 
 ## Play on a map
 
@@ -366,10 +366,16 @@ You can revisit a won adventure to collect treasure you left behind. You can't w
 
 ## Handle a refusal
 
-Call [`check_open`][osrlib.crawl.campaign.Campaign.check_open] with the key, seed, and optional player-handle key you plan to use. Call [`check_close`][osrlib.crawl.campaign.Campaign.check_close] with the game you want to close. Neither check changes the campaign or game. An empty tuple means you can proceed. Otherwise, inspect each reason's `code` and `params`.
+To start with a finished game, call [`Campaign.check_from_game`][osrlib.crawl.campaign.Campaign.check_from_game] with the game and any replacement key or ruleset. For an existing campaign, call [`check_open`][osrlib.crawl.campaign.Campaign.check_open] with the key, seed, and optional player-handle key you plan to use. Call [`check_close`][osrlib.crawl.campaign.Campaign.check_close] with the game you want to close. These checks leave the campaign and game unchanged. An empty tuple means you can proceed. Otherwise, inspect each reason's `code` and `params`.
 
 | Code | What to do |
 | --- | --- |
+| `campaign.game.in_campaign` | Close `params["run"]` in the campaign with ID `params["campaign"]`. If that campaign no longer exists, [start from the game's party alone](#start-from-a-hand-off). |
+| `campaign.game.earlier_runs` | The game began as a return or includes towns, chart entries or travel notes from earlier games. Continue the adventures in `params["adventures"]` separately or [start with the party alone](#start-from-a-hand-off). |
+| `campaign.game.inconsistent` | Read the `StartRefused` message from `Campaign.from_game`. Check for a malformed opening, conflicting state or a save limit. Restore an unedited save. |
+| `campaign.ruleset.field_fixed` | Use the game's values for the rules in `params["fields"]`. |
+| `session.start.setting_invalid` | Call [`validate_setting`][osrlib.crawl.adventure.validate_setting] for details. After settling any open trip, start with the party alone on a corrected map. |
+| `session.hand_off.key_in_use` | Omit the replacement `key` or choose an unused one. |
 | `campaign.adventure.unknown` | Check the spelling against `entry.key` in `campaign.adventures`. Add the adventure if it's missing. |
 | `campaign.adventure.unplaced` | Call `campaign.place_adventure(params["key"], placement)` with a placement for this map, then check again. |
 | `campaign.run.open` | Find the saved game for `params["run"]`. Resume it, close it if play has ended, or [abandon a lost game](#recover-when-the-game-save-is-lost). |
@@ -378,10 +384,10 @@ Call [`check_open`][osrlib.crawl.campaign.Campaign.check_open] with the key, see
 | `session.start.*` | Look up [the code and how to respond](carrying-a-party.md#handle-a-refusal). For `session.start.key_in_use`, choose another key. `add_adventure` raises `ValueError` if the party, a town, or an adventure state already uses the key in a qualified ID or if the key appears in `party_state.needed` or as a town in `party_state.away`. |
 | `campaign.run.mismatch` | Check `campaign.open_run`. Load the game whose [opening](determinism-saves-replay.md#replay-a-save) matches the campaign ID and run number. The adventure, setting, and placement must match the campaign's copies. A game from a closed or abandoned run can't close another run. |
 | `session.hand_off.still_playing` | In `returning`, register listeners and send `ResumeAdventure()` first. Continue play to a terminal mode. To leave voluntarily, [leave in town or on the road](carrying-a-party.md#decide-when-to-hand-off). |
-| `campaign.party.can_carry_on` | [Choose who carries on](#when-the-campaign-ends) before closing the game. |
+| `campaign.party.can_carry_on` | [Choose who carries on](#when-the-campaign-ends) before closing the game or turning it into a campaign. |
 | `session.hand_off.reserved_id` | The game uses a reserved ID. Preserve the game save. You can't transfer that progress. |
 
-If you call `open` directly, catch [`StartRefused`][osrlib.errors.StartRefused] and inspect its `rejections`. A refused `close` raises `ValueError`. Both leave the campaign unchanged. An invalid seed or a supplied player-handle key shorter than 32 bytes can raise `ValueError` even in `check_open`.
+If you call `Campaign.from_game` or `open` directly, catch [`StartRefused`][osrlib.errors.StartRefused] and inspect its `rejections`. A refused `close` raises `ValueError`. A refusal leaves the game and any existing campaign unchanged. An invalid seed or a supplied player-handle key shorter than 32 bytes can raise `ValueError` even in `check_open`.
 
 ## When the campaign ends
 
@@ -449,9 +455,64 @@ The party forfeits any open trip's award. Everyone in the fallen party leaves fo
 
 `CarryOn` clears `party_fallen` without changing the run's outcome. A `"fallen"` run can leave the campaign open, and a `"won"` run can end it if the party fell after victory. Check [`campaign.over`][osrlib.crawl.campaign.Campaign.over] after closing. If false, open another run. If true, you can still read the history, but play starts over with a new campaign ID and new 1st-level characters.
 
+## Turn a finished game into a campaign
+
+Use [`Campaign.from_game`][osrlib.crawl.campaign.Campaign.from_game] in osrlib 4.1 or later when the players want to continue after a standalone game. Give it the finished [`GameSession`][osrlib.crawl.session.GameSession], either live or from [`load_game`][osrlib.persistence.load_game]. The game becomes run 1, already closed. The campaign includes the party, towns, adventure progress and any map, chart and placement. If the party left on the road, the next run starts on the same hex with the trip still open.
+
+1. Finish the game in `left`, `victory` or `game_over`. If the party fell, [rescue someone or carry on](#when-the-campaign-ends) first. A party that recovers in `game_over` can continue even though the outcome of run 1 is `"fallen"`.
+2. Call [`Campaign.check_from_game`][osrlib.crawl.campaign.Campaign.check_from_game] and [handle any refusals](#handle-a-refusal). A game that another campaign opened or that began as a return visit can't become run 1.
+3. Pass the same game and options to `Campaign.from_game` with a name and a unique campaign ID. Save the campaign. Add another adventure or [return to the first](#return-to-an-adventure).
+
+The party leaves Clayford after angering the locals. When the players return to the mines, the hiring penalty still applies.
+
+```python
+from osrlib.core.character import CHARACTER_CREATION_STREAM
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import TownSpec
+from osrlib.crawl.campaign import Campaign
+from osrlib.crawl.commands import LeaveAdventure, ResumeAdventure, SetHiringIllWill
+from osrlib.crawl.generation import generate_adventure
+from osrlib.crawl.interpreter import Interpreter
+from osrlib.crawl.party import Party
+from osrlib.crawl.party_generation import generate_party
+from osrlib.crawl.session import GameSession
+from osrlib.persistence import load_campaign, load_game, save_campaign, save_game
+
+stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+rolled = generate_party(count=4, ruleset=Ruleset(), stream=stream)
+party = Party(members=list(rolled.characters))
+mines = generate_adventure(name="Salt Mines", town=TownSpec(name="Clayford"), seed=11).adventure
+game = GameSession.new(party, mines, seed=17)
+assert game.execute(SetHiringIllWill(ill_will=True)).accepted
+assert game.execute(LeaveAdventure()).accepted
+ending = save_game(game)
+
+finished = load_game(ending)
+reasons = Campaign.check_from_game(finished, key="mines")
+assert not reasons, reasons
+campaign = Campaign.from_game("The Salt Road", finished, id="road-34", key="mines")
+document = save_campaign(campaign)
+print(campaign.runs[0].key, campaign.runs[0].outcome, campaign.open_run)
+# mines left None
+
+campaign = load_campaign(document)
+back = campaign.open("mines", seed=18)
+document = save_campaign(campaign)
+back.register_listener(Interpreter(back))
+assert back.execute(ResumeAdventure()).accepted
+current = save_game(back)
+print(campaign.open_run.number, back.mode.value, back.hiring.ill_will)
+# 2 town True
+```
+
+The campaign uses the game's key and ruleset by default. A replacement `key` renames the adventure throughout the hand-off, including item IDs and chart entries. Your listeners still see any old keys they stored themselves. A replacement `ruleset` applies to later runs. It must match the game's `xp_award_timing` and `deprivation_penalties`.
+
+Both calls leave the original game unchanged. Save a link to it if you need to replay run 1 or prevent a second conversion. Its [opening](determinism-saves-replay.md#replay-a-save) has no campaign ID. For games without an opening, osrlib can't check how the game began.
+
 ## Start from a hand-off
 
-If you already ended a standalone game, pass `game.hand_off().party_state` or the result of [`load_party_state`][osrlib.persistence.load_party_state] to `Campaign.start`. Supply the ruleset you want to use. The party retains its clock, starting hour, effects, characters who stayed in town, and items needed by earlier adventures. Finish any open trip first. On a map, the party starts in the first adventure's home town with the same marching day and any rest it still owes. Even if you supply the same setting, a new campaign starts with fresh town records and the initial chart, without any adventures or run history. Keep the earlier game save if you need those records.
+To start with the party alone, pass `game.hand_off().party_state` or the result of [`load_party_state`][osrlib.persistence.load_party_state] to `Campaign.start`. Supply the ruleset you want to use. The party retains its clock, starting hour, effects, characters who stayed in town, and items needed by earlier adventures. Finish any open trip first. On a map, the party starts in the first adventure's home town with the same marching day and any rest it still owes. Even if you supply the same setting, `Campaign.start` begins with fresh town records and the initial chart, without any adventures or run history. Keep the earlier game save if you need those records.
 
 ## Recover when the game save is lost
 
