@@ -42,14 +42,6 @@ Check these contracts before changing the code they govern:
 - Update `.github/ci-scope.toml` when you add a prose file read by a check, or when you add a test that reads a prose file.
 - Keep `.github/ci-scope.toml`, test sources, and workflow `paths-ignore` entries in sync. `tests/test_ci_scope.py` fails on mismatches and whenever imports or path constants reachable from a job's `roots` hit a `skip_for` path.
 
-## Crashes come first
-
-A **crash** is a hang, terminated process, or undocumented exception from `GameSession.execute`, `load_game`, a view build, or a kernel function given valid arguments (even from a validated document). Documented refusals—rejected commands, validation errors, and kernel `ValueError` on bad arguments—are not crashes.
-
-- Fix crashes in the current session ahead of planned work; never defer to an issue. Prioritize crashes triggered by commands, loaded saves, or loaded adventure documents.
-- Include a reproduction test. Stop and ask immediately if a fix requires a maintainer decision.
-- Release once in-flight work finishes, or immediately via `.claude/skills/release/SKILL.md` if no other work is in flight or planned.
-
 ## Defects found along the way
 
 Fix or file every noticed non-crash defect—never leave one unrecorded.
