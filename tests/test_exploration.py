@@ -1171,11 +1171,12 @@ class TestTwoTrappedAreas:
         assert [roll.passed for roll in rolls] == [True, False]  # this seed's dice: a spring, then a miss
         assert session.dungeon_state.sprung_traps == ["double:1:inner"]  # the spring was the far side's
 
-    def test_a_party_wipe_ends_the_opening(self):
+    @pytest.mark.parametrize("effect", [TrapEffect(kills=True), TrapEffect(condition=Condition.DEAD)])
+    def test_a_party_wipe_ends_the_opening(self, effect):
         # The far trap gasses everyone; the near trap has no living victim left,
         # so its die never rolls, this crashed with IndexError before the guard.
         session = self.build(
-            self.blade(TrapEffect(kills=True), affects="party"),
+            self.blade(effect, affects="party"),
             self.blade(TrapEffect(damage_dice="1d4")),
             seed=SEED_INNER_SPRINGS,
         )
@@ -1183,6 +1184,9 @@ class TestTwoTrappedAreas:
         result = session.execute(OpenDoor(direction=Direction.EAST))
         assert result.accepted
         assert not session.party.living_members()
+        assert all(member.current_hp == 0 for member in session.party.members)
+        assert tuple(event.target_id for event in result.events if event.code == "combat.death.died") == PARTY
+        assert session.mode is SessionMode.GAME_OVER
         rolls = [event for event in result.events if getattr(event, "kind", None) == "trap_spring"]
         assert len(rolls) == 1
         clone = RngStream.restore(before)
