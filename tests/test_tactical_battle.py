@@ -836,10 +836,14 @@ class TestApproaching:
         _, far, near = session.encounter.groups
         assert (grid.approaching, grid.waiting) == ({far.id: 300}, near.monster_ids), "each monster is queued once"
         assert shown(session) == [(120, False), (300, True), (None, False)]
+        seen = session.view(Visibility.PLAYER).encounter
+        assert [group.waiting_or_unseen for group in seen.groups] == [False, False, True]
+        assert seen.tactical.monster_entry == (36, 12)
         session = load_game(save_game(session))
 
         held = [*play(session, DeclareTacticalRound()), *finish_round(session)]
         assert (approached(held), entered(held)) == ([], near.monster_ids)
+        assert not session.view(Visibility.PLAYER).encounter.groups[2].waiting_or_unseen
         moved = [*play(session, DeclareTacticalRound()), *finish_round(session)]
         assert (approached(moved), entered(moved)) == ([(far.id, 180)], [])
         assert (shown(session)[1], session.view(Visibility.REFEREE).battle.grid.approaching) == (
@@ -858,6 +862,39 @@ class TestApproaching:
         squares = [event.square for event in came if event.code == "tactical.combatant.entered"]
         assert squares == [(36, 12), (36, 11)], "they come on at the east edge, wherever the party is"
         assert "approaching" not in save_game(session)["payload"]["run"]["battle"]["grid"]
+
+    def test_an_invisible_group_and_one_waiting_to_enter_look_alike(self):
+        session = hex_session(attackers("orc", 1, 120))
+        play(session, reinforcements(60))
+        monster = session.combatant(session.encounter.groups[0].monster_ids[0])
+        grant_condition(monster, Condition.INVISIBLE, None)
+        assert [group.waiting_or_unseen for group in session.view(Visibility.PLAYER).encounter.groups] == [True, True]
+        kill(monster)
+        assert [group.waiting_or_unseen for group in session.view(Visibility.PLAYER).encounter.groups] == [False, True]
+
+    def test_a_group_whose_survivor_has_left_the_grid_isnt_waiting(self):
+        from osrlib.crawl._tactical_turns import _leave
+
+        session = hex_session(attackers("orc", 2, 120), reinforcements(60))
+        grid = session.battle.grid
+        group = session.encounter.groups[0]
+        runner, cornered = group.monster_ids
+        group.fleeing = True
+        _leave(session, grid, runner, grid.battlefield.exits[0])
+        kill(session.combatant(cornered))
+        view = session.view(Visibility.PLAYER).encounter.groups[0]
+        assert view.count == 1 and not view.fled and not view.waiting_or_unseen
+
+    def test_a_supplied_anchor_cannot_locate_an_unseen_monster(self):
+        session = hex_session(attackers("pixie", 1, 120))
+        play(session, SetBattlefield(battlefield=ROOM, party_anchor=(2, 1), monster_anchor=(9, 1)))
+        pixie = session.combatant(session.encounter.groups[0].monster_ids[0])
+        grant_condition(pixie, Condition.INVISIBLE, None)
+        assert session.view(Visibility.PLAYER).encounter.tactical.monster_entry is None
+        play(session, reinforcements(400))
+        view = session.view(Visibility.PLAYER).encounter
+        assert view.groups[0].waiting_or_unseen and view.groups[1].approaching
+        assert view.tactical.monster_entry is None
 
     def test_the_nearest_group_arrives_at_once_when_no_monster_is_left_on_the_field(self):
         session = hex_session(attackers("orc", 1, 120))
@@ -1066,6 +1103,7 @@ class TestTheSwitch:
             play(session, field.model_copy(update={"monster_anchor": anchor}))
             grid = session.battle.grid
             assert (grid.monster_anchor, grid.opened_after, grid.approaching) == (anchor, 1, approaching)
+            assert session.view(Visibility.PLAYER).encounter.tactical.monster_entry == anchor
         session.battle.monsters_hold_rounds = 1
         play(session, DeclareTacticalRound())
         refused_without_change(session, field, "tactical.field.round_declared")

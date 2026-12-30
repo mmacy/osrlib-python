@@ -218,6 +218,8 @@ def test_a_journey_to_a_dungeon_and_back():
 
     events = play(game, *TO_THE_CRYPT)
     assert place(game) == ("0401", None, 8 * HOUR)
+    first = next(event for event in events if event.code == "travel.hex.entered")
+    assert format_message(first) == "The party reaches hex 0202, clear."
     assert [(event.at, event.terrain, event.name) for event in events if event.code == "travel.hex.entered"] == [
         ("0202", "clear", ""),
         ("0302", "clear", ""),
@@ -284,8 +286,10 @@ class TestTheDay:
         game = start()
         play(game, SetOut(), *TO_THE_CRYPT)
         assert refused(game, Travel(direction="south")) == "travel.day.spent"
+        assert game.view("player").travel.moves[3].forced_may_owe_rest
         events = play(game, Travel(direction="south", forced=True))
         assert "travel.rest.owed" in codes(events) and game.party_state.journey.overmarched
+        assert not game.view("player").travel.moves[0].forced_may_owe_rest
         events = play(game, Travel(direction="north", forced=True))
         assert events[-1].code == "travel.march.spent" and game.clock.rounds == 12 * HOUR
         assert refused(game, Travel(direction="south", forced=True)) == "travel.day.spent"
@@ -301,6 +305,10 @@ class TestTheDay:
         once = [("attack_bonus", -1), ("damage_bonus", -1)]
         assert all(penalty(member) == once for member in game.party.members)
         play(game, Rest(kind="night"))
+        view = game.view("player")
+        assert view.travel.day.days_until_rest == 0
+        assert [rest.kind for rest in view.rests if rest.clears_rest_owed] == ["day"]
+        assert [rest.rounds for rest in view.rests if rest.kind in ("night", "day")] == [24 * HOUR] * 2
         assert refused(game, Travel(direction="south", forced=True)) == "travel.day.rest_owed"
         play(game, Travel(direction="south"))
         assert all(penalty(member) == once for member in game.party.members)
@@ -318,6 +326,7 @@ class TestTheDay:
             play(game, back if day % 2 else there)
             owed = "travel.rest.owed" in codes(play(game, Rest(kind="night")))
             assert owed == (day == 6)
+            assert game.view("player").travel.day.days_until_rest == 6 - day
         play(game, *(back, there) * 3)
         spent = game.clock.rounds
         assert game.party_state.journey.day.marched == 8 * HOUR
@@ -403,6 +412,10 @@ class TestTheMarchsPenalty:
         assert LEAD in self.penalized(game)
         theirs = attach(game, bold, LEAD)
         assert game.ledger.active_on(LEAD, "march_fatigue") == [theirs] and LEAD in self.penalized(game)
+        rule, authored = [e for e in game.view("player").effects if e.character_id == LEAD and e.kind == bold.kind]
+        assert rule.label == "March fatigue"
+        assert [(mod.kind, mod.value) for mod in rule.modifiers] == [("attack_bonus", -1), ("damage_bonus", -1)]
+        assert (authored.label, authored.modifiers) == ("", ())
         play(game, LeaveAdventure())
         party = game.hand_off().party_state
         assert [effect.definition.kind for effect in party.ledger.effects if effect.rule] == ["march_fatigue"] * 4
@@ -516,6 +529,7 @@ class TestTheDaysCheck:
         assert (travel.crossed_percent, travel.day.rounds_left) == (100, 0)
         south = travel.moves[3]
         assert (south.to, south.rounds, south.arrives_today, south.rejections) == ("0403", 0, True, ())
+        assert not south.forced_may_owe_rest
         camp = listening(load_game(survives_a_save(game)))
         now = game.clock.rounds
         march = play(game, Travel(direction="south"))
@@ -760,6 +774,8 @@ class TestGettingAway:
         before = session_state(game)
         assert not game.execute(UseItem(character_id=SECOND, item_id=wand.instance_id)).accepted
         assert session_state(game) == before, "a refusal costs nothing"
+        commands = game.view("player").encounter.round_commands
+        assert "ready_item" not in commands and "use_item" in commands and "engage_battle" in commands
         play(game, ReadyItem(character_id=MAGE, item_id="dagger"))
         assert game.encounter.party_skip_rounds == 1, "readying is free here"
         used = play(game, UseItem(character_id=MAGE, item_id=wand.instance_id, target_id=game.encounter.groups[0].id))
@@ -778,6 +794,8 @@ class TestGettingAway:
         assert (game.mode, game.sleep_count) == (SessionMode.ENCOUNTER, 0)
         seen = game.view("player").encounter
         assert (seen.flight_days, [group.pursuing for group in seen.groups]) == (1, [True])
+        assert {"ready_item", "wait", "drop_items", "give_items", "parley"} <= set(seen.round_commands)
+        assert not {"evade", "take_control", "engage_battle"} & set(seen.round_commands)
         assert not seen.evade_rejections["none"]
         assert refused(game, hostile()) == "encounter.spawn.mid_pursuit"
         survives_a_save_and_a_replay(game)
@@ -826,6 +844,9 @@ class TestGettingAway:
         play(game, SetOut(), NORTHEAST, hostile())
         events = play(game, Evade())
         assert flights(events) == [("sheltered", 1, "southwest")]
+        arrival = next(event for event in events if event.event_type == "hex_entered")
+        assert (arrival.town_id, arrival.town_name) == ("alder", "Alder")
+        assert "Alder" in format_message(arrival)
         assert next(event.outcome for event in events if event.code == "encounter.ended") == "escaped"
         assert (game.mode, game.encounter) == (SessionMode.TRAVELING, None)
         play(game, EnterTown())
@@ -984,6 +1005,7 @@ class TestEncountersOnTheRoad:
         play(game, advance)
         assert (game.mode, reach()) == (SessionMode.BATTLE, (120, 450))
         assert battle._nearest_member_distance(game, group) == 420 - 120 - 120
+        assert game.view("player").encounter.grid_at_feet == 120
 
         events = codes(play(game, advance))
         assert (game.mode, reach()) == (SessionMode.TACTICAL, (40, 150)), "the numbers of a dungeon"
@@ -993,6 +1015,7 @@ class TestEncountersOnTheRoad:
         assert (game.battle.round, game.battle.grid.opened_after, game.battle.advance_feet) == (2, 2, {})
         seen = game.view("player").encounter
         assert (seen.groups[0].distance_feet, seen.in_battle, seen.tactical.seen) == (120, True, None)
+        assert seen.grid_at_feet is None and seen.round_commands == ()
         assert refused(game, advance) == "session.command.wrong_mode"
         survives_a_save_and_a_replay(game)
         opened = play(game, DeclareTacticalRound())[0]
