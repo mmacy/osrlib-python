@@ -944,7 +944,8 @@ class TrapEffect(_Model):
     which the players see. Set it only with `kills`: damage from a trap is a death by damage."""
     condition: Condition | None = None
     """A condition the trap gives a victim who fails the save, like blindness, or `None`. A victim who
-    passes the save doesn't get it. With no `save`, every victim gets it."""
+    passes the save doesn't get it. With no `save`, every victim gets it. Use `kills=True` for a lethal trap.
+    A `condition` of `Condition.DEAD` also resolves as `kills=True`, ignoring any condition duration."""
     condition_duration_dice: str | None = None
     """The condition's duration as a dice expression, for a duration that varies. Set this or
     `condition_duration_amount`, not both, together with `condition_duration_unit` and a `condition`.
