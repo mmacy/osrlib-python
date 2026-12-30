@@ -3835,11 +3835,9 @@ class PlayerView(_Model):
     one that costs more with `items.purchase.insufficient_funds`. The session computes this number with the function
     its funds check uses, so the two can't disagree. A
     [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] draws on the same funds: the shop refuses a total
-    above this number with the same code. Each purse pays in whole gold pieces of its total value, across
-    every coin type, and any value below a gold piece stays in the purse, so this is the sum over the party, dead
-    members included, of each purse's value rounded down to a gold piece. For example, two members who each have 12
-    gp and 5 sp give 24, not 25. Whoever is treated or buys, the total is the same, because the patient's or the
-    buyer's purse only pays first. The purse of a companion the referee controls isn't counted and never pays, because
+    above this number with the same code. The party pools the value of all its coins, dead members included, and
+    rounds down to whole gold pieces once. Two members with 12 gp and 5 sp each give 25. The patient's or buyer's
+    purse pays first. The purse of a companion the referee controls isn't counted and never pays, because
     the players don't see it.
 
     The session fills it in every mode, like `town_healing_prices`. A `PlayerView` that osrlib 2.10.0 built has no

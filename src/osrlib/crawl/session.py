@@ -226,7 +226,10 @@ from osrlib.crawl.commands import (
     LeaveParty,
     LiftModifier,
     MarkTriggerFired,
+    PaymentPreview,
     PlaceParty,
+    PurchaseEquipment,
+    PurchaseHealing,
     RecordNote,
     RemoveCoins,
     RemoveItem,
@@ -235,6 +238,7 @@ from osrlib.crawl.commands import (
     RevealObjective,
     RollDice,
     RollFlag,
+    SeekRetainers,
     SessionMode,
     SetCarryingTreasure,
     SetDoorState,
@@ -246,6 +250,7 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
     SpawnNpcParty,
     TownServiceKind,
+    UseFeature,
 )
 from osrlib.crawl.dungeon import (
     DoorState,
@@ -263,15 +268,18 @@ from osrlib.crawl.dungeon import (
 )
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
+    ApplicantsFoundEvent,
     AreaResolvedEvent,
     BattleEndedEvent,
     CarryingTreasureSetEvent,
     DawnDuskEvent,
     DiceRolledEvent,
     DoorEvent,
+    FeatureUsedEvent,
     FlagSetEvent,
     GroupMoraleSetEvent,
     HazardAppliedEvent,
+    HealingPurchasedEvent,
     ItemAcquiredEvent,
     ItemsGivenEvent,
     ItemsRemovedEvent,
@@ -2144,6 +2152,60 @@ class GameSession:
             ```
         """
         return tuple(self._copy().execute(command).rejections)
+
+    def preview_payment(
+        self, command: PurchaseEquipment | PurchaseHealing | SeekRetainers | UseFeature
+    ) -> PaymentPreview:
+        """Show who would pay for a purchase, temple service, retainer search or feature use.
+
+        Like [`preview`][osrlib.crawl.session.GameSession.preview], this runs the command once on a copy without
+        listeners. The answer covers the price itself, including any goods in a feature's
+        [`price`][osrlib.crawl.dungeon.FeatureUseSpec.price]. It excludes separate gate tolls, daily wages and
+        anything a trap or trigger might take. The session and its random streams stay unchanged.
+
+        Args:
+            command: The order the players are about to give.
+
+        Returns:
+            The rejections or the exact shares each member would contribute, in payment order.
+
+        Raises:
+            ValueError: If the command isn't one of the four kinds above.
+            ContentValidationError: If a save of the session can't be loaded.
+        """
+        if not isinstance(command, (PurchaseEquipment, PurchaseHealing, SeekRetainers, UseFeature)):
+            raise ValueError("expected a purchase, retainer search or feature use")
+        trial = self._copy()
+        result = trial.execute(command)
+        if not result.accepted:
+            return PaymentPreview(rejections=result.rejections)
+
+        if isinstance(command, UseFeature):
+            # The price precedes the act. No removal after the act is part of its price.
+            shares = []
+            for event in result.events:
+                if isinstance(event, FeatureUsedEvent):
+                    break
+                if isinstance(event, ItemsRemovedEvent) and event.visibility is Visibility.PLAYER:
+                    shares.append(event)
+            return PaymentPreview(
+                payers=tuple(share.character_id for share in shares),
+                payments_cp=tuple(share.coins.value_cp - share.change.value_cp for share in shares),
+                item_ids=tuple(share.item_ids for share in shares),
+            )
+
+        for event in result.events:
+            if isinstance(event, (ItemAcquiredEvent, HealingPurchasedEvent, ApplicantsFoundEvent)):
+                payers = event.payers
+                shares = event.payments_cp
+                if isinstance(event, ItemAcquiredEvent) and not payers:
+                    # A sole buyer has no breakdown in the log. A purchase takes no time and the
+                    # copy runs no listeners, so only the price can have left that purse.
+                    spent = self.spendable_coin_cp - trial.spendable_coin_cp
+                    if spent:
+                        payers, shares = (event.character_id,), (spent,)
+                return PaymentPreview(payers=payers, payments_cp=shares, item_ids=((),) * len(payers))
+        return PaymentPreview()
 
     def _copy(self) -> GameSession:
         """Return a copy of the session with no listeners and no event log, to try a command on."""

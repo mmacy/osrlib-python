@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `PlayerView.party_light` says whether daylight, a campfire or a carried light reaches the party, accounting for darkness and dead bearers. Each light in `effects` gives its radius in `light_radius_feet` ([#1105](https://github.com/mmacy/osrlib-python/pull/1105)).
 - `EncounterMemberView.conditions` lists each visible creature’s conditions, so you can mark individual figures on the grid even after loading a battle ([#1103](https://github.com/mmacy/osrlib-python/pull/1103)).
 
+### Changed
+
+- Shops, temples and retainer searches now pool coins down to the last copper piece. Use `GameSession.preview_payment` to see who would pay in coin or goods, including for a priced feature, and read `payments_cp` on town events when fractional gold shares leave `payments_gp` empty ([#1104](https://github.com/mmacy/osrlib-python/pull/1104)).
+
 ### Fixed
 
 - Monsters with a fixed `uncertain` stance keep it when the party waits. The encounter skips the end-of-round reaction roll, changing subsequent draws on the `encounter` stream ([#1103](https://github.com/mmacy/osrlib-python/pull/1103)).
