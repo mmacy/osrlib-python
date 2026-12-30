@@ -2139,7 +2139,7 @@ class EncounterMemberView(_Model):
     Read these from [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members].
     Use `id` in [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] to
     select an individual creature for a spell or scroll before any combat event names it. Hit
-    points, individual conditions, and other private statistics never appear.
+    points and other private statistics never appear.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -2164,6 +2164,12 @@ class EncounterMemberView(_Model):
     every other creature, so it never tells the players about a creature they can't see. A creature held in a web is
     entangled, not helpless, because a blow at it still rolls to hit. A view that 2.16.0 built validates with the
     field False."""
+    conditions: tuple[str, ...] = ()
+    """The creature's visible conditions, sorted and listed once each.
+
+    Read these like [`EncounterGroupView.visible_conditions`][osrlib.crawl.views.EncounterGroupView.visible_conditions].
+    An invisible, defeated or fled creature shows none. On the grid only creatures the party sees on the field
+    show conditions. An older view without this field reads as an empty tuple."""
 
 
 class EncounterGroupView(_Model):
@@ -2416,8 +2422,9 @@ class EncounterGroupView(_Model):
     In a dungeon each group's front rank gets the full width, so six
     skeletons in a 10' corridor strike with two at most, the smaller of `count` and the width. A
     monster in front that's asleep, paralysed, or turned to stone keeps its place and doesn't attack,
-    so fewer can strike. `condition_counts` counts those conditions across the whole group, so it
-    doesn't say whether they fall on the monsters in front. With the ruleset's
+    so fewer can strike. Check
+    [`EncounterMemberView.conditions`][osrlib.crawl.views.EncounterMemberView.conditions] on each visible monster
+    in front. `condition_counts` counts conditions across the whole group. With the ruleset's
     `formation_width_limit` flag off, every living monster can attack."""
     lit: bool | None = None
     """Whether this group is lit, or `None` outside a battle.
@@ -2449,7 +2456,7 @@ class EncounterGroupView(_Model):
     members: tuple[EncounterMemberView, ...] = ()
     """Every member of this group in the group's existing order, including dead and fled members.
 
-    Each entry exposes only its session id and coarse status. Use an `"alive"` entry's id in
+    Each entry gives its id, status, visible conditions and helplessness. Use an `"alive"` entry's id in
     [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] for a spell or
     scroll aimed at individual creatures. The spell's range, target count, and touch checks still
     apply. Use an `"alive"` entry's id there for an attack or a thrown flask to choose which creature it lands on,
@@ -4143,7 +4150,8 @@ class PlayerView(_Model):
     Darkness that reaches the party gives `"none"` even in daylight. Otherwise daylight comes first, then the
     encounter's campfire, then `"carried"` for a light on a living member, including a spell. With no light the
     value is `"none"`. This is when [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light]
-    reports the party unlit. A view written before this field was added reads as `None`."""
+    reports the party unlit. Daylight counts only in a dungeon or on a wilderness hex. In town this may be
+    `"none"` even at noon, so skip low-light warnings there. Older views read as `None`."""
     daytime: bool | None = None
     """Whether it's day by the game's hours of dawn and dusk, as
     [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a wilderness hex or a level whose
@@ -7148,8 +7156,8 @@ def _encounter_view(session) -> EncounterView | None:
     for group in state.groups:
         members = [session.combatant(monster_id) for monster_id in group.monster_ids]
         living = [monster for monster in members if not has_condition(monster, Condition.DEAD)]
-        held = [{active.condition.value for active in monster.conditions} for monster in living]
-        conditions = sorted(set().union(*held))
+        held = {monster.id: {active.condition.value for active in monster.conditions} for monster in living}
+        conditions = sorted(set().union(*held.values()))
         family_id, categories = _group_kind(session, group)
         # Positions, reach, and sight exist only in a battle. Each reads the party's own state and the group's
         # distance, which the view already shows, so none of them tells the players anything new about the group.
@@ -7177,7 +7185,7 @@ def _encounter_view(session) -> EncounterView | None:
                 known = any(monster_id in grid_seen for monster_id in group.monster_ids)
             if not known:
                 # In a battle the players see a group's conditions only while they can see the group.
-                held, conditions = [], []
+                held, conditions = {}, []
         groups.append(
             EncounterGroupView(
                 id=group.id,
@@ -7189,7 +7197,9 @@ def _encounter_view(session) -> EncounterView | None:
                 distance_feet=distance_feet,
                 approaching=battle is not None and battle.grid is not None and group.id in battle.grid.approaching,
                 visible_conditions=tuple(conditions),
-                condition_counts={condition: sum(condition in values for values in held) for condition in conditions},
+                condition_counts={
+                    condition: sum(condition in values for values in held.values()) for condition in conditions
+                },
                 fled=group.fled,
                 fleeing=group.fleeing,
                 pursuing=group.id in pursuer_ids,
@@ -7202,6 +7212,14 @@ def _encounter_view(session) -> EncounterView | None:
                         id=member.id,
                         status=(
                             "defeated" if has_condition(member, Condition.DEAD) else "fled" if group.fled else "alive"
+                        ),
+                        conditions=(
+                            tuple(sorted(held[member.id]))
+                            if member.id in held
+                            and not group.fled
+                            and Condition.INVISIBLE.value not in held[member.id]
+                            and (battle is None or battle.grid is None or member.id in grid_seen)
+                            else ()
                         ),
                         helpless=bool(seen_by)
                         and not has_condition(member, Condition.DEAD)

@@ -99,7 +99,7 @@ applies these rules:
 - 3 to 5, hostile: the monsters attack at the end of the next encounter round, unless the party
   has started to evade or a parley has improved the stance.
 - 6 to 8, uncertain: the monsters wait. At the end of each encounter round, osrlib rolls the
-  reaction again with no modifier, except in a round in which they answered a parley.
+  reaction again with no modifier, unless the stance is fixed or they answered a parley that round.
 - 9 to 11, indifferent: the monsters let the party be. It can part from them, parley, or work a feature.
 - 12 or more: the monsters are friendly, and the party has the same choices.
 
@@ -1477,7 +1477,7 @@ def _end_of_round(
     elif state.stance == ReactionResult.HOSTILE.value:
         if not state.evading and state.hostile_deadline is not None and state.round >= state.hostile_deadline:
             events.extend(battle_module.start_battle(session, monsters_free_round=party_lost_beat))
-    elif state.stance == ReactionResult.UNCERTAIN.value and not answered:
+    elif state.stance == ReactionResult.UNCERTAIN.value and not answered and not state.stance_fixed:
         reaction = roll_reaction(stream=session.streams.get(ENCOUNTER_STREAM))
         events.extend(reaction.events)
         if reaction.result.value != state.stance:

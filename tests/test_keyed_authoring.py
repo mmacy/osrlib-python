@@ -475,6 +475,19 @@ class TestFixedStance:
         assert game.encounter.stance == "indifferent"
         assert game.encounter.round == encounter_round + 1 and game.clock.rounds == rounds + 1
 
+    def test_waiting_on_a_fixed_uncertain_stance_rolls_no_reaction(self):
+        from osrlib.crawl.commands import Wait
+        from osrlib.crawl.session import ENCOUNTER_STREAM
+
+        game = new_game(goblins(stance=ReactionResult.UNCERTAIN, stance_fixed=True, party_aware=True))
+        enter_den(game)
+        before = stream_state(game, ENCOUNTER_STREAM)
+        result = game.execute(Wait())
+        assert result.accepted
+        assert all(event.code != "encounter.reaction.rolled" for event in result.events)
+        assert game.encounter.stance == "uncertain"
+        assert stream_state(game, ENCOUNTER_STREAM) == before
+
     def test_a_hostile_fixed_stance_still_attacks_at_its_deadline(self):
         game = new_game(goblins(stance=ReactionResult.HOSTILE, stance_fixed=True, party_aware=True))
         enter_den(game)

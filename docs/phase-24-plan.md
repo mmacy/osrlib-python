@@ -252,7 +252,7 @@ The distances of approaching groups reveal nothing new either, because the playe
 
 The party sees every monster on the field that isn't invisible. `EncounterGroupView.lit` comes from `_group_lit`, which checks light in both phases. Daylight lights every group unless magical darkness puts the light out. A campfire reaches 30 feet from the party line in the abstract phase and from the party's anchor on the grid.
 
-A stationary *silence* at the encounter site prevents party members from casting in both phases. NPC adventurers ignore it in the abstract phase. On the grid, it also prevents NPC adventurers from casting. Both `_silenced` in `crawl/_tactical_magic.py` and `_hex_silence` in `crawl/_tactical_monsters.py` call `_in_stationary_silence` in `crawl/_spells.py`.
+A stationary *silence* at the encounter site prevents party members and NPC adventurers from casting in both phases. On a hex, `_silenced` in `crawl/_tactical_magic.py` calls the same `_in_stationary_silence` in `crawl/_spells.py` that an abstract battle uses.
 
 *Web* and burning oil leave nothing on the squares, and a door action gets `tactical.door.supplied_field`, as on a supplied field.
 
