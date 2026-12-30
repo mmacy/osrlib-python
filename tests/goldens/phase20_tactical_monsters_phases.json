@@ -2773,7 +2773,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.hit",
@@ -2782,21 +2782,19 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 17,
-          "total": 17,
+          "total": 18,
           "visibility": "player"
         },
         {
-          "amount": 6,
+          "amount": 5,
           "attacker_id": "npc-0006",
           "code": "combat.damage.dealt",
           "event_type": "damage_dealt",
-          "keys": [
-            "magic"
-          ],
+          "keys": [],
           "non_regenerable": false,
           "rolls": [
             5
@@ -2806,7 +2804,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 144,
+          "current_hp": 145,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0004",
@@ -3334,7 +3332,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -3343,11 +3341,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 11,
-          "total": 11,
+          "total": 12,
           "visibility": "player"
         },
         {
@@ -3881,7 +3879,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -3890,11 +3888,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 4,
-          "total": 4,
+          "total": 5,
           "visibility": "player"
         },
         {
@@ -4197,7 +4195,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -4206,11 +4204,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 3,
-          "total": 3,
+          "total": 4,
           "visibility": "player"
         },
         {
@@ -4314,7 +4312,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 138,
+          "current_hp": 139,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0004",
@@ -4944,14 +4942,14 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 137,
+          "current_hp": 138,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0004",
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -8899,7 +8897,7 @@
               "effect_id": "effect-0006"
             }
           ],
-          "current_hp": 137,
+          "current_hp": 138,
           "custom_class": null,
           "extra_languages": [],
           "id": "character-0004",
@@ -8976,7 +8974,7 @@
           "xp": 300000
         }
       ],
-      "final_state_sha256": "f03b0b6123119d6eadf1cd9e4ce5725af71af15f00bafa3f73f47725c30cd8e6",
+      "final_state_sha256": "a19b669efa97c4e45cc94208666f79c4dfcfe793b24cdb5f708a29185fb122c1",
       "final_stream_states": {
         "combat": {
           "inc": 187849006070315086132770950819201047861,
@@ -9017,7 +9015,7 @@
       },
       "master_seed": 0,
       "party_document": {
-        "engine_version": "2.38.0",
+        "engine_version": "4.1.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -10566,7 +10564,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.hit",
@@ -10575,21 +10573,19 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 17,
-          "total": 17,
+          "total": 18,
           "visibility": "player"
         },
         {
-          "amount": 6,
+          "amount": 5,
           "attacker_id": "npc-0006",
           "code": "combat.damage.dealt",
           "event_type": "damage_dealt",
-          "keys": [
-            "magic"
-          ],
+          "keys": [],
           "non_regenerable": false,
           "rolls": [
             5
@@ -10599,7 +10595,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 144,
+          "current_hp": 145,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0004",
@@ -11111,7 +11107,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -11120,11 +11116,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 11,
-          "total": 11,
+          "total": 12,
           "visibility": "player"
         },
         {
@@ -11642,7 +11638,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -11651,11 +11647,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 4,
-          "total": 4,
+          "total": 5,
           "visibility": "player"
         },
         {
@@ -11958,7 +11954,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -11967,11 +11963,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 3,
-          "total": 3,
+          "total": 4,
           "visibility": "player"
         },
         {
@@ -12075,7 +12071,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 138,
+          "current_hp": 139,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0004",
@@ -12665,14 +12661,14 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 137,
+          "current_hp": 138,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0004",
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -16104,9 +16100,9 @@
         "npc-0003 hits character-0002 at range with Sling: rolled 18+1 = 19, needing 11.",
         "character-0002 takes 2 damage from npc-0003.",
         "character-0002 is at 144/150 hit points.",
-        "npc-0006 hits character-0004 at range with Spear: rolled 17+0 = 17, needing 14.",
-        "character-0004 takes 6 damage from npc-0006.",
-        "character-0004 is at 144/150 hit points.",
+        "npc-0006 hits character-0004 at range with Long bow: rolled 17+1 = 18, needing 14.",
+        "character-0004 takes 5 damage from npc-0006.",
+        "character-0004 is at 145/150 hit points.",
         "The adventurer npc-0001 turns to face southwest.",
         "npc-0001 hits character-0003 with Mace: rolled 17+0 = 17, needing 16.",
         "character-0003 takes 2 damage from npc-0001.",
@@ -16154,7 +16150,7 @@
         "The adventurer npc-0005 may act.",
         "The adventurer npc-0006 may act.",
         "npc-0003 misses character-0003 at range with Sling: rolled 9+1 = 10, needing 11.",
-        "npc-0006 misses character-0002 at range with Spear: rolled 11+0 = 11, needing 14.",
+        "npc-0006 misses character-0002 at range with Long bow: rolled 11+1 = 12, needing 14.",
         "npc-0001 hits character-0003 with Mace: rolled 20+0 = 20, needing 16.",
         "character-0003 takes 1 damage from npc-0001.",
         "character-0003 is at 140/150 hit points.",
@@ -16203,7 +16199,7 @@
         "npc-0003 hits character-0003 at range with Sling: rolled 10+1 = 11, needing 11.",
         "character-0003 takes 2 damage from npc-0003.",
         "character-0003 is at 138/150 hit points.",
-        "npc-0006 misses character-0004 at range with Spear: rolled 4+0 = 4, needing 14.",
+        "npc-0006 misses character-0004 at range with Long bow: rolled 4+1 = 5, needing 14.",
         "npc-0001 misses character-0003 with Mace: rolled 12+0 = 12, needing 16.",
         "npc-0002 hits character-0001 with Sword: rolled 14+1 = 15, needing 11.",
         "character-0001 takes 9 damage from npc-0002.",
@@ -16230,7 +16226,7 @@
         "The adventurer npc-0005 may act.",
         "The adventurer npc-0006 may act.",
         "npc-0003 misses character-0003 at range with Sling: rolled 6+1 = 7, needing 11.",
-        "npc-0006 misses character-0004 at range with Spear: rolled 3+0 = 3, needing 14.",
+        "npc-0006 misses character-0004 at range with Long bow: rolled 3+1 = 4, needing 14.",
         "npc-0001 misses character-0003 with Mace: rolled 6+0 = 6, needing 16.",
         "npc-0002 hits character-0001 with Sword: rolled 10+1 = 11, needing 11.",
         "character-0001 takes 4 damage from npc-0002.",
@@ -16238,7 +16234,7 @@
         "The adventurer npc-0004 turns to face southwest.",
         "npc-0004 hits character-0004 with Mace: rolled 12+2 = 14, needing 14.",
         "character-0004 takes 6 damage from npc-0004.",
-        "character-0004 is at 138/150 hit points.",
+        "character-0004 is at 139/150 hit points.",
         "npc-0005 hits character-0001 with Sword: rolled 19-1 = 18, needing 14.",
         "character-0001 takes 4 damage from npc-0005.",
         "character-0001 is at 120/150 hit points.",
@@ -16297,8 +16293,8 @@
         "npc-0001 is at 6/17 hit points.",
         "npc-0003 hits character-0004 at range with Sling: rolled 13+1 = 14, needing 11.",
         "character-0004 takes 1 damage from npc-0003.",
-        "character-0004 is at 137/150 hit points.",
-        "npc-0006 misses character-0003 at range with Spear: rolled 4+1 = 5, needing 14.",
+        "character-0004 is at 138/150 hit points.",
+        "npc-0006 misses character-0003 at range with Long bow: rolled 4+1 = 5, needing 14.",
         "The adventurer npc-0002 turns to face west.",
         "npc-0002 hits character-0003 with Sword: rolled 19+1 = 20, needing 11.",
         "character-0003 takes 3 damage from npc-0002.",

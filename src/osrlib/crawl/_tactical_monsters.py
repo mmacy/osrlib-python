@@ -378,7 +378,52 @@ def _end_averting(session, grid: TacticalBattle) -> None:
             remove_condition(members[member_id], Condition.AVERTED_EYES, None)
 
 
-def _close_battle(session) -> None:
+def _recover_weapons(session, *, party_holds: bool) -> None:
+    """Return thrown weapons to those who hold the field, leaving the others at the site before any pursuit."""
+    from osrlib.core.items import ItemInstance, validate_equip
+    from osrlib.crawl import _hauling
+    from osrlib.crawl.battle import _group_runs
+    from osrlib.crawl.dungeon import DroppedItem, DropPile
+
+    members = _members_by_id(session)
+    left = DropPile()
+    recovered = []
+    for thrower_id, index, weapon in session.battle.thrown_weapons:
+        thrower = members.get(thrower_id)
+        recover = party_holds
+        if thrower is None:
+            thrower = session.npcs[thrower_id]
+            group = _group_of(session, thrower_id)
+            recover = group is not None and not group.fled and not _group_runs(session, group)
+            # A slain NPC's equipment goes to the pile with the rest of the encounter's loot.
+        if recover:
+            recovered.append((thrower, index, weapon))
+        elif isinstance(weapon, ItemInstance):
+            session._define_dropped(weapon.template)
+            left.items.append(DroppedItem(item_id=weapon.template.id, quantity=weapon.quantity))
+        else:
+            left.magic_items.append(weapon)
+    if left.items or left.magic_items:
+        _hauling._add_to_pile(session, left)
+    # Undo removals in reverse order so the next attack with no weapon named picks the same one as before.
+    for thrower, index, weapon in reversed(recovered):
+        inventory = thrower.inventory
+        wielded = inventory.wielded
+        held = wielded[index] if index < len(wielded) else None
+        if (
+            isinstance(weapon, ItemInstance)
+            and isinstance(held, ItemInstance)
+            and held.template.id == weapon.template.id
+        ):
+            held.quantity += weapon.quantity
+        elif validate_equip(thrower.definition, weapon, inventory):
+            # A shield readied in the meantime may rule out a two-handed weapon.
+            inventory.items.append(weapon)
+        else:
+            wielded.insert(index, weapon)
+
+
+def _close_battle(session, *, party_holds: bool) -> None:
     """Close the session's battle, taking back first what an open tactical round granted, with no event.
 
     Every way a battle closes comes here: a victory, a defeat, the party's flight, each `EndEncounter` outcome, and an
@@ -386,6 +431,8 @@ def _close_battle(session) -> None:
     for that round alone, so the members don't keep them, and their penalties, after the battle.
     """
     battle = session.battle
+    if battle is not None and battle.thrown_weapons:
+        _recover_weapons(session, party_holds=party_holds)
     if battle is not None and battle.grid is not None:
         _end_averting(session, battle.grid)
         battle.grid.round = None

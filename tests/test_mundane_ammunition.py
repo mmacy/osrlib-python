@@ -119,24 +119,22 @@ def _battle(
 ) -> GameSession:
     """A goblin battle at `distance`, with the fighter wielding `wielded` and carrying `(item_id, quantity)` pairs.
 
-    `party` builds the party each seed starts from.
+    Seed 0 leaves the goblins at the requested distance as the battle opens.
     """
-    for seed in range(40):
-        session = GameSession.new(party(), long_delve(), seed=seed)
-        for item_id in wielded:
-            assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
-            held = session.member(FIGHTER).inventory.items[-1]
-            held_id = held.instance_id if isinstance(held, MagicItemInstance) else item_id
-            assert session.execute(EquipItem(character_id=FIGHTER, item_id=held_id)).accepted
-        for item_id, quantity in carried:
-            assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id, quantity=quantity)).accepted
-        _light_and_enter(session)
-        session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=distance))
-        if session.mode is SessionMode.ENCOUNTER:
-            session.execute(EngageBattle())
-        if session.mode is SessionMode.BATTLE and session.encounter.groups[0].distance_feet == distance:
-            return session
-    raise AssertionError("no seed gave a battle")
+    session = GameSession.new(party(), long_delve(), seed=0)
+    for item_id in wielded:
+        assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
+        held = session.member(FIGHTER).inventory.items[-1]
+        held_id = held.instance_id if isinstance(held, MagicItemInstance) else item_id
+        assert session.execute(EquipItem(character_id=FIGHTER, item_id=held_id)).accepted
+    for item_id, quantity in carried:
+        assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id, quantity=quantity)).accepted
+    _light_and_enter(session)
+    session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=distance))
+    if session.mode is SessionMode.ENCOUNTER:
+        session.execute(EngageBattle())
+    assert session.mode is SessionMode.BATTLE and session.encounter.groups[0].distance_feet == distance
+    return session
 
 
 def _shoot(session: GameSession, **fields) -> BattleDeclaration:
@@ -189,12 +187,41 @@ class TestTheRefusal:
         ]
         assert save_game(session) == before and session.streams.export_states() == streams
 
-    @pytest.mark.parametrize("weapon_id", ["dagger", "javelin", "spear", "hand_axe"])
+    @pytest.mark.parametrize("weapon_id", ["dagger", "javelin", "spear", "hand_axe", "silver_dagger"])
     def test_a_thrown_weapon_needs_no_ammunition(self, weapon_id):
         session = _battle((weapon_id,), distance=20)
         result = _round(session, _shoot(session))
         assert result.accepted, result.rejections
         assert [shot.missile for shot in _shots(result)] == [True]
+        assert session.member(FIGHTER).inventory.carried_item(weapon_id) is None
+
+    def test_a_thrown_dagger_is_unavailable_until_battle_ends_and_left_behind_on_flight(self):
+        session = _battle(("dagger_plus_1",), distance=20)
+        session.battle.monsters_hold_rounds = 1
+        session.ledger.attach(
+            EffectDefinition(kind="haste", params={"attacks_multiplier": 2, "movement_multiplier": 2}),
+            FIGHTER,
+            clock=session.clock,
+            allocator=session.allocator,
+            registry=session.registry(),
+        )
+        dagger = session.member(FIGHTER).inventory.wielded[0]
+        result = _round(session, _shoot(session))
+        assert [shot.missile for shot in _shots(result)] == [True]
+        assert not any(isinstance(event, DeclarationFizzledEvent) for event in result.events)
+        assert dagger.identified and session.mode is SessionMode.BATTLE
+
+        session = load_game(save_game(session))
+        assert session.member(FIGHTER).inventory.magic_item(dagger.instance_id) is None
+        before = save_game(session)
+        retry = _round(session, _shoot(session, weapon_id=dagger.instance_id))
+        assert [reason.code for reason in retry.rejections] == ["battle.declaration.weapon_not_wielded"]
+        assert save_game(session) == before
+
+        retreat = [BattleDeclaration(character_id=m.id, action="move", move="retreat") for m in session.party.members]
+        assert any(event.code == "battle.ended.fled" for event in _round(session, *retreat).events)
+        assert session.dungeon_state.piles["cell:delve:1:0,0"].magic_items == [dagger]
+        assert session.member(FIGHTER).inventory.magic_item(dagger.instance_id) is None
 
     @pytest.mark.parametrize(
         ("wielded", "carried", "ammunition_id", "code"),

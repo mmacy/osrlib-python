@@ -183,6 +183,16 @@ The SRD sells ammunition, "Arrows (quiver of 20)", "Crossbow bolts (case of 30)"
 
 The combat functions in `osrlib.core.combat` don't track inventory, so they never require a unit. A shot whose `AttackContext.ammunition` is `None` resolves as a plain shot. Locked by `test_mundane_ammunition.py`.
 
+### A thrown weapon stays on the field until the battle ends
+
+The OSE SRD's Weapons and Armour page calls a missile a “Thrown or fired weapon (greater than 5’ distance).” The Weapons page gives the Dwarven Thrower a special power, “After being thrown: It returns to its wielder’s hands.” That power stays manual. The SRD gives no rule for recovering an ordinary thrown weapon. In both abstract and tactical battles, osrlib rules as follows.
+
+- Each missile attack that throws a weapon instead of firing ammunition takes one weapon out of the thrower's hands, hit or miss. This applies to party members and NPC adventurers, including attacks on a *mirror image* or a fallen creature. A stab in melee or a throw that fizzles leaves the weapon in hand. Under *haste*, a second throw takes another ready weapon of the same kind.
+- A party that holds the field recovers its weapons. Each weapon goes back into the thrower's hands, or into their pack if they can no longer equip it. When the party flees or falls, the weapons stay in the pile on the cell or hex where the fight took place, even if a chase follows.
+- NPC adventurers who stand their ground recover their weapons. Those who run leave them in the pile. A slain NPC's weapon drops with its other equipment.
+
+Locked by `test_mundane_ammunition.py`, `test_tactical_attacks.py`, and `test_npc_shot_range.py`.
+
 ### Sling stones cost 0, lot size 1
 
 Sling stones cost 0 and are bought one at a time. The table entry for their cost reads `Free`, so osrlib sets the cost to 0 and the purchase lot to 1. Locked by `test_srd_data.py::TestEquipmentData`.

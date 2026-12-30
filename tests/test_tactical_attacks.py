@@ -31,6 +31,7 @@ from osrlib.crawl.commands import (
     MoveCombatant,
     SessionMode,
     SetBattlefield,
+    SetGroupMorale,
     SetMemberCondition,
     SpawnMonsters,
     TacticalAction,
@@ -266,6 +267,23 @@ class TestMissiles:
         assert len(attacks(result)) == 1
         after = sum(item.quantity for item in session.member(THIEF).inventory.items if item.template.id == "arrows")
         assert after == before - 1
+
+    def test_thrown_spears_return_to_their_place_when_the_party_holds_the_field(self):
+        session = armed_session(arms={FIGHTER: ("spear", "sword")})
+        stand(session, FIGHTER, (2, 1))
+        stand(session, goblin(session), (6, 1))
+        toughen(session.combatant(goblin(session)), 200)
+        hasten(session, FIGHTER)
+        inventory = session.member(FIGHTER).inventory
+        inventory.wielded[0].quantity = 2
+        weapons = inventory.model_copy(deep=True).wielded
+        open_round(session)
+        result = act(session, FIGHTER, targets=(goblin(session),), weapon_id="spear")
+        assert [attack.missile for attack in attacks(result)] == [True, True]
+        assert inventory.carried_item("spear") is None
+        result = session.execute(SetGroupMorale(group_id=session.encounter.groups[0].id, score=2))
+        assert any(event.code == "battle.ended.victory" for event in result.events)
+        assert inventory.wielded == weapons
 
     def test_a_shot_at_a_monster_next_to_the_member_is_refused(self):
         session = self.bowman()

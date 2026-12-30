@@ -712,6 +712,11 @@ def _open_state_problems(session: GameSession) -> list[str]:
                     )
     if session.battle is not None:
         member_ids = {member.id for member in session.party.members}
+        for thrower_id, index, _ in session.battle.thrown_weapons:
+            if index < 0:
+                problems.append("a thrown weapon has a negative wielded index")
+            if thrower_id not in member_ids and thrower_id not in session.npcs:
+                problems.append(f"battle thrower {thrower_id!r} is neither a party member nor an NPC")
         for member_id in session.battle.hiding:
             if member_id not in member_ids:
                 problems.append(f"battle hiding names {member_id!r}, which is no party member in the save")
