@@ -1131,6 +1131,7 @@ class TestEncountersOnTheRoad:
         play(game, SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=31))
         game = load_game(survives_a_save(game))
         assert game.party_light()[0]
+        assert game.view("player").party_light == "campfire"
         assert [group.lit for group in game.view("player").encounter.groups] == [True, False]
         play(game, ResolveBattleRound(declarations=hold_all(game)), EndEncounter(outcome="departed"))
         assert game.mode is SessionMode.TRAVELING and not game.party_light()[0]

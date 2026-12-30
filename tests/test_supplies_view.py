@@ -110,6 +110,7 @@ class TestLight:
             definition, CLERIC, clock=session.clock, allocator=session.allocator, registry=session.registry()
         )
         summary = supplies(session)
+        assert session.view(Visibility.PLAYER).effects[0].light_radius_feet == 30
         assert summary.light_permanent
         assert summary.light_burning_rounds == 0
 
@@ -121,7 +122,11 @@ class TestLight:
             definition, THIEF, clock=session.clock, allocator=session.allocator, registry=session.registry()
         )
         assert supplies(session).light_burning_rounds == TORCH_ROUNDS
+        assert session.view(Visibility.PLAYER).party_light == "carried"
         kill(session, THIEF)
+        view = session.view(Visibility.PLAYER)
+        assert view.party_light == "none"
+        assert view.effects[0].light_radius_feet == 30
         assert supplies(session).light_burning_rounds == 0
 
     def test_oil_without_a_lantern_adds_nothing_to_the_reserve(self):
@@ -157,6 +162,7 @@ class TestLight:
         assert_usable_agrees(session)
         light_until_lit(session, THIEF, "lantern")
         summary = supplies(session)
+        assert session.view(Visibility.PLAYER).effects[0].light_radius_feet == 30
         assert summary.oil_flasks == 1  # the burning flask is used up
         assert summary.lanterns == 1  # the lit lantern is still carried
         assert summary.light_burning_rounds == FLASK_ROUNDS - 1  # lighting takes a round
