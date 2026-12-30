@@ -789,6 +789,12 @@ Spell damage counts as magic at a weapon gate: it passes any gate whose keys inc
 
 Locked by `test_casting.py::TestHoldAndCharm`.
 
+### A charmed enemy stops fighting
+
+The OSE SRD's *charm person* says “The subject regards the caster as a close friend and will come to the caster’s defence.” In an abstract or tactical battle, osrlib takes a monster or NPC adventurer under *charm person* or *charm monster* out of the fight. It stops attacking the party, even under a custom policy, and fights again if the charm ends. The referee decides what orders it obeys. It doesn't join the party, and a charm on a party member leaves the player in control.
+
+When only charmed enemies remain, the party wins. A charm alone earns no XP and drops no loot. As with other surviving monsters, the encounter's end clears their effects. Survivors of a keyed group stay in their area, hostile after a fight.
+
 ### Charm re-saves are monthly/weekly/daily by INT, with month = 30 days
 
 A charmed creature saves again at an interval that its INT sets:
@@ -1788,7 +1794,7 @@ A calm group is one whose stance is indifferent or friendly. The SRD's row for i
 - Any other `Wait` outside a dungeon chase emits `EncounterRoundPassedEvent` to the players, with the stance the monsters kept through the round, before the monsters act on it. In a dungeon chase, `Wait` produces a `PursuitEvent`. On a hex it [stops the flight](#stopping-to-face-pursuers).
 - `UseFeature` works during an encounter with a calm group, for a feature the party can reach, and `exploration.feature.not_calm` refuses it in front of any other. A use that takes no turns takes one encounter round, because every act in an encounter does. A use with turns takes those turns, makes no wandering-monster checks, because the checks stop during encounters, and doesn't end the encounter. Its turns count toward the party's next required rest, as they do with no encounter open.
 
-In an encounter, every offensive act goes through `EngageBattle`, except for an item: a scroll, a wand, a staff, or a rod can be used outside a battle. A use of the party's that damages one of the encounter's monsters, kills it, puts a condition on it, or makes it roll a saving throw is an attack, whether or not the save holds. So a wand of paralysation, a *web*, a wand of fear, and a *charm person* are attacks, and so is a *disintegrate* that kills with no damage roll. The monsters turn hostile, and those that don't run off attack at the end of the round or when their surprise ends. A fixed stance turns too, as it does when a turning fails. The SRD doesn't say how monsters take such a use, so this is osrlib's ruling. It goes by what the use does and not by what it's for, so an *invisibility* read onto a monster counts too. A use that does none of the four, such as a wand of enemy detection, changes no stance. Turn undead is the other exception: it has a separate command, used in an encounter before any battle. Using it in front of onlookers that aren't undead starts a battle, which is osrlib's reading.
+In an encounter, every offensive act goes through `EngageBattle`, except for an item: a scroll, a wand, a staff, or a rod can be used outside a battle. A use of the party's that damages one of the encounter's monsters, kills it, puts a condition on it, or makes it roll a saving throw is an attack, whether or not the save holds. So a wand of paralysation, a *web*, a wand of fear, and a *charm person* are attacks, and so is a *disintegrate* that kills with no damage roll. The monsters turn hostile, and those that don't run off and aren't charmed attack at the end of the round or when their surprise ends. A fixed stance turns too, as it does when a turning fails. The SRD doesn't say how monsters take such a use, so this is osrlib's ruling. It goes by what the use does and not by what it's for, so an *invisibility* read onto a monster counts too. A use that does none of the four, such as a wand of enemy detection, changes no stance. Turn undead is the other exception: it has a separate command, used in an encounter before any battle. Using it in front of onlookers that aren't undead starts a battle, which is osrlib's reading.
 
 Time and the end of an encounter:
 

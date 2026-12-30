@@ -5661,7 +5661,7 @@
         "touch_spell"
       ],
       "checkpoints": {
-        "end": 20,
+        "end": 18,
         "mid_battle": 12
       },
       "command_log": [
@@ -6176,13 +6176,13 @@
           "command_type": "resolve_battle_round",
           "declarations": [
             {
-              "action": "move",
+              "action": "attack",
               "ammunition_id": null,
               "back_stab": false,
               "character_id": "character-0001",
               "gaze_defense": null,
               "item_id": null,
-              "move": "close",
+              "move": null,
               "replacement_id": null,
               "reversed": false,
               "spell_id": null,
@@ -6192,13 +6192,13 @@
               "weapon_id": null
             },
             {
-              "action": "move",
+              "action": "attack",
               "ammunition_id": null,
               "back_stab": false,
               "character_id": "character-0002",
               "gaze_defense": null,
               "item_id": null,
-              "move": "close",
+              "move": null,
               "replacement_id": null,
               "reversed": false,
               "spell_id": null,
@@ -6208,174 +6208,34 @@
               "weapon_id": null
             },
             {
-              "action": "move",
+              "action": "hold",
               "ammunition_id": null,
               "back_stab": false,
               "character_id": "character-0003",
               "gaze_defense": null,
               "item_id": null,
-              "move": "close",
+              "move": null,
               "replacement_id": null,
               "reversed": false,
               "spell_id": null,
               "spell_mode": null,
-              "target_group_id": "group-0001",
+              "target_group_id": null,
               "targets": [],
               "weapon_id": null
             },
             {
-              "action": "move",
+              "action": "hold",
               "ammunition_id": null,
               "back_stab": false,
               "character_id": "character-0004",
               "gaze_defense": null,
               "item_id": null,
-              "move": "close",
+              "move": null,
               "replacement_id": null,
               "reversed": false,
               "spell_id": null,
               "spell_mode": null,
-              "target_group_id": "group-0001",
-              "targets": [],
-              "weapon_id": null
-            }
-          ],
-          "source": null
-        },
-        {
-          "command_type": "resolve_battle_round",
-          "declarations": [
-            {
-              "action": "move",
-              "ammunition_id": null,
-              "back_stab": false,
-              "character_id": "character-0001",
-              "gaze_defense": null,
-              "item_id": null,
-              "move": "close",
-              "replacement_id": null,
-              "reversed": false,
-              "spell_id": null,
-              "spell_mode": null,
-              "target_group_id": "group-0001",
-              "targets": [],
-              "weapon_id": null
-            },
-            {
-              "action": "move",
-              "ammunition_id": null,
-              "back_stab": false,
-              "character_id": "character-0002",
-              "gaze_defense": null,
-              "item_id": null,
-              "move": "close",
-              "replacement_id": null,
-              "reversed": false,
-              "spell_id": null,
-              "spell_mode": null,
-              "target_group_id": "group-0001",
-              "targets": [],
-              "weapon_id": null
-            },
-            {
-              "action": "move",
-              "ammunition_id": null,
-              "back_stab": false,
-              "character_id": "character-0003",
-              "gaze_defense": null,
-              "item_id": null,
-              "move": "close",
-              "replacement_id": null,
-              "reversed": false,
-              "spell_id": null,
-              "spell_mode": null,
-              "target_group_id": "group-0001",
-              "targets": [],
-              "weapon_id": null
-            },
-            {
-              "action": "move",
-              "ammunition_id": null,
-              "back_stab": false,
-              "character_id": "character-0004",
-              "gaze_defense": null,
-              "item_id": null,
-              "move": "close",
-              "replacement_id": null,
-              "reversed": false,
-              "spell_id": null,
-              "spell_mode": null,
-              "target_group_id": "group-0001",
-              "targets": [],
-              "weapon_id": null
-            }
-          ],
-          "source": null
-        },
-        {
-          "command_type": "resolve_battle_round",
-          "declarations": [
-            {
-              "action": "move",
-              "ammunition_id": null,
-              "back_stab": false,
-              "character_id": "character-0001",
-              "gaze_defense": null,
-              "item_id": null,
-              "move": "close",
-              "replacement_id": null,
-              "reversed": false,
-              "spell_id": null,
-              "spell_mode": null,
-              "target_group_id": "group-0001",
-              "targets": [],
-              "weapon_id": null
-            },
-            {
-              "action": "move",
-              "ammunition_id": null,
-              "back_stab": false,
-              "character_id": "character-0002",
-              "gaze_defense": null,
-              "item_id": null,
-              "move": "close",
-              "replacement_id": null,
-              "reversed": false,
-              "spell_id": null,
-              "spell_mode": null,
-              "target_group_id": "group-0001",
-              "targets": [],
-              "weapon_id": null
-            },
-            {
-              "action": "move",
-              "ammunition_id": null,
-              "back_stab": false,
-              "character_id": "character-0003",
-              "gaze_defense": null,
-              "item_id": null,
-              "move": "close",
-              "replacement_id": null,
-              "reversed": false,
-              "spell_id": null,
-              "spell_mode": null,
-              "target_group_id": "group-0001",
-              "targets": [],
-              "weapon_id": null
-            },
-            {
-              "action": "move",
-              "ammunition_id": null,
-              "back_stab": false,
-              "character_id": "character-0004",
-              "gaze_defense": null,
-              "item_id": null,
-              "move": "close",
-              "replacement_id": null,
-              "reversed": false,
-              "spell_id": null,
-              "spell_mode": null,
-              "target_group_id": "group-0001",
+              "target_group_id": null,
               "targets": [],
               "weapon_id": null
             }
@@ -7051,7 +6911,7 @@
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 7,
-          "defender_id": "monster-0002",
+          "defender_id": "monster-0003",
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": false,
@@ -7072,15 +6932,15 @@
           "rolls": [
             8
           ],
-          "target_id": "monster-0002",
+          "target_id": "monster-0003",
           "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
           "current_hp": 0,
           "event_type": "hit_points_reported",
-          "max_hp": 2,
-          "target_id": "monster-0002",
+          "max_hp": 4,
+          "target_id": "monster-0003",
           "visibility": "referee"
         },
         {
@@ -7090,7 +6950,7 @@
           "event_type": "condition_gained",
           "player_effect_id": null,
           "target_dead": true,
-          "target_id": "monster-0002",
+          "target_id": "monster-0003",
           "target_petrified": false,
           "visibility": "player"
         },
@@ -7098,15 +6958,15 @@
           "code": "combat.death.died",
           "event_type": "death",
           "poison": false,
-          "target_id": "monster-0002",
+          "target_id": "monster-0003",
           "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
           "current_hp": 0,
           "event_type": "hit_points_reported",
-          "max_hp": 2,
-          "target_id": "monster-0002",
+          "max_hp": 4,
+          "target_id": "monster-0003",
           "visibility": "referee"
         },
         {
@@ -7153,7 +7013,7 @@
           "back_stab": false,
           "code": "combat.attack.missed",
           "defender_ac": 7,
-          "defender_id": "monster-0003",
+          "defender_id": "monster-0004",
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": false,
@@ -7170,7 +7030,7 @@
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 7,
-          "defender_id": "monster-0003",
+          "defender_id": "monster-0004",
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": false,
@@ -7191,20 +7051,46 @@
           "rolls": [
             2
           ],
-          "target_id": "monster-0003",
+          "target_id": "monster-0004",
           "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 2,
+          "current_hp": 0,
           "event_type": "hit_points_reported",
-          "max_hp": 4,
-          "target_id": "monster-0003",
+          "max_hp": 2,
+          "target_id": "monster-0004",
+          "visibility": "referee"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "monster-0004",
+          "target_petrified": false,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "monster-0004",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 2,
+          "target_id": "monster-0004",
           "visibility": "referee"
         },
         {
           "attack_name": "weapon",
-          "attacker_id": "monster-0003",
+          "attacker_id": "monster-0005",
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 9,
@@ -7221,7 +7107,7 @@
         },
         {
           "amount": 4,
-          "attacker_id": "monster-0003",
+          "attacker_id": "monster-0005",
           "code": "combat.damage.dealt",
           "event_type": "damage_dealt",
           "keys": [],
@@ -7242,7 +7128,7 @@
         },
         {
           "attack_name": "weapon",
-          "attacker_id": "monster-0004",
+          "attacker_id": "monster-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
           "defender_ac": 3,
@@ -7301,7 +7187,7 @@
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 7,
-          "defender_id": "monster-0003",
+          "defender_id": "monster-0005",
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": false,
@@ -7310,333 +7196,6 @@
           "required": 12,
           "roll": 14,
           "total": 14,
-          "visibility": "player"
-        },
-        {
-          "amount": 7,
-          "attacker_id": "character-0001",
-          "code": "combat.damage.dealt",
-          "event_type": "damage_dealt",
-          "keys": [],
-          "non_regenerable": false,
-          "rolls": [
-            7
-          ],
-          "target_id": "monster-0003",
-          "visibility": "player"
-        },
-        {
-          "code": "combat.state.hit_points",
-          "current_hp": 0,
-          "event_type": "hit_points_reported",
-          "max_hp": 4,
-          "target_id": "monster-0003",
-          "visibility": "referee"
-        },
-        {
-          "code": "effects.condition.gained",
-          "condition": "dead",
-          "effect_id": null,
-          "event_type": "condition_gained",
-          "player_effect_id": null,
-          "target_dead": true,
-          "target_id": "monster-0003",
-          "target_petrified": false,
-          "visibility": "player"
-        },
-        {
-          "code": "combat.death.died",
-          "event_type": "death",
-          "poison": false,
-          "target_id": "monster-0003",
-          "visibility": "player"
-        },
-        {
-          "code": "combat.state.hit_points",
-          "current_hp": 0,
-          "event_type": "hit_points_reported",
-          "max_hp": 4,
-          "target_id": "monster-0003",
-          "visibility": "referee"
-        },
-        {
-          "attack_name": "unarmed",
-          "attacker_id": "character-0002",
-          "back_stab": false,
-          "code": "combat.attack.missed",
-          "defender_ac": 7,
-          "defender_id": "monster-0004",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 10,
-          "total": 10,
-          "visibility": "player"
-        },
-        {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0004",
-          "back_stab": false,
-          "code": "combat.attack.missed",
-          "defender_ac": 3,
-          "defender_id": "character-0001",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 16,
-          "roll": 5,
-          "total": 5,
-          "visibility": "player"
-        },
-        {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0005",
-          "back_stab": false,
-          "code": "combat.attack.missed",
-          "defender_ac": 3,
-          "defender_id": "character-0001",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 16,
-          "roll": 8,
-          "total": 8,
-          "visibility": "player"
-        },
-        {
-          "code": "battle.round.started",
-          "event_type": "battle_round",
-          "round": 5,
-          "visibility": "player"
-        },
-        {
-          "code": "combat.initiative.rolled",
-          "entries": [
-            {
-              "key": "party",
-              "modifier": 0,
-              "rolls": [
-                1
-              ],
-              "total": 1
-            },
-            {
-              "key": "monsters",
-              "modifier": 0,
-              "rolls": [
-                3
-              ],
-              "total": 3
-            }
-          ],
-          "event_type": "initiative_rolled",
-          "fixed": [],
-          "mode": "side",
-          "order": [
-            "group-0001",
-            "character-0001",
-            "character-0002",
-            "character-0003",
-            "character-0004"
-          ],
-          "visibility": "player"
-        },
-        {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0004",
-          "back_stab": false,
-          "code": "combat.attack.missed",
-          "defender_ac": 3,
-          "defender_id": "character-0001",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 16,
-          "roll": 8,
-          "total": 8,
-          "visibility": "player"
-        },
-        {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0005",
-          "back_stab": false,
-          "code": "combat.attack.hit",
-          "defender_ac": 9,
-          "defender_id": "character-0002",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 10,
-          "roll": 19,
-          "total": 19,
-          "visibility": "player"
-        },
-        {
-          "amount": 3,
-          "attacker_id": "monster-0005",
-          "code": "combat.damage.dealt",
-          "event_type": "damage_dealt",
-          "keys": [],
-          "non_regenerable": false,
-          "rolls": [
-            3
-          ],
-          "target_id": "character-0002",
-          "visibility": "player"
-        },
-        {
-          "code": "combat.state.hit_points",
-          "current_hp": 22,
-          "event_type": "hit_points_reported",
-          "max_hp": 30,
-          "target_id": "character-0002",
-          "visibility": "player"
-        },
-        {
-          "attack_name": "Sword",
-          "attacker_id": "character-0001",
-          "back_stab": false,
-          "code": "combat.attack.hit",
-          "defender_ac": 7,
-          "defender_id": "monster-0004",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 18,
-          "total": 18,
-          "visibility": "player"
-        },
-        {
-          "amount": 7,
-          "attacker_id": "character-0001",
-          "code": "combat.damage.dealt",
-          "event_type": "damage_dealt",
-          "keys": [],
-          "non_regenerable": false,
-          "rolls": [
-            7
-          ],
-          "target_id": "monster-0004",
-          "visibility": "player"
-        },
-        {
-          "code": "combat.state.hit_points",
-          "current_hp": 0,
-          "event_type": "hit_points_reported",
-          "max_hp": 2,
-          "target_id": "monster-0004",
-          "visibility": "referee"
-        },
-        {
-          "code": "effects.condition.gained",
-          "condition": "dead",
-          "effect_id": null,
-          "event_type": "condition_gained",
-          "player_effect_id": null,
-          "target_dead": true,
-          "target_id": "monster-0004",
-          "target_petrified": false,
-          "visibility": "player"
-        },
-        {
-          "code": "combat.death.died",
-          "event_type": "death",
-          "poison": false,
-          "target_id": "monster-0004",
-          "visibility": "player"
-        },
-        {
-          "code": "combat.state.hit_points",
-          "current_hp": 0,
-          "event_type": "hit_points_reported",
-          "max_hp": 2,
-          "target_id": "monster-0004",
-          "visibility": "referee"
-        },
-        {
-          "attack_name": "unarmed",
-          "attacker_id": "character-0002",
-          "back_stab": false,
-          "code": "combat.attack.missed",
-          "defender_ac": 7,
-          "defender_id": "monster-0005",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 8,
-          "total": 8,
-          "visibility": "player"
-        },
-        {
-          "code": "battle.round.started",
-          "event_type": "battle_round",
-          "round": 6,
-          "visibility": "player"
-        },
-        {
-          "code": "combat.initiative.rolled",
-          "entries": [
-            {
-              "key": "party",
-              "modifier": 0,
-              "rolls": [
-                4
-              ],
-              "total": 4
-            },
-            {
-              "key": "monsters",
-              "modifier": 0,
-              "rolls": [
-                1
-              ],
-              "total": 1
-            }
-          ],
-          "event_type": "initiative_rolled",
-          "fixed": [],
-          "mode": "side",
-          "order": [
-            "character-0001",
-            "character-0002",
-            "character-0003",
-            "character-0004",
-            "group-0001"
-          ],
-          "visibility": "player"
-        },
-        {
-          "attack_name": "Sword",
-          "attacker_id": "character-0001",
-          "back_stab": false,
-          "code": "combat.attack.hit",
-          "defender_ac": 7,
-          "defender_id": "monster-0005",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 16,
-          "total": 16,
           "visibility": "player"
         },
         {
@@ -7699,64 +7258,58 @@
           "modifier": 0,
           "natural": null,
           "required": 12,
-          "roll": 1,
-          "total": 1,
+          "roll": 10,
+          "total": 10,
           "visibility": "player"
         },
         {
-          "code": "combat.morale.broke",
+          "code": "combat.morale.held",
           "event_type": "morale_checked",
-          "held": false,
+          "held": true,
           "modifier": 0,
-          "roll": 9,
+          "roll": 4,
           "score": 6,
           "subject": "group-0001",
           "visibility": "referee"
         },
         {
-          "code": "battle.side.fled",
-          "count": 3,
-          "distance_feet": null,
-          "event_type": "monster_fled",
-          "group_id": "group-0001",
-          "label": "kobold",
-          "label_plural": "kobolds",
-          "monster_ids": [],
-          "source_count": null,
-          "source_group_id": null,
+          "attack_name": "weapon",
+          "attacker_id": "monster-0006",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 9,
+          "defender_id": "character-0002",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 10,
+          "roll": 3,
+          "total": 3,
           "visibility": "player"
         },
         {
-          "code": "battle.group.moved",
-          "count": 3,
-          "distance_feet": 65,
-          "event_type": "group_moved",
-          "front_rank": [
-            "character-0001",
-            "character-0002"
-          ],
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "label": "kobold",
-          "label_plural": "kobolds",
-          "ranks": [
-            [
-              "character-0001",
-              "character-0002"
-            ],
-            [
-              "character-0003",
-              "character-0004"
-            ]
-          ],
+          "attack_name": "weapon",
+          "attacker_id": "monster-0007",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 3,
+          "defender_id": "character-0001",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 16,
+          "roll": 10,
+          "total": 10,
           "visibility": "player"
         },
         {
           "code": "battle.round.started",
           "event_type": "battle_round",
-          "round": 7,
+          "round": 5,
           "visibility": "player"
         },
         {
@@ -7766,186 +7319,171 @@
               "key": "party",
               "modifier": 0,
               "rolls": [
-                5
+                2
               ],
-              "total": 5
+              "total": 2
             },
             {
               "key": "monsters",
               "modifier": 0,
               "rolls": [
-                2
+                5
               ],
-              "total": 2
+              "total": 5
             }
           ],
           "event_type": "initiative_rolled",
           "fixed": [],
           "mode": "side",
           "order": [
+            "group-0001",
             "character-0001",
             "character-0002",
             "character-0003",
-            "character-0004",
-            "group-0001"
+            "character-0004"
           ],
           "visibility": "player"
         },
         {
-          "advance_feet": 20,
-          "character_id": "character-0001",
-          "code": "battle.member.moved",
-          "distance_feet": 45,
-          "event_type": "member_moved",
-          "front_rank": [
-            "character-0001"
-          ],
-          "group_count": 3,
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "move": "close",
-          "ranks": [
-            [
-              "character-0001"
-            ],
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0004"
-            ]
-          ],
+          "attack_name": "weapon",
+          "attacker_id": "monster-0006",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 3,
+          "defender_id": "character-0001",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 16,
+          "roll": 17,
+          "total": 17,
           "visibility": "player"
         },
         {
-          "advance_feet": 40,
-          "character_id": "character-0002",
-          "code": "battle.member.moved",
-          "distance_feet": 25,
-          "event_type": "member_moved",
-          "front_rank": [
-            "character-0002"
+          "amount": 3,
+          "attacker_id": "monster-0006",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            3
           ],
-          "group_count": 3,
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "move": "close",
-          "ranks": [
-            [
-              "character-0002"
-            ],
-            [
-              "character-0001"
-            ],
-            [
-              "character-0003",
-              "character-0004"
-            ]
-          ],
+          "target_id": "character-0001",
           "visibility": "player"
         },
         {
-          "advance_feet": 40,
-          "character_id": "character-0003",
-          "code": "battle.member.moved",
-          "distance_feet": 25,
-          "event_type": "member_moved",
-          "front_rank": [
-            "character-0002",
-            "character-0003"
-          ],
-          "group_count": 3,
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "move": "close",
-          "ranks": [
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0001"
-            ],
-            [
-              "character-0004"
-            ]
-          ],
+          "code": "combat.state.hit_points",
+          "current_hp": 57,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0001",
           "visibility": "player"
         },
         {
-          "advance_feet": 20,
-          "character_id": "character-0004",
-          "code": "battle.member.moved",
-          "distance_feet": 45,
-          "event_type": "member_moved",
-          "front_rank": [
-            "character-0002",
-            "character-0003"
-          ],
-          "group_count": 3,
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "move": "close",
-          "ranks": [
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0001",
-              "character-0004"
-            ]
-          ],
+          "attack_name": "weapon",
+          "attacker_id": "monster-0007",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 9,
+          "defender_id": "character-0002",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 10,
+          "roll": 8,
+          "total": 8,
           "visibility": "player"
         },
         {
-          "code": "battle.group.moved",
-          "count": 3,
-          "distance_feet": 125,
-          "event_type": "group_moved",
-          "front_rank": [
-            "character-0002",
-            "character-0003"
+          "attack_name": "Sword",
+          "attacker_id": "character-0001",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 7,
+          "defender_id": "monster-0006",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 12,
+          "roll": 14,
+          "total": 14,
+          "visibility": "player"
+        },
+        {
+          "amount": 7,
+          "attacker_id": "character-0001",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            7
           ],
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "label": "kobold",
-          "label_plural": "kobolds",
-          "ranks": [
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0001",
-              "character-0004"
-            ]
-          ],
+          "target_id": "monster-0006",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 1,
+          "target_id": "monster-0006",
+          "visibility": "referee"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "monster-0006",
+          "target_petrified": false,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "monster-0006",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 1,
+          "target_id": "monster-0006",
+          "visibility": "referee"
+        },
+        {
+          "attack_name": "unarmed",
+          "attacker_id": "character-0002",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 7,
+          "defender_id": "monster-0007",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 12,
+          "roll": 3,
+          "total": 3,
           "visibility": "player"
         },
         {
           "code": "battle.round.started",
           "event_type": "battle_round",
-          "round": 8,
+          "round": 6,
           "visibility": "player"
         },
         {
@@ -7955,9 +7493,9 @@
               "key": "party",
               "modifier": 0,
               "rolls": [
-                5
+                4
               ],
-              "total": 5
+              "total": 4
             },
             {
               "key": "monsters",
@@ -7981,161 +7519,149 @@
           "visibility": "player"
         },
         {
-          "advance_feet": 40,
-          "character_id": "character-0001",
-          "code": "battle.member.moved",
-          "distance_feet": 85,
-          "event_type": "member_moved",
-          "front_rank": [
-            "character-0002",
-            "character-0003"
-          ],
-          "group_count": 3,
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "move": "close",
-          "ranks": [
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0001"
-            ],
-            [
-              "character-0004"
-            ]
-          ],
+          "attack_name": "Sword",
+          "attacker_id": "character-0001",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 7,
+          "defender_id": "monster-0007",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 12,
+          "roll": 12,
+          "total": 12,
           "visibility": "player"
         },
         {
-          "advance_feet": 80,
-          "character_id": "character-0002",
-          "code": "battle.member.moved",
-          "distance_feet": 45,
-          "event_type": "member_moved",
-          "front_rank": [
-            "character-0002"
+          "amount": 7,
+          "attacker_id": "character-0001",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            7
           ],
-          "group_count": 3,
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "move": "close",
-          "ranks": [
-            [
-              "character-0002"
-            ],
-            [
-              "character-0001",
-              "character-0003"
-            ],
-            [
-              "character-0004"
-            ]
-          ],
+          "target_id": "monster-0007",
           "visibility": "player"
         },
         {
-          "advance_feet": 80,
-          "character_id": "character-0003",
-          "code": "battle.member.moved",
-          "distance_feet": 45,
-          "event_type": "member_moved",
-          "front_rank": [
-            "character-0002",
-            "character-0003"
-          ],
-          "group_count": 3,
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "move": "close",
-          "ranks": [
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0001"
-            ],
-            [
-              "character-0004"
-            ]
-          ],
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 1,
+          "target_id": "monster-0007",
+          "visibility": "referee"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "monster-0007",
+          "target_petrified": false,
           "visibility": "player"
         },
         {
-          "advance_feet": 40,
-          "character_id": "character-0004",
-          "code": "battle.member.moved",
-          "distance_feet": 85,
-          "event_type": "member_moved",
-          "front_rank": [
-            "character-0002",
-            "character-0003"
-          ],
-          "group_count": 3,
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "move": "close",
-          "ranks": [
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0001",
-              "character-0004"
-            ]
-          ],
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "monster-0007",
           "visibility": "player"
         },
         {
-          "code": "battle.group.moved",
-          "count": 3,
-          "distance_feet": 185,
-          "event_type": "group_moved",
-          "front_rank": [
-            "character-0002",
-            "character-0003"
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 1,
+          "target_id": "monster-0007",
+          "visibility": "referee"
+        },
+        {
+          "attack_name": "unarmed",
+          "attacker_id": "character-0002",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 7,
+          "defender_id": "monster-0008",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 12,
+          "roll": 19,
+          "total": 19,
+          "visibility": "player"
+        },
+        {
+          "amount": 1,
+          "attacker_id": "character-0002",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            1
           ],
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "label": "kobold",
-          "label_plural": "kobolds",
-          "ranks": [
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0001",
-              "character-0004"
-            ]
+          "target_id": "monster-0008",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 2,
+          "event_type": "hit_points_reported",
+          "max_hp": 3,
+          "target_id": "monster-0008",
+          "visibility": "referee"
+        },
+        {
+          "attack_name": "weapon",
+          "attacker_id": "monster-0008",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 9,
+          "defender_id": "character-0002",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 10,
+          "roll": 18,
+          "total": 18,
+          "visibility": "player"
+        },
+        {
+          "amount": 1,
+          "attacker_id": "monster-0008",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            1
           ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 24,
+          "event_type": "hit_points_reported",
+          "max_hp": 30,
+          "target_id": "character-0002",
           "visibility": "player"
         },
         {
           "code": "battle.round.started",
           "event_type": "battle_round",
-          "round": 9,
+          "round": 7,
           "visibility": "player"
         },
         {
@@ -8171,39 +7697,101 @@
           "visibility": "player"
         },
         {
-          "code": "battle.group.moved",
-          "count": 3,
-          "distance_feet": 245,
-          "event_type": "group_moved",
-          "front_rank": [
-            "character-0002",
-            "character-0003"
-          ],
-          "group_front_ranks": {
-            "group-0001": []
-          },
-          "group_id": "group-0001",
-          "label": "kobold",
-          "label_plural": "kobolds",
-          "ranks": [
-            [
-              "character-0002",
-              "character-0003"
-            ],
-            [
-              "character-0001",
-              "character-0004"
-            ]
-          ],
+          "attack_name": "weapon",
+          "attacker_id": "monster-0008",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 3,
+          "defender_id": "character-0001",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 16,
+          "roll": 2,
+          "total": 2,
           "visibility": "player"
         },
         {
-          "code": "battle.side.escaped",
-          "count": 3,
-          "event_type": "monster_escaped",
+          "attack_name": "Sword",
+          "attacker_id": "character-0001",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 7,
+          "defender_id": "monster-0008",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 12,
+          "roll": 18,
+          "total": 18,
+          "visibility": "player"
+        },
+        {
+          "amount": 2,
+          "attacker_id": "character-0001",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            2
+          ],
+          "target_id": "monster-0008",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 3,
+          "target_id": "monster-0008",
+          "visibility": "referee"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "monster-0008",
+          "target_petrified": false,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "monster-0008",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 3,
+          "target_id": "monster-0008",
+          "visibility": "referee"
+        },
+        {
+          "actor_id": "character-0002",
+          "code": "battle.melee.fizzled",
+          "event_type": "declaration_fizzled",
+          "group_count": 1,
           "group_id": "group-0001",
-          "label": "kobold",
-          "label_plural": "kobolds",
+          "group_label": "kobold",
+          "group_label_plural": "kobolds",
+          "item_id": null,
+          "item_names": {},
+          "item_names_plural": {},
+          "reason": "battle.declaration.no_target",
+          "target_id": null,
+          "valuable_names": {},
+          "valuable_phrases": {},
           "visibility": "player"
         },
         {
@@ -8215,7 +7803,7 @@
           "code": "battle.monster.defeated",
           "event_type": "monster_defeated",
           "family_id": "kobold",
-          "group_count": 3,
+          "group_count": 1,
           "group_id": "group-0001",
           "group_label": "kobold",
           "group_label_plural": "kobolds",
@@ -8229,21 +7817,7 @@
           "code": "battle.monster.defeated",
           "event_type": "monster_defeated",
           "family_id": "kobold",
-          "group_count": 3,
-          "group_id": "group-0001",
-          "group_label": "kobold",
-          "group_label_plural": "kobolds",
-          "monster_id": "monster-0002",
-          "outcome": "slain",
-          "template_id": "kobold",
-          "visibility": "player",
-          "xp": 5
-        },
-        {
-          "code": "battle.monster.defeated",
-          "event_type": "monster_defeated",
-          "family_id": "kobold",
-          "group_count": 3,
+          "group_count": 1,
           "group_id": "group-0001",
           "group_label": "kobold",
           "group_label_plural": "kobolds",
@@ -8257,7 +7831,7 @@
           "code": "battle.monster.defeated",
           "event_type": "monster_defeated",
           "family_id": "kobold",
-          "group_count": 3,
+          "group_count": 1,
           "group_id": "group-0001",
           "group_label": "kobold",
           "group_label_plural": "kobolds",
@@ -8271,7 +7845,7 @@
           "code": "battle.monster.defeated",
           "event_type": "monster_defeated",
           "family_id": "kobold",
-          "group_count": 3,
+          "group_count": 1,
           "group_id": "group-0001",
           "group_label": "kobold",
           "group_label_plural": "kobolds",
@@ -8285,12 +7859,12 @@
           "code": "battle.monster.defeated",
           "event_type": "monster_defeated",
           "family_id": "kobold",
-          "group_count": 3,
+          "group_count": 1,
           "group_id": "group-0001",
           "group_label": "kobold",
           "group_label_plural": "kobolds",
           "monster_id": "monster-0006",
-          "outcome": "routed",
+          "outcome": "slain",
           "template_id": "kobold",
           "visibility": "player",
           "xp": 5
@@ -8299,12 +7873,12 @@
           "code": "battle.monster.defeated",
           "event_type": "monster_defeated",
           "family_id": "kobold",
-          "group_count": 3,
+          "group_count": 1,
           "group_id": "group-0001",
           "group_label": "kobold",
           "group_label_plural": "kobolds",
           "monster_id": "monster-0007",
-          "outcome": "routed",
+          "outcome": "slain",
           "template_id": "kobold",
           "visibility": "player",
           "xp": 5
@@ -8313,12 +7887,12 @@
           "code": "battle.monster.defeated",
           "event_type": "monster_defeated",
           "family_id": "kobold",
-          "group_count": 3,
+          "group_count": 1,
           "group_id": "group-0001",
           "group_label": "kobold",
           "group_label_plural": "kobolds",
           "monster_id": "monster-0008",
-          "outcome": "routed",
+          "outcome": "slain",
           "template_id": "kobold",
           "visibility": "player",
           "xp": 5
@@ -8337,7 +7911,7 @@
           "effect_id": "effect-0001",
           "event_type": "condition_removed",
           "player_effect_id": null,
-          "target_dead": true,
+          "target_dead": false,
           "target_id": "monster-0002",
           "target_petrified": false,
           "visibility": "referee"
@@ -8368,7 +7942,7 @@
           "carrying_treasure": false,
           "class_id": "fighter",
           "conditions": [],
-          "current_hp": 60,
+          "current_hp": 57,
           "custom_class": null,
           "extra_languages": [],
           "id": "character-0001",
@@ -8448,7 +8022,7 @@
           "carrying_treasure": false,
           "class_id": "magic_user",
           "conditions": [],
-          "current_hp": 22,
+          "current_hp": 24,
           "custom_class": null,
           "extra_languages": [],
           "id": "character-0002",
@@ -8616,7 +8190,7 @@
       "final_stream_states": {
         "combat": {
           "inc": 83312657916798234072034412174638714825,
-          "state": 213180592536246965535649432805342655161
+          "state": 106616671267598993196651907735921297061
         },
         "effects": {
           "inc": 110921974297112361420962594425958014099,
@@ -8632,7 +8206,7 @@
         },
         "monster_action": {
           "inc": 232247683844531414123441561835532364639,
-          "state": 254659389945146048883244219354653802925
+          "state": 81923210086568402947131668406998206297
         },
         "monster_spawn": {
           "inc": 195782489568695334175882012286215905009,
@@ -8641,7 +8215,7 @@
       },
       "master_seed": 7,
       "party_document": {
-        "engine_version": "2.38.0",
+        "engine_version": "4.1.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -8919,87 +8493,84 @@
         "monster-0002 fails a save versus spells: rolled 9+0, needing 18.",
         "Effect effect-0001 (charm_person) attached to monster-0002.",
         "monster-0002 is charmed.",
-        "character-0001 hits monster-0002 with Sword: rolled 12+0 = 12, needing 12.",
-        "monster-0002 takes 8 damage from character-0001.",
-        "monster-0002 is at 0/2 hit points.",
-        "monster-0002 is dead.",
-        "monster-0002 is killed.",
-        "monster-0002 is at 0/2 hit points.",
-        "Battle round 3 begins.",
-        "Initiative (side): party 5, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, group-0001.",
-        "character-0001 misses monster-0003 with Sword: rolled 5+0 = 5, needing 12.",
-        "character-0002 hits monster-0003 with unarmed: rolled 13+0 = 13, needing 12.",
-        "monster-0003 takes 2 damage from character-0002.",
-        "monster-0003 is at 2/4 hit points.",
-        "monster-0003 hits character-0002 with weapon: rolled 16+0 = 16, needing 10.",
-        "character-0002 takes 4 damage from monster-0003.",
-        "character-0002 is at 25/30 hit points.",
-        "monster-0004 misses character-0001 with weapon: rolled 3+0 = 3, needing 16.",
-        "Battle round 4 begins.",
-        "Initiative (side): party 4, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, group-0001.",
-        "character-0001 hits monster-0003 with Sword: rolled 14+0 = 14, needing 12.",
-        "monster-0003 takes 7 damage from character-0001.",
+        "character-0001 hits monster-0003 with Sword: rolled 12+0 = 12, needing 12.",
+        "monster-0003 takes 8 damage from character-0001.",
         "monster-0003 is at 0/4 hit points.",
         "monster-0003 is dead.",
         "monster-0003 is killed.",
         "monster-0003 is at 0/4 hit points.",
-        "character-0002 misses monster-0004 with unarmed: rolled 10+0 = 10, needing 12.",
-        "monster-0004 misses character-0001 with weapon: rolled 5+0 = 5, needing 16.",
-        "monster-0005 misses character-0001 with weapon: rolled 8+0 = 8, needing 16.",
-        "Battle round 5 begins.",
-        "Initiative (side): party 1, monsters 3. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
-        "monster-0004 misses character-0001 with weapon: rolled 8+0 = 8, needing 16.",
-        "monster-0005 hits character-0002 with weapon: rolled 19+0 = 19, needing 10.",
-        "character-0002 takes 3 damage from monster-0005.",
-        "character-0002 is at 22/30 hit points.",
-        "character-0001 hits monster-0004 with Sword: rolled 18+0 = 18, needing 12.",
-        "monster-0004 takes 7 damage from character-0001.",
+        "Battle round 3 begins.",
+        "Initiative (side): party 5, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, group-0001.",
+        "character-0001 misses monster-0004 with Sword: rolled 5+0 = 5, needing 12.",
+        "character-0002 hits monster-0004 with unarmed: rolled 13+0 = 13, needing 12.",
+        "monster-0004 takes 2 damage from character-0002.",
         "monster-0004 is at 0/2 hit points.",
         "monster-0004 is dead.",
         "monster-0004 is killed.",
         "monster-0004 is at 0/2 hit points.",
-        "character-0002 misses monster-0005 with unarmed: rolled 8+0 = 8, needing 12.",
-        "Battle round 6 begins.",
-        "Initiative (side): party 4, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, group-0001.",
-        "character-0001 hits monster-0005 with Sword: rolled 16+0 = 16, needing 12.",
+        "monster-0005 hits character-0002 with weapon: rolled 16+0 = 16, needing 10.",
+        "character-0002 takes 4 damage from monster-0005.",
+        "character-0002 is at 25/30 hit points.",
+        "monster-0006 misses character-0001 with weapon: rolled 3+0 = 3, needing 16.",
+        "Battle round 4 begins.",
+        "Initiative (side): party 4, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, group-0001.",
+        "character-0001 hits monster-0005 with Sword: rolled 14+0 = 14, needing 12.",
         "monster-0005 takes 7 damage from character-0001.",
         "monster-0005 is at 0/3 hit points.",
         "monster-0005 is dead.",
         "monster-0005 is killed.",
         "monster-0005 is at 0/3 hit points.",
-        "character-0002 misses monster-0006 with unarmed: rolled 1+0 = 1, needing 12.",
-        "Morale check for group-0001 (ML 6): rolled 9, so they flee.",
-        "The 3 kobolds (group-0001) break and run!",
-        "The 3 kobolds (group-0001) are now 65' away.",
+        "character-0002 misses monster-0006 with unarmed: rolled 10+0 = 10, needing 12.",
+        "Morale check for group-0001 (ML 6): rolled 4, so they fight on.",
+        "monster-0006 misses character-0002 with weapon: rolled 3+0 = 3, needing 10.",
+        "monster-0007 misses character-0001 with weapon: rolled 10+0 = 10, needing 16.",
+        "Battle round 5 begins.",
+        "Initiative (side): party 2, monsters 5. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
+        "monster-0006 hits character-0001 with weapon: rolled 17+0 = 17, needing 16.",
+        "character-0001 takes 3 damage from monster-0006.",
+        "character-0001 is at 57/60 hit points.",
+        "monster-0007 misses character-0002 with weapon: rolled 8+0 = 8, needing 10.",
+        "character-0001 hits monster-0006 with Sword: rolled 14+0 = 14, needing 12.",
+        "monster-0006 takes 7 damage from character-0001.",
+        "monster-0006 is at 0/1 hit points.",
+        "monster-0006 is dead.",
+        "monster-0006 is killed.",
+        "monster-0006 is at 0/1 hit points.",
+        "character-0002 misses monster-0007 with unarmed: rolled 3+0 = 3, needing 12.",
+        "Battle round 6 begins.",
+        "Initiative (side): party 4, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, group-0001.",
+        "character-0001 hits monster-0007 with Sword: rolled 12+0 = 12, needing 12.",
+        "monster-0007 takes 7 damage from character-0001.",
+        "monster-0007 is at 0/1 hit points.",
+        "monster-0007 is dead.",
+        "monster-0007 is killed.",
+        "monster-0007 is at 0/1 hit points.",
+        "character-0002 hits monster-0008 with unarmed: rolled 19+0 = 19, needing 12.",
+        "monster-0008 takes 1 damage from character-0002.",
+        "monster-0008 is at 2/3 hit points.",
+        "monster-0008 hits character-0002 with weapon: rolled 18+0 = 18, needing 10.",
+        "character-0002 takes 1 damage from monster-0008.",
+        "character-0002 is at 24/30 hit points.",
         "Battle round 7 begins.",
-        "Initiative (side): party 5, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, group-0001.",
-        "character-0001 closes to 45' from the 3 kobolds (group-0001).",
-        "character-0002 closes to 25' from the 3 kobolds (group-0001).",
-        "character-0003 closes to 25' from the 3 kobolds (group-0001).",
-        "character-0004 closes to 45' from the 3 kobolds (group-0001).",
-        "The 3 kobolds (group-0001) are now 125' away.",
-        "Battle round 8 begins.",
-        "Initiative (side): party 5, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, group-0001.",
-        "character-0001 closes to 85' from the 3 kobolds (group-0001).",
-        "character-0002 closes to 45' from the 3 kobolds (group-0001).",
-        "character-0003 closes to 45' from the 3 kobolds (group-0001).",
-        "character-0004 closes to 85' from the 3 kobolds (group-0001).",
-        "The 3 kobolds (group-0001) are now 185' away.",
-        "Battle round 9 begins.",
         "Initiative (side): party 2, monsters 3. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
-        "The 3 kobolds (group-0001) are now 245' away.",
-        "The 3 kobolds (group-0001) get away.",
+        "monster-0008 misses character-0001 with weapon: rolled 2+0 = 2, needing 16.",
+        "character-0001 hits monster-0008 with Sword: rolled 18+0 = 18, needing 12.",
+        "monster-0008 takes 2 damage from character-0001.",
+        "monster-0008 is at 0/3 hit points.",
+        "monster-0008 is dead.",
+        "monster-0008 is killed.",
+        "monster-0008 is at 0/3 hit points.",
+        "character-0002 finds nothing left to strike in the kobold (group-0001), and makes no attack.",
         "The battle is won.",
         "monster-0001 (kobold) is slain.",
-        "monster-0002 (kobold) is slain.",
         "monster-0003 (kobold) is slain.",
         "monster-0004 (kobold) is slain.",
         "monster-0005 (kobold) is slain.",
-        "monster-0006 (kobold) is routed.",
-        "monster-0007 (kobold) is routed.",
-        "monster-0008 (kobold) is routed.",
+        "monster-0006 (kobold) is slain.",
+        "monster-0007 (kobold) is slain.",
+        "monster-0008 (kobold) is slain.",
         "Effect effect-0001 (charm_person) on monster-0002 is released.",
-        "monster-0002's body is no longer charmed.",
+        "monster-0002 is no longer charmed.",
         "The encounter ends (victory)."
       ]
     }

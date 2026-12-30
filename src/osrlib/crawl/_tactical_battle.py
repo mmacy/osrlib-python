@@ -164,9 +164,13 @@ def _sides(session, present: dict[str, Square], mover_id: str) -> tuple[dict[str
 
 
 def _able(session, combatant_id: str) -> bool:
-    """Whether a combatant is in the fight: not dead, paralysed, turned to stone, or asleep."""
+    """Whether the combatant can fight. A charm takes only monsters and NPCs out of the fight."""
     creature = _creature(session, combatant_id)
-    return creature is not None and not incapacitated(creature)
+    return (
+        creature is not None
+        and not incapacitated(creature)
+        and (_is_member(session, combatant_id) or not has_condition(creature, Condition.CHARMED))
+    )
 
 
 def _neighbours(battlefield: Battlefield, square: Square) -> list[Square]:

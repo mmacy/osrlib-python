@@ -30,6 +30,7 @@ from osrlib.core.tactical import Square
 from osrlib.crawl._tactical_battle import (
     _FAR,
     _MELEE_FEET,
+    _able,
     _Aim,
     _engaged_with,
     _group_of,
@@ -768,7 +769,7 @@ def _npc_declarations(session, grid: TacticalBattle, held: bool) -> tuple[dict[s
         if group.fled or _fleeing(session, group):
             continue
         living = [creature for creature in _living_monsters(session, group) if _npc(creature)]
-        able = [npc for npc in living if npc.id in present and not incapacitated(npc) and not _by_table(session, npc)]
+        able = [npc for npc in living if npc.id in present and _able(session, npc.id) and not _by_table(session, npc)]
         chosen: dict[str, NpcCast] = {}
         for npc in able:
             cure = _npc_cure(session, grid, npc, [other for other in living if other.id in present])
@@ -863,7 +864,7 @@ def _held_for_cure(session, grid: TacticalBattle, npc_id: str) -> bool:
             continue
         caster = session.combatant(caster_id)
         group = _group_of(session, caster_id)
-        if caster is None or group is None or incapacitated(caster) or _by_table(session, caster):
+        if caster is None or group is None or not _able(session, caster_id) or _by_table(session, caster):
             continue
         if _fleeing(session, group) or not any(
             copy.spell_id == cast.spell_id and not copy.reversed for copy in caster.memorized_spells

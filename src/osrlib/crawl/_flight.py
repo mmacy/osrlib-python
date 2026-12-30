@@ -73,9 +73,7 @@ def _run(session) -> list[Event]:
     chance = evasion_chance(
         _sight(session).look.terrain,
         fleeing=len(session.party.living_members()),
-        pursuers=sum(
-            not cannot_move(monster) for group in pursuers for monster in battle._living_monsters(session, group)
-        ),
+        pursuers=sum(not cannot_move(monster) for group in pursuers for monster in battle._opponents(session, group)),
         fleeing_rate=encounter._party_run_rate(session),
         pursuit_rate=_pursuit_rate(session, pursuers),
         fleeing_surprised=state.party_surprised,

@@ -1021,6 +1021,34 @@ class TestIdentifiedArmCombatFacts:
 
 
 class TestMoraleAndEnds:
+    def test_a_charmed_goblin_stops_fighting_and_only_its_companion_keeps_the_battle_open(self):
+        session = battle_session(count=2, distance=5, seed=1)
+        session.battle.monsters_hold_rounds = 1
+        first, second = session.encounter.groups[0].monster_ids
+
+        def charm(target):
+            cast = BattleDeclaration(
+                character_id=prepare_spell(session, "charm_person", level=1),
+                action="cast",
+                spell_id="charm_person",
+                spell_mode="charm",
+                targets=(target,),
+            )
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(cast,))))
+            assert result.accepted, result.rejections
+            assert any(event.code == "combat.save.failed" and event.target_id == target for event in result.events)
+            return result
+
+        charm(first)
+        assert has_condition(session.combatant(first), Condition.CHARMED)
+        result = session.execute(ResolveBattleRound(declarations=hold_all(session)))
+        assert {event.attacker_id for event in result.events if event.code.startswith("combat.attack.")} == {second}
+
+        result = charm(second)
+        assert "battle.ended.victory" in [event.code for event in result.events]
+        assert session.battle is session.encounter is None
+        assert not session.defeated_monsters
+
     def test_skeletons_never_check_morale(self):
         session = battle_session(template_id="skeleton", count=3, distance=5, seed=10)
         gid = group_id(session)
