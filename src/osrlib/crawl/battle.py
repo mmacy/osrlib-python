@@ -9979,12 +9979,12 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
     """Return why the rules refuse an NPC adventurer's cast with the targets and distance it resolves with.
 
     `NpcPartyPolicy` picks a spell only when this is empty, so it never declares a cast that can't be made, and
-    `_resolve_npc_cast` checks the same thing when the cast comes up. The target's own check comes first (see
-    `_npc_target_rejection`), and then `validate_cast`. The call reads state and takes no draw.
+    `_resolve_npc_cast` checks the same thing when the cast comes up. The area and target checks come first (see
+    `_npc_cast_obstacle`), and then `validate_cast`. The call reads state and takes no draw.
     """
     from osrlib.core.spells import caster_profile
 
-    refused = _npc_target_rejection(session, npc, target)
+    refused = _npc_cast_obstacle(session, npc, target)
     if refused is not None:
         return [refused]
     targets, distance = _npc_cast_targets(session, npc, group, mode, target)
@@ -9997,6 +9997,17 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
         context=_spells._cast_context(session, targets, in_combat=True, distance_feet=distance),
         ledger=session.ledger,
     )
+
+
+def _npc_cast_obstacle(session, npc, target) -> Rejection | None:
+    """Check the caster's location and target both at declaration and when the NPC casts."""
+    from osrlib.crawl._tactical_magic import _silenced
+
+    grid = session.battle.grid if session.battle is not None else None
+    silenced = _silenced(session, grid, npc.id) if grid is not None else _spells._in_stationary_silence(session)
+    if silenced:
+        return Rejection(code="magic.cast.silenced_area", params={"caster": npc.id})
+    return _npc_target_rejection(session, npc, target)
 
 
 def _npc_target_rejection(session, npc, target) -> Rejection | None:
@@ -10059,7 +10070,7 @@ def _resolve_npc_cast(
         distance_feet=distance,
         target_retreating=target is not None and target.id in retreating,
     )
-    refused = _npc_target_rejection(session, npc, target)
+    refused = _npc_cast_obstacle(session, npc, target)
     rejections = (
         [refused]
         if refused is not None
