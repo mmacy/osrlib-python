@@ -5700,8 +5700,8 @@ class Wait(Command):
 
     An encounter must be open. The monsters' stance is their reaction to the party:
     `attacks`, `hostile`, `uncertain`, `indifferent`, or `friendly`. Waiting spends a round
-    to see what the monsters do. Monsters whose stance is `uncertain` roll a new reaction,
-    and `hostile` monsters attack once their patience runs out. Wandering monsters whose stance is
+    to see what the monsters do. Monsters whose stance is `uncertain` roll a new reaction unless
+    the stance is fixed. Hostile monsters attack once their patience runs out. Wandering monsters whose stance is
     `indifferent` or `friendly` go their way when the party waits, so the encounter ends as `departed`,
     unless a `SpawnMonsters` has added a group to them.
     Calm monsters of any other kind stay, and [`PartWays`][osrlib.crawl.commands.PartWays] ends the
@@ -5734,7 +5734,7 @@ class Wait(Command):
         The encounter round's events, with an
         [`EncounterRoundPassedEvent`][osrlib.crawl.events.EncounterRoundPassedEvent] that tells the
         players the round passed and the monsters' stance. Calm wandering monsters leave
-        instead, and the encounter ends. Monsters whose stance is `uncertain` roll a new
+        instead, and the encounter ends. Unless their stance is fixed, `uncertain` monsters roll a new
         reaction ([`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], and a
         [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] when it changes).
         Battle opens when the monsters attack, or when `hostile` monsters run out of
