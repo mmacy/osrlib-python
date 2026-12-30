@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Read the `DoorEvent` after `OpenDoor` or `ForceDoor` before moving. The first discovery of a stuck door or a lock is accepted, leaves the door shut and costs no time, and `EdgeView.door_stuck` and `door_locked` show what the party learned ([#1109](https://github.com/mmacy/osrlib-python/pull/1109)).
+
 ## [4.2.0] - 2026-12-29
 
 ### Fixed

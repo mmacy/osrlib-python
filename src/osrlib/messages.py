@@ -950,6 +950,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.door.forced": lambda event: (
         f"{event.character_id} forces the door {event.direction} of ({event.x}, {event.y}) open."
     ),
+    "exploration.door.locked": lambda event: f"The door {event.direction} of ({event.x}, {event.y}) is locked.",
     "exploration.door.stuck": lambda event: (
         f"The door {event.direction} of ({event.x}, {event.y}) won't budge"
         + (f". {event.character_id} strains in vain" if event.character_id else "")

@@ -1081,6 +1081,8 @@ EDGE_VIEW_KEYS = {
     "kind",
     "door_open",
     "door_wedged",
+    "door_stuck",
+    "door_locked",
     "door_held",
     "door_wizard_locked",
     "trap_state",

@@ -145,7 +145,7 @@ class TestTheFlagOff:
         open_by(session, way)
         assert not door(session).unstuck
         shut(session)
-        assert refusal(session.execute(OpenDoor(direction=EAST))) == "exploration.door.stuck"
+        assert codes(session.execute(OpenDoor(direction=EAST))) == ["exploration.door.stuck"]
         assert attempt(session).accepted
 
     def test_a_save_from_osrlib_2_35_0_loads_with_the_flag_off_and_the_forced_door_stuck(self):
@@ -161,7 +161,7 @@ class TestTheFlagOff:
         played = forced_and_shut(None)
         played.opening = None  # A migrated save has none.
         assert session_state(session) == session_state(played)
-        assert refusal(session.execute(OpenDoor(direction=EAST))) == "exploration.door.stuck"
+        assert codes(session.execute(OpenDoor(direction=EAST))) == ["exploration.door.stuck"]
 
 
 def open_by(session: GameSession, way: str) -> None:
@@ -246,13 +246,15 @@ class TestThePartyFreesTheDoor:
         cast(session, "knock")
         shut(session)
         assert session.execute(SetDoorState(**VAULT_DOOR, unlocked=False)).accepted
-        assert refusal(session.execute(OpenDoor(direction=EAST))) == "exploration.door.locked"
+        assert codes(session.execute(OpenDoor(direction=EAST))) == ["exploration.door.locked"]
         assert refusal(attempt(session)) == "exploration.door.not_stuck"
+        assert session.execute(SetDoorState(**VAULT_DOOR, unlocked=True)).accepted
+        assert door(session).lock_observation is None
 
     def test_a_hold_the_party_doesn_t_know_of_plays_as_a_stuck_door_until_it_ends(self):
         session = forced_and_shut(STAY)
         assert session.execute(SetDoorState(**VAULT_DOOR, held_turns=1, hold_caster_level=9)).accepted
-        assert refusal(session.execute(OpenDoor(direction=EAST))) == "exploration.door.stuck"
+        assert codes(session.execute(OpenDoor(direction=EAST))) == ["exploration.door.stuck"]
         assert "exploration.door.stuck" in codes(attempt(session))
         session.advance_rounds(ROUNDS_PER_TURN)
         assert_free(session)
@@ -267,7 +269,7 @@ class TestTheReferee:
         assert session.execute(SetDoorState(**VAULT_DOOR, open=True)).accepted
         assert not door(session).unstuck
         assert session.execute(SetDoorState(**VAULT_DOOR, open=False)).accepted
-        assert refusal(session.execute(OpenDoor(direction=EAST))) == "exploration.door.stuck"
+        assert codes(session.execute(OpenDoor(direction=EAST))) == ["exploration.door.stuck"]
 
     def test_a_freed_door_the_referee_shuts_stays_free_until_the_referee_makes_it_stick(self):
         session = vault()
@@ -276,7 +278,7 @@ class TestTheReferee:
         assert door(session).unstuck
         result = session.execute(SetDoorState(**VAULT_DOOR, unstuck=False))
         assert result.accepted and result.events == ()
-        assert refusal(session.execute(OpenDoor(direction=EAST))) == "exploration.door.stuck"
+        assert codes(session.execute(OpenDoor(direction=EAST))) == ["exploration.door.stuck"]
         force(session)
         shut(session)
         assert_free(session)
@@ -284,7 +286,9 @@ class TestTheReferee:
     @pytest.mark.parametrize("ruleset", [None, STAY], ids=["off", "on"])
     def test_the_referee_frees_a_door_under_either_setting(self, ruleset):
         session = vault(ruleset)
+        assert codes(session.execute(OpenDoor(direction=EAST))) == ["exploration.door.stuck"]
         assert session.execute(SetDoorState(**VAULT_DOOR, unstuck=True)).accepted
+        assert not door(session).known_stuck
         assert not door(session).open
         assert_free(session)
 

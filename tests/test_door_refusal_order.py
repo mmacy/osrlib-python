@@ -36,11 +36,12 @@ from osrlib.crawl.commands import (
     SetFlag,
 )
 from osrlib.crawl.dungeon import Direction, DoorSpec, door_ref
+from osrlib.crawl.events import DoorEvent
 from osrlib.crawl.gates import FlagEqualsCondition, GateSpec, HasItemCondition
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
-from osrlib.persistence import save_game
+from osrlib.persistence import load_game, save_game
 from positions_fixtures import character
 from world_pairs import run_pair
 
@@ -120,13 +121,25 @@ def cast(session: GameSession, spell_id: str) -> None:
 @pytest.mark.parametrize("locked", [True, False])
 def test_opening_a_stuck_door_hears_stuck_whether_or_not_it_is_locked(locked):
     session = game(DoorSpec(stuck=True, locked=locked))
-    assert refused_unchanged(session, OpenDoor(direction=EAST)) == ["exploration.door.stuck"]
+    command = OpenDoor(direction=EAST)
+    before = save_game(session)
+    assert session.preview(command) == ()
+    assert save_game(session) == before
+    clock, draws = session.clock.rounds, session.streams.export_states()
+    result = session.execute(command)
+    assert result.accepted and (session.clock.rounds, session.streams.export_states()) == (clock, draws)
+    (event,) = result.events
+    assert (event.code, event.visibility, event.direction) == ("exploration.door.stuck", Visibility.PLAYER, "east")
+    session = load_game(save_game(session))
+    edge = session.view(Visibility.PLAYER).explored[0].edges[EAST_DOOR]
+    assert edge.door_stuck and not edge.door_open and not edge.door_locked
+    assert refused_unchanged(session, command) == ["exploration.door.stuck"]
     assert picks(session)[member(session, "Tam")] == ()
 
 
 def test_the_key_holder_hears_stuck_too_and_the_key_does_not_turn():
     session = game(DoorSpec(stuck=True, locked=True, key_item_id="iron_spikes"), key="iron_spikes")
-    assert refused_unchanged(session, OpenDoor(direction=EAST)) == ["exploration.door.stuck"]
+    assert session.execute(OpenDoor(direction=EAST)).events[0].code == "exploration.door.stuck"
     assert not session.dungeon_state.door(f"vault:1:{EAST_DOOR}").unlocked
 
 
@@ -146,11 +159,19 @@ def test_forcing_a_locked_door_that_is_not_stuck_turns_no_key():
     assert not session.dungeon_state.door(f"vault:1:{EAST_DOOR}").unlocked
 
 
-def test_forcing_a_locked_stuck_door_is_refused_as_locked_and_with_the_key_the_attempt_goes_ahead():
+def test_forcing_a_locked_stuck_door_finds_the_lock_and_with_the_key_the_attempt_goes_ahead():
     session = game(DoorSpec(stuck=True, locked=True))
-    assert refused_unchanged(session, ForceDoor(direction=EAST, character_id=member(session, "Hild"))) == [
-        "exploration.door.locked"
-    ]
+    command = ForceDoor(direction=EAST, character_id=member(session, "Hild"))
+    assert session.execute(OpenDoor(direction=EAST)).accepted
+    draws = session.streams.export_states()
+    assert session.execute(command).events[0].code == "exploration.door.locked"
+    assert session.streams.export_states() == draws and not session.noise_since_check
+    edge = session.view(Visibility.PLAYER).explored[0].edges[EAST_DOOR]
+    assert edge.door_stuck and edge.door_locked
+    assert refused_unchanged(session, command) == ["exploration.door.locked"]
+    cast(session, "knock")
+    edge = session.view(Visibility.PLAYER).explored[0].edges[EAST_DOOR]
+    assert edge.door_open and not edge.door_stuck and not edge.door_locked
     keyed = game(DoorSpec(stuck=True, locked=True, key_item_id="iron_spikes"), key="iron_spikes")
     result = keyed.execute(ForceDoor(direction=EAST, character_id=member(keyed, "Hild")))
     assert result.accepted
@@ -166,12 +187,13 @@ def test_a_gate_refuses_before_the_lock_is_read(locked):
     ]
     assert session.execute(SetFlag(key="bell_rung", value=True)).accepted
     opened = session.execute(OpenDoor(direction=EAST))
-    assert codes(opened) == (["exploration.door.locked"] if locked else [])
+    assert opened.events[0].code == ("exploration.door.locked" if locked else "exploration.door.opened")
 
 
 def test_a_toll_gate_keeps_its_item_when_the_lock_refuses():
     toll = GateSpec(condition=HasItemCondition(item_id="iron_spikes", consumes=True))
     session = game(DoorSpec(locked=True, requires=toll), key="iron_spikes")
+    assert session.execute(OpenDoor(direction=EAST)).events[0].code == "exploration.door.locked"
     assert refused_unchanged(session, OpenDoor(direction=EAST)) == ["exploration.door.locked"]
 
 
@@ -272,15 +294,13 @@ def door_steps(session: GameSession, rng: random.Random, count: int = 16) -> lis
 
 
 def learns(first, second) -> bool:
-    """A command teaches the party about the lock once a door command is accepted in either world.
+    """Only a pick or a shove can reach the lock in these pairs of worlds.
 
-    A refusal is never a meeting: every door in these pairs is stuck, gated, or held, so a refusal that differs between
-    the worlds is the tell this issue removed.
+    Every door is stuck, gated, or held. Compare the first OpenDoor discovery as well as every refusal, so a
+    difference in either one gives the lock away and fails the test.
     """
     for result in (first, second):
-        if result.accepted and any(
-            getattr(event, "code", "").startswith("exploration.door.") for event in result.events
-        ):
+        if result.accepted and any(isinstance(event, DoorEvent) and event.character_id for event in result.events):
             return True
     return False
 

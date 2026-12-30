@@ -284,7 +284,7 @@ class TestPickingLocks:
         # The command gives the view's answer, and the pick at the door with no lock is how the party learns (#473).
         north = session.execute(PickLock(character_id=THIEF, direction=Direction.NORTH))
         assert [event.code for event in north.events] == ["exploration.door.not_locked"]
-        assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == "exploration.door.locked"
+        assert session.execute(OpenDoor(direction=Direction.EAST)).events[0].code == "exploration.door.locked"
 
     def test_an_open_door_gets_the_answer_the_command_gives(self):
         # The players can see that an open door isn't locked, so the view checks it as the command does.

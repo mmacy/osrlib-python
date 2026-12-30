@@ -148,6 +148,7 @@ class TestRejectionPurity:
         session.execute(EnterDungeon(dungeon_id="delve"))
         session.execute(MoveParty(direction=Direction.EAST))
         session.execute(MoveParty(direction=Direction.EAST))  # (2,0): the stuck door lies south
+        assert session.execute(OpenDoor(direction=Direction.SOUTH)).events[0].code == "exploration.door.stuck"
         before = json.loads(json.dumps(session_state(session)))
         refusals = [
             OpenDoor(direction=Direction.SOUTH),  # stuck
@@ -168,7 +169,7 @@ class TestRejectionPurity:
         session.execute(EnterDungeon(dungeon_id="delve"))
         session.execute(MoveParty(direction=Direction.EAST))
         session.execute(MoveParty(direction=Direction.EAST))
-        assert not session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+        assert not session.execute(CloseDoor(direction=Direction.SOUTH)).accepted
         assert not session.execute(MoveParty(direction=Direction.SOUTH)).accepted
         assert session.dungeon_state.doors == {}
 

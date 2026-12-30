@@ -506,7 +506,7 @@ _OTHER = {
     "MemberRecord": "player_effect_ids refused_by town",
     "PartyState": "player_effect_ids death_records deprivation reputation last_prepared_sleep fallen needed",
     "PartyLocation": "kind dungeon_id facing town_id",
-    "DoorState": "wizard_lock_caster_id wizard_lock_pick_failures",
+    "DoorState": "lock_observation wizard_lock_caster_id wizard_lock_pick_failures",
     "GeneratedCache": "cell_ref treasure_types origin lair_area_ref",
     "KeyedGroupState": "monster_ids member_treasure stance",
     "DungeonState": (

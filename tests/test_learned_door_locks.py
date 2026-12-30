@@ -187,7 +187,7 @@ def test_opening_the_door_teaches_the_same_thing():
 
 
 def test_forcing_a_stuck_door_teaches_it_even_when_the_door_holds():
-    """`ForceDoor` refuses a locked door, so an attempt that fails still shows the door has no lock."""
+    """A lock stops a shove before the roll, so a failed roll still shows the door has no lock."""
     adventure = vault_adventure(east_door=DoorSpec(stuck=True))
     for seed in range(1, 60):
         session = vault_session(seed=seed, adventure=adventure)
@@ -199,6 +199,8 @@ def test_forcing_a_stuck_door_teaches_it_even_when_the_door_holds():
         raise AssertionError("no seed failed to force the door")
 
     assert not level(session).edges[EAST_DOOR].door_open
+    assert level(session).edges[EAST_DOOR].door_stuck
+    assert not level(session).edges[EAST_DOOR].door_locked
     assert picks(session, EAST_DOOR)[THIEF] == NOT_LOCKED
 
 
@@ -216,13 +218,11 @@ def test_a_referee_lock_on_a_door_with_no_lock_leaves_the_record():
 
 
 def test_a_referee_lock_on_a_picked_door_offers_the_pick_again():
-    for seed in range(1, 200):
-        session = vault_session(seed=seed)
-        result = session.execute(PickLock(character_id=THIEF, direction=Direction.EAST))
-        if any(event.code == "exploration.door.unlocked" for event in result.events):
-            break
-    else:
-        raise AssertionError("no seed picked the lock")
+    session = vault_session(seed=3)
+    assert session.execute(OpenDoor(direction=Direction.EAST)).events[0].code == "exploration.door.locked"
+    result = session.execute(PickLock(character_id=THIEF, direction=Direction.EAST))
+    assert any(event.code == "exploration.door.unlocked" for event in result.events)
+    assert not level(session).edges[EAST_DOOR].door_locked
     assert picks(session, EAST_DOOR)[THIEF] == NOT_LOCKED
 
     assert session.execute(
@@ -231,7 +231,7 @@ def test_a_referee_lock_on_a_picked_door_offers_the_pick_again():
 
     assert not session.dungeon_state.doors[EAST_REF].known_not_locked
     assert picks(session, EAST_DOOR)[THIEF] == ()
-    assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == "exploration.door.locked"
+    assert session.execute(OpenDoor(direction=Direction.EAST)).events[0].code == "exploration.door.locked"
 
 
 def _twins(*, light: bool) -> tuple[GameSession, GameSession]:

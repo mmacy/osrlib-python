@@ -1497,6 +1497,13 @@ class EdgeView(_Model):
     passage's destination."""
     door_open: bool | None = None
     """Whether the door stands open. `None` on an edge that is not a door."""
+    door_stuck: bool | None = None
+    """True if the party found this door stuck, including a hold it doesn't recognize. False means no such
+    discovery, so the door may still stick. Opening it clears the mark. `None` on other edges and older views."""
+    door_locked: bool | None = None
+    """True if the party found a lock barring this door. A failed pick counts, even at a hidden wizard lock.
+    False leaves the lock uncertain. Unlocking or opening the door clears the mark. `None` on other edges
+    and older views. The party can discover both a stuck door and a lock on it."""
     door_wedged: bool | None = None
     """Whether the door has been wedged with an iron spike. `None` on an edge that is not
     a door."""
@@ -1616,7 +1623,7 @@ class EdgeView(_Model):
     door, and, for a door with no lock, when a thief's `PickLock` finds no lock, when an
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens the door, or when a
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor] tries the door while it's stuck, whether or not it gives, because
-    both refuse a locked door. The session records
+    neither opens a locked door without its key. The session records
     the last three in [`DoorState.known_not_locked`][osrlib.crawl.dungeon.DoorState.known_not_locked], so the answer
     survives a save and a replay and stays after the door is shut. A `PickLock` at a door with no lock that the party
     hasn't learned about is accepted: it rolls nothing, spends no time, and reports
@@ -1624,7 +1631,7 @@ class EdgeView(_Model):
     started open, or that the referee opened, teaches the party nothing. A referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] that sets `unlocked` to false locks a door with a lock again,
     and the map then offers the pick again. It can't lock a door with no lock, so the party's record stays. An
-    `OpenDoor` refused with `exploration.door.locked` is how the player learns that the door is locked. The steps run
+    `OpenDoor` that finds the door locked reports `exploration.door.locked` to the party. The steps run
     in the command's order, so a thief at a door known to have no lock gets `exploration.lock.not_locked` even in the
     dark, and a thief at a door the party hasn't learned about gets `exploration.action.requires_light` in the dark,
     whether the door has a lock or not.
@@ -6878,6 +6885,8 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                     edges[key_text] = EdgeView(
                         kind="door",
                         door_open=door_open,
+                        door_stuck=not door_open and state is not None and state.known_stuck,
+                        door_locked=not door_open and state is not None and state.lock_observation is not None,
                         door_wedged=bool(state.wedged) if state is not None else False,
                         door_held=state is not None and state.known_held and _held(session, state),
                         door_wizard_locked=state is not None

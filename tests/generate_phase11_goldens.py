@@ -7,8 +7,8 @@ accepted commands:
 - the key-gated door refuses with its authored text, then opens once the key is
   out of the niche and handed to the *last* member in marching order (any
   member's pack satisfies the gate), with its success beat in the transcript;
-- the reliquary's locked-and-gated door refuses on its gate first, then on its
-  lock once the seal is in hand, then opens when a referee undoes the lock;
+- the reliquary's gate refuses first. With the seal in hand the party discovers
+  the lock, tries it again and opens the door when a referee undoes the lock;
 - the ferryman's stair takes a token per crossing and refuses once the tokens run
   out: the level-triggered rule, proved by the same command refusing later;
 - the sanctum door refuses for everyone until a referee sets it open, admits the
@@ -85,6 +85,7 @@ SCRIPT: tuple[tuple[Command, str | None], ...] = (
     (OpenDoor(direction=Direction.EAST), "exploration.door.gate_refused"),
     (MoveParty(direction=Direction.WEST), None),
     # The seal is in hand, and now the lock alone bars the way.
+    (OpenDoor(direction=Direction.SOUTH), None),
     (OpenDoor(direction=Direction.SOUTH), "exploration.door.locked"),
     (SetDoorState(dungeon_id="warren", level_number=1, x=2, y=0, direction=Direction.SOUTH, unlocked=True), None),
     # Lock undone and seal in hand: both layers satisfied at last.

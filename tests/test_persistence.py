@@ -494,9 +494,17 @@ class TestSchemaFiveRenamesTheAbstractBattle:
             document["payload"]["ruleset"]["combat_mode"] = combat_mode
         return document
 
-    def test_a_range_track_ruleset_loads_as_abstract_and_plays_on(self):
-        session, _ = drive_session()
+    def legacy_session(self, ruleset: Ruleset | None = None) -> GameSession:
+        """Play the same commands with the information a 2.38.0 save could keep."""
+        session, _ = drive_session(ruleset=ruleset)
         session.opening = None  # A migrated save has none.
+        door = session.dungeon_state.doors["delve:1:2,1:north"]
+        assert door.known_stuck  # The last shove failed. Older saves didn't record that observation.
+        door.known_stuck = False
+        return session
+
+    def test_a_range_track_ruleset_loads_as_abstract_and_plays_on(self):
+        session = self.legacy_session()
         restored = load_game(self.schema_four("range_track"))
         assert restored.ruleset.combat_mode == "abstract"
         assert session_state(restored) == session_state(session)
@@ -508,8 +516,7 @@ class TestSchemaFiveRenamesTheAbstractBattle:
     @pytest.mark.parametrize("combat_mode", ["tactical", None], ids=["tactical", "absent"])
     def test_a_ruleset_without_the_old_value_loads_unchanged(self, combat_mode):
         ruleset = Ruleset(combat_mode="tactical") if combat_mode else Ruleset()
-        session, _ = drive_session(ruleset=ruleset)
-        session.opening = None
+        session = self.legacy_session(ruleset)
         document = self.schema_four(combat_mode)
         payload = copy.deepcopy(document["payload"])
         assert migrate_4_to_5(payload) == payload
@@ -518,8 +525,7 @@ class TestSchemaFiveRenamesTheAbstractBattle:
         assert session_state(restored) == session_state(session)
 
     def test_a_save_in_the_middle_of_an_abstract_battle_loads_and_plays_on(self):
-        session, _ = drive_session()
-        session.opening = None  # A migrated save has none.
+        session = self.legacy_session()
         assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=10)).accepted
         assert session.execute(EngageBattle()).accepted
         assert session.mode is SessionMode.BATTLE

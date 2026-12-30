@@ -383,7 +383,10 @@ class TestGatedCommands:
     def test_the_stuck_and_open_refusals_precede_the_gate_and_the_lock_follows_it(self, door_fields, expected):
         """The lock is read last, so a gated door's refusal says nothing about its lock (#537)."""
         session = door_gate_session(KEY_GATE, **door_fields)
-        assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == expected
+        command = OpenDoor(direction=Direction.EAST)
+        if door_fields.get("stuck"):
+            assert session.execute(command).events[0].code == expected
+        assert session.execute(command).rejections[0].code == expected
 
     def test_force_door_checks_the_gate_before_the_noise_and_the_roll(self):
         session = door_gate_session(KEY_GATE, stuck=True)
@@ -409,7 +412,7 @@ class TestGatedCommands:
         # The gate met, the lock is the one obstacle left (#537).
         locked.execute(GrantItem(character_id="character-0001", item_id="brass_key"))
         assert (
-            locked.execute(ForceDoor(character_id="character-0001", direction=Direction.EAST)).rejections[0].code
+            locked.execute(ForceDoor(character_id="character-0001", direction=Direction.EAST)).events[0].code
             == "exploration.door.locked"
         )
         unstuck = door_gate_session(KEY_GATE)
@@ -493,7 +496,7 @@ class TestGatedCommands:
             "exploration.door.gate_refused"
         )
         session.execute(GrantItem(character_id="character-0002", item_id="brass_key"))
-        assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == "exploration.door.locked"
+        assert session.execute(OpenDoor(direction=Direction.EAST)).events[0].code == "exploration.door.locked"
         session.execute(
             SetDoorState(dungeon_id="gate", level_number=1, x=0, y=0, direction=Direction.EAST, unlocked=True)
         )
@@ -615,7 +618,7 @@ class TestConsumption:
     def test_a_refused_gate_takes_nothing(self):
         session = door_gate_session(TOLL_GATE, locked=True)
         session.execute(GrantItem(character_id="character-0001", item_id="toll_token"))
-        assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == "exploration.door.locked"
+        assert session.execute(OpenDoor(direction=Direction.EAST)).events[0].code == "exploration.door.locked"
         assert carried(session.member("character-0001"), "toll_token") == 1
 
     def test_wedging_a_door_now_reports_the_spike(self):

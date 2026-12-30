@@ -459,17 +459,17 @@ class DoorSpec(_Model):
     doors, which sets `discovered` in the door's [`DoorState`][osrlib.crawl.dungeon.DoorState]. Until then the party
     can't open it, listen at it, or walk through it, and the player view shows the edge as a wall."""
     stuck: bool = False
-    """Whether the door is stuck shut. The session refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor]
-    on a stuck door, so the party has to force it open with
+    """Whether the door is stuck shut. [`OpenDoor`][osrlib.crawl.commands.OpenDoor] reveals a stuck door
+    on the first try and refuses later tries. The party can force the door open with
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. Forcing is a Strength-based roll, and it makes
     noise whether or not it works. The session refuses `ForceDoor` on a door that isn't stuck. A stuck door is stuck
     again each time it shuts, until [`DoorState.unstuck`][osrlib.crawl.dungeon.DoorState.unstuck] is true. Play sets
     that the first time the door is forced under
     [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck]."""
     locked: bool = False
-    """Whether the door is locked. The session refuses both [`OpenDoor`][osrlib.crawl.commands.OpenDoor]
-    and [`ForceDoor`][osrlib.crawl.commands.ForceDoor] on a locked door until it is unlocked, by a
-    thief's [`PickLock`][osrlib.crawl.commands.PickLock], by the key that `key_item_id` names, or by a referee's
+    """Whether the door is locked. [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] report a lock the first time it blocks them. Unlock it with a
+    thief's [`PickLock`][osrlib.crawl.commands.PickLock], the key that `key_item_id` names, or a referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState]. A door that is both locked and stuck has to
     be unlocked and then forced."""
     starts_open: bool = False
@@ -479,8 +479,8 @@ class DoorSpec(_Model):
     requires: GateSpec | None = None
     """A gate on opening the door, or `None` for a door that opens without one. A gate
     ([`GateSpec`][osrlib.crawl.gates.GateSpec]) is a condition, like carrying a key, that the
-    session checks each time the party tries to open or force the door. The session checks it last,
-    after every other reason to refuse the command. It is separate from `locked`: to open a locked door with a gate,
+    session checks each time the party tries to open or force the door. The session checks it before
+    the lock, after checking whether the door sticks. It is separate from `locked`: to open a locked door with a gate,
     the party has to unlock it and meet the gate's condition. [`PickLock`][osrlib.crawl.commands.PickLock] deals only
     with the lock, and [`SetDoorState`][osrlib.crawl.commands.SetDoorState] changes the door without
     checking the gate. The gate guards opening the door, not passing through it, so the party walks
@@ -495,7 +495,7 @@ class DoorSpec(_Model):
 
     While any member carries the key, [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor] pass the lock check. The key counts in a dead member's pack too,
-    as a gate's item does, so a key that rides a corpse still opens its door. When the command is accepted, the
+    as a gate's item does, so a key that rides a corpse still opens its door. When the key turns, the
     door's [`DoorState.unlocked`][osrlib.crawl.dungeon.DoorState.unlocked] becomes true, and a
     [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` comes before the door's other
     event. Its `character_id` is the member who turns the key: the first member in marching order who carries it,
@@ -516,8 +516,8 @@ class DoorSpec(_Model):
     door with no wizard lock. Any door can have one, with or without `locked`.
 
     The OSE SRD's *wizard lock* "magically locks a door" for good. [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
-    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] refuse the door with `exploration.door.locked`, as they refuse a
-    locked door, unless a living member is a magic-using character, one whose class casts arcane spells, at least 3
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] report `exploration.door.locked`, as for an ordinary
+    lock, unless a living member is a magic-using character, one whose class casts arcane spells, at least 3
     levels above this level. A thief can't pick a wizard lock, and a *knock* opens the door without ending the lock.
     The session copies the level into the door's
     [`DoorState.wizard_lock_level`][osrlib.crawl.dungeon.DoorState.wizard_lock_level] the first time play touches the
@@ -3193,6 +3193,8 @@ class DoorState(_Model):
         unlocked: Whether a locked door has been unlocked.
         unstuck: Whether a stuck door has been freed for good.
         opened_by_party: Whether the party opened it.
+        known_stuck: Whether an attempt showed the party that the door was stuck.
+        lock_observation: What the party knew of a *wizard lock* when it found the door locked.
         known_not_locked: Whether the party has learned that a door with no lock isn't locked.
         held_until_round: The game round at which a *hold portal* on the door ends.
         hold_caster_level: The level of the caster of the *hold portal*.
@@ -3235,12 +3237,19 @@ class DoorState(_Model):
     it, so a door that starts open, or that a referee opened, stays open. A monster that opens the door, in a chase or
     in a tactical battle, and a [`SetDoorState`][osrlib.crawl.commands.SetDoorState] that opens a shut door clear it, so
     the door stays open behind the party even when the party had opened it before."""
+    known_stuck: bool = Field(default=False, exclude_if=not_)
+    """Whether the party found the door stuck. A hidden *hold portal* gives the same impression.
+    Opening the door clears the observation. The door may stick again once it shuts."""
+    lock_observation: Literal["locked", "under_wizard_lock"] | None = Field(default=None, exclude_if=is_none)
+    """What the party knew when it first found this door locked. A hidden *wizard lock* looks like any other lock
+    (`"locked"`). Only a discovery made under a known *wizard lock* (`"under_wizard_lock"`) clears when
+    that spell ends. Unlocking or opening the door clears either observation."""
     known_not_locked: bool = False
     """Whether the party has learned that this door, which has no lock, isn't locked. A thief's
     [`PickLock`][osrlib.crawl.commands.PickLock] that finds no lock sets it, and so does an
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] that opens the door or a
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor] attempt at a stuck door, whether or not the door gives, because
-    both commands refuse a locked door. A [`CloseDoor`][osrlib.crawl.commands.CloseDoor] sets it too, because the
+    both checks stop at a lock. A [`CloseDoor`][osrlib.crawl.commands.CloseDoor] sets it too, because the
     party saw the open door's edge as it shut it. Only a door whose
     [`DoorSpec.locked`][osrlib.crawl.dungeon.DoorSpec.locked] is false gets it, and nothing clears it, because a
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] can't lock such a door. For a door with a lock, `unlocked`
@@ -3261,7 +3270,7 @@ class DoorState(_Model):
     the party knew of the hold, and a referee event otherwise.
 
     A hold the party knows of refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and `ForceDoor` with
-    `exploration.door.held`. A hold the party doesn't know of plays as a stuck door: `OpenDoor` is refused with
+    `exploration.door.held`. A hold the party doesn't know of plays as a stuck door. `OpenDoor` reports
     `exploration.door.stuck`, and a `ForceDoor` is accepted and fails, with the noise and the
     `exploration.door.stuck` event of a failed attempt, after the roll a stuck door gets, whose result is ignored, so
     the hold never moves a draw. A member at least 3 levels above
