@@ -54,7 +54,7 @@ Fix or file every noticed non-crash defect—never leave one unrecorded.
 
 - **Version bumps:** Edit `pyproject.toml` and run `uv lock`—nothing else. **Never regenerate golden files for a version bump**; golden comparisons normalize `engine_version`, and goldens retain the producing engine's stamp.
 - **Changelog:** Any PR changing user-visible behavior adds its `CHANGELOG.md` bullet in the same PR—1–2 sentences on the user impact, ending with the PR link. Leave existing bullets untouched; put details in the PR description, docs, or adaptations register.
-- **Runbook:** Follow `.claude/skills/release/SKILL.md` for release tags (`release.yml`), local dry runs, and recovery.
+- **Runbook:** Follow `.agents/skills/release/SKILL.md` for release tags (`release.yml`), local dry runs, and recovery.
 
 ## Licensing
 

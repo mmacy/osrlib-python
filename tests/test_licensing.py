@@ -113,7 +113,7 @@ class TestLiveSrdAddress:
                 continue
             try:
                 text = (REPO / name).read_text(encoding="utf-8")
-            except UnicodeDecodeError, FileNotFoundError:
+            except UnicodeDecodeError, FileNotFoundError, IsADirectoryError:
                 continue
             for line in text.splitlines():
                 if _LIVE_HOST not in _ARCHIVED_ADDRESS.sub("", line):

@@ -33,7 +33,7 @@ roots = ["tools/__init__.py", "tools/srd_compile/**"]
 
 # Prose that no test, check, or site build reads.
 [[prose]]
-paths = ["AGENTS.md", "CLAUDE.md", ".claude/**", "docs/**/phase-*-plan.md", "docs/**/docstring-audit.md"]
+paths = ["AGENTS.md", "CLAUDE.md", ".agents/**", ".claude/**", "docs/**/phase-*-plan.md", "docs/**/docstring-audit.md"]
 
 [[prose]]
 paths = ["README.md"]

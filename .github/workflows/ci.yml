@@ -20,6 +20,7 @@ on:
     paths-ignore: &unpublished-docs
       - AGENTS.md
       - CLAUDE.md
+      - ".agents/**"
       - ".claude/**"
       - "docs/**/phase-*-plan.md"
       - "docs/**/docstring-audit.md"
