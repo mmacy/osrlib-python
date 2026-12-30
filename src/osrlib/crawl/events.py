@@ -4420,6 +4420,9 @@ class MemberAddedEvent(Event):
     The players' copy keeps it, as the mark that the class in `class_id` is the one shown to the players and that
     `level` is withheld: the copy has this class in `class_id` too, and `0` in `level`, which a client doesn't
     show. Test this field, not the level, because a level of 0 can be a real level."""
+    previous_kind: MemberKind | None = Field(default=None, exclude_if=not_)
+    """The member's kind when they stayed behind. Compare it with `kind` when a retainer
+    returns without their employer. `None` for a new member or an older log."""
     returned: bool = Field(default=False, exclude_if=not_)
     """Whether the member was in the party before, stayed behind in a town, and has now come back with a
     [`Rejoin`][osrlib.crawl.commands.Rejoin] or a [`CarryOn`][osrlib.crawl.commands.CarryOn]. A
@@ -4435,9 +4438,9 @@ class MemberAddedEvent(Event):
 class MemberRemovedEvent(Event):
     """A member left the party during play.
 
-    Remove the member from the marching order on screen. Check [`PlayerView.away`][osrlib.crawl.views.PlayerView.away]
-    to see whether they can return. [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] adds them there
-    unless the party has fallen. [`CarryOn`][osrlib.crawl.commands.CarryOn] reports `left_behind` for every
+    Remove the member from the marching order on screen. Check `waits_in_town` to see whether they can return.
+    [`LeaveBehind`][osrlib.crawl.commands.LeaveBehind] lets a member wait unless the party has fallen.
+    [`CarryOn`][osrlib.crawl.commands.CarryOn] reports `left_behind` for every
     member of the fallen party, all of whom leave permanently.
 
     Other departures include [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
@@ -4489,6 +4492,9 @@ class MemberRemovedEvent(Event):
     """The id of the member whose removal took this one out of the party too: the employer of a
     retainer who left because the employer did. `None` for the member the command named, and on
     an event from a log written before the field existed."""
+    waits_in_town: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Whether the member joined [`PlayerView.away`][osrlib.crawl.views.PlayerView.away]. `False` means they
+    left for good. `None` means an older event didn't record the answer."""
     reason: MemberLeaveReason = MemberLeaveReason.REMOVED
     """Why the member left, as a [`MemberLeaveReason`][osrlib.crawl.party.MemberLeaveReason]: `removed` for a
     `RemoveMember`, the retainers it takes out included, `deserted` for a retainer who fled after a failed loyalty

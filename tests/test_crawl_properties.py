@@ -1138,6 +1138,10 @@ TACTICAL_VIEW_KEYS = {
 
 PLAYER_VIEW_KEYS = {
     "expedition_open",
+    "expedition_members",
+    "award_survivors",
+    "victory_pending",
+    "fallen_members",
     "party_fallen",
     "adventure_name",
     "adventure_description",
@@ -1164,6 +1168,7 @@ PLAYER_VIEW_KEYS = {
     "town_dismiss_rejections",
     "promote_rejections",
     "town_leave_behind_rejections",
+    "town_rejoin_rejections",
     "town_recruit",
     "town_roll_recruit_rejections",
     "town_enrol_recruit_rejections",

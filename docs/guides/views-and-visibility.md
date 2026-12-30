@@ -197,8 +197,16 @@ The session answers an offer with a 2d6 roll that only the referee sees, so the 
 
 Show [`PlayerView.away`][osrlib.crawl.views.PlayerView.away] separately from the marching order. Both views list characters in departure order, including dead and petrified members. Both show them as they left. The game resolves the time away on return, so a character who left alive can come back dead.
 
-- Players get an [`AwayView`][osrlib.crawl.views.AwayView] with the character's ID, name, class ID and name, kind, conditions, and `dead` flag. A companion under referee control still appears under their disguise. Use the ID to [bring someone back in town](retainers-and-companions.md#leave-a-character-in-town). Refresh the view for their current condition.
+- Players get an [`AwayView`][osrlib.crawl.views.AwayView] with the character's ID, name, class ID and name, kind, level, conditions, and `dead` flag. `town_id` and `town_name` identify where they wait when the game or campaign knows the town. A companion under referee control still appears under their disguise with `level=None`. Use the ID to [bring someone back in town](retainers-and-companions.md#leave-a-character-in-town). Refresh the view for their current condition.
 - [`RefereeView.away`][osrlib.crawl.views.RefereeView.away] contains copies of the full [`MemberRecord`][osrlib.crawl.states.MemberRecord] for each character, including the sheet, effects, town key, and round of departure. These records can reveal secrets.
+
+Read `waits_in_town` on [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent] to tell a departure for good from a character waiting in town. When a member returns, compare `previous_kind` with `kind` on [`MemberAddedEvent`][osrlib.crawl.events.MemberAddedEvent]. A retainer can return as a player character.
+
+### Show what remains of a trip
+
+- `expedition_members` names participants still in the party or waiting in town. `award_survivors` lists the living members who would split a positive return award now. A waiting participant must rejoin and survive to share it.
+- `victory_pending` means the party has completed a concluding quest and still needs a safe return to a winning town with no trip open. Only the referee sees `winning_quests`, the active quests that can win on completion right now.
+- When `party_fallen` is true, `fallen_members` lists the remaining members whose rescue can lift the fall. A later recruit can't lift it. If the list is empty, nobody remains to rescue.
 
 If `party_fallen` is true when play ends, check [who can carry on](campaigns.md#when-the-campaign-ends) before you close the game. The departure conditions alone can't tell you.
 

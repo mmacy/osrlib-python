@@ -611,7 +611,7 @@ A retainer returns to the same employer on the same terms, including outstanding
 
 ### Handle a refusal in town
 
-Check [`PlayerView.town_leave_behind_rejections`][osrlib.crawl.views.PlayerView.town_leave_behind_rejections] by member ID before offering `LeaveBehind`. For either command, inspect `result.rejections` if `result.accepted` is false.
+Check [`PlayerView.town_leave_behind_rejections`][osrlib.crawl.views.PlayerView.town_leave_behind_rejections] by member ID before offering `LeaveBehind` and [`PlayerView.town_rejoin_rejections`][osrlib.crawl.views.PlayerView.town_rejoin_rejections] by waiting character ID before offering `Rejoin`. In town an empty tuple means the game accepts that order. For either command, inspect `result.rejections` if `result.accepted` is false.
 
 | Command | Code | What to do |
 | --- | --- | --- |

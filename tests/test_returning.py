@@ -340,12 +340,14 @@ class TestReturningMode:
                 assert codes(result.rejections) == ["session.command.wrong_mode"], command_class.__name__
         for visibility in Visibility:
             assert back.view(visibility).mode == "returning"
+        assert back.view(Visibility.REFEREE).winning_quests == ()
         assert session_state(back) == before
         assert codes(back.check_hand_off()) == ["session.hand_off.still_playing"]
         loaded = load_game(copied(back))
         assert session_state(loaded) == before
         play(loaded, ResumeAdventure())
         play(back, ResumeAdventure())
+        assert back.view(Visibility.REFEREE).winning_quests == ("last",)
         assert session_state(loaded) == session_state(back)
 
     def test_the_clock_stands_still_until_the_party_resumes(self):

@@ -1809,6 +1809,9 @@ def test_each_town_has_its_own_features_people_and_triggers():
     assert view.location == PartyLocation(kind="town", town_id="bell") and view.town_name == "Bell"
     assert view.town_applicants == () and view.town_features[0].uses[0].label == "Drink in bell"
     assert refused(game, in_alder) == "exploration.feature.unknown"
+    (waiting_mage,) = view.away
+    assert (waiting_mage.id, waiting_mage.town_id, waiting_mage.town_name) == (MAGE, "alder", "Alder")
+    assert view.town_rejoin_rejections[MAGE] == game.preview(Rejoin(character_id=MAGE))
     assert refused(game, Rejoin(character_id=MAGE)) == "party.rejoin.other_town"
     play(game, drink(game), SeekRetainers())
     assert [person.level for person in game.view("player").town_applicants if person.name == "Hild"] == [1]
@@ -2129,7 +2132,15 @@ def test_a_save_from_3_1_loads_unchanged_and_replays_with_town_meals():
     assert document["engine_version"] == "3.1.0"
     game = load_game(document)
     assert save_game(game)["payload"] == document["payload"]
-    # Replay uses current rules. The only difference is the four rations Brenna ate in town under 3.1.
+    # Replay records that Elara and Sable waited in town and that Elara was a player character before returning.
+    # Keep comparing the full event log, with only these facts added to the expected events.
+    for event in document["payload"]["run"]["event_log"]:
+        if event["event_type"] == "member_removed":
+            event["waits_in_town"] = True
+        elif event["event_type"] == "member_added" and event.get("returned"):
+            event["previous_kind"] = "player_character"
+    game = load_game(document)
+    # Under 3.1 Brenna ate four rations in town. Today's town provides meals.
     rations = game.member("character-0005").inventory.carried_item("rations_standard")
     assert rations.quantity == 3
     rations.quantity = 7

@@ -3463,7 +3463,7 @@ class GameSession:
         events: list[Event] = []
         if trip is None:
             return events
-        survivors = [member for member in self.party.living_members() if member.id in trip.members]
+        survivors = _expeditions._award_survivors(self)
         monster_xp = sum(record.xp for record in trip.defeated_monsters)
         treasure_xp = _pay._treasure_gain_cp(self) // 100
         _end_expedition(self)
@@ -4843,7 +4843,8 @@ def _depart(
     state = session.party_state
     record = state._take_member(member_id, town=session._town_key)
     record.refused_by = _forget_refusals(session, member_id)
-    if reason in _STAYS_IN_TOWN and not state.fallen:
+    waits_in_town = reason in _STAYS_IN_TOWN and not state.fallen
+    if waits_in_town:
         state.away = [*state.away, record]
     _retire_member_id(session, member_id)
     events.append(
@@ -4853,6 +4854,7 @@ def _depart(
             given_to=given_to,
             removed_with=removed_with,
             reason=reason,
+            waits_in_town=waits_in_town,
         )
     )
     events.extend(

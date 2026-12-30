@@ -5,6 +5,7 @@ all use `_settle_expedition`. A temporary visit to town leaves the trip open. A 
 rescue before it can settle the trip or win. Leaving the adventure ends the session, from town or from the road.
 """
 
+from osrlib.core.character import Character
 from osrlib.core.events import Event
 from osrlib.core.ruleset import XpAwardTiming
 from osrlib.core.validation import Rejection
@@ -52,6 +53,14 @@ def _town_enter_dungeon_rejections(session) -> tuple[Rejection, ...]:
 
 
 # ---------------------------------------------------------------------------- settling
+
+
+def _award_survivors(session) -> list[Character]:
+    """Living members still with the party who took part in the open trip, in marching order."""
+    trip = session.party_state.expedition
+    if trip is None:
+        return []
+    return [member for member in session.party.living_members() if member.id in trip.members]
 
 
 def _settle_expedition(session) -> list[Event]:
@@ -142,16 +151,34 @@ def _win_by_completion(session, command: CompleteQuest, completed_round: int) ->
 def _win_if_home(session) -> list[Event]:
     """Win the adventure if its concluding quest is complete and the party is back in town with no trip open."""
     state = session.adventure_state
-    if (
-        state.concluded_by is None
-        or state.won_round is not None
-        or session.mode is not SessionMode.TOWN
-        or not _town_wins(session)
-        or session.party_state.expedition is not None
-        or not _can_carry_on(session)
-    ):
+    if state.concluded_by is None or state.won_round is not None or not _home_to_win(session):
         return []
     return _win(session)
+
+
+def _home_to_win(session) -> bool:
+    """Whether a concluding quest would count as a win on return at this moment."""
+    return (
+        session.mode is SessionMode.TOWN
+        and _town_wins(session)
+        and session.party_state.expedition is None
+        and _can_carry_on(session)
+    )
+
+
+def _winning_quests(session) -> tuple[str, ...]:
+    """The referee's active quests whose completion would call for victory immediately."""
+    if session.adventure_state.won_round is not None or session.mode not in CompleteQuest.allowed_modes:
+        return ()
+    home = _home_to_win(session)
+    return tuple(
+        quest.id
+        for quest in session.adventure.quests
+        if quest.concludes_adventure
+        and (state := session.quests.get(quest.id)) is not None
+        and state.status == "active"
+        and (home or _wins_here(session, quest))
+    )
 
 
 def _town_wins(session) -> bool:

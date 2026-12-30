@@ -93,7 +93,9 @@ def test_every_secret_stays_out_of_both_player_views():
     assert referee.runs[0].opening_digest == campaign.runs[0].opening_digest
     player = campaign.view(PLAYER)
     party = campaign.party_state.view()
-    assert referee.party == player.party == party
+    assert referee.party == player.party
+    assert player.party.away == (party.away[0].model_copy(update={"town_name": game.adventure.town.name}),)
+    assert player.party.model_copy(update={"away": party.away}) == party
     assert [member.kind for member in party.members] == [
         MemberKind.PLAYER_CHARACTER,
         MemberKind.RETAINER,
@@ -370,7 +372,10 @@ def test_campaign_rules_and_away_disguises():
     player = campaign.view(PLAYER).party
     live = game.view(PLAYER)
     assert player.away == live.away and player.away[0].class_id == "fighter"
-    assert player == campaign.party_state.view(ruleset=game.ruleset)
+    standalone = campaign.party_state.view(ruleset=game.ruleset)
+    assert player.away[0].town_name == game.adventure.town.name
+    assert standalone.away == (player.away[0].model_copy(update={"town_name": ""}),)
+    assert player.model_copy(update={"away": standalone.away}) == standalone
     basic = campaign.party_state.view().members[0]
     assert player.members[0].encumbrance.mode == "detailed"
     assert player.members[0].encumbrance == live.party[0].encumbrance
