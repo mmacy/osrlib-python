@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A rest in town leaves the party’s rations untouched. The town provides food and water whenever a new day begins there ([#1096](https://github.com/mmacy/osrlib-python/pull/1096)).
+- A trap or hazard that inflicts `Condition.DEAD` now reduces its victims to zero hit points, reports their deaths and ends the game if the party falls ([#1095](https://github.com/mmacy/osrlib-python/pull/1095)).
+- When basilisks surprise the party, only the front rank saves, once for the whole group. Friendly basilisks and those more than 30 feet away cause no surprise gaze ([#1097](https://github.com/mmacy/osrlib-python/pull/1097)).
+
 ## [4.1.0] - 2026-12-27
 
 ### Added

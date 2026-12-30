@@ -1171,11 +1171,12 @@ class TestTwoTrappedAreas:
         assert [roll.passed for roll in rolls] == [True, False]  # this seed's dice: a spring, then a miss
         assert session.dungeon_state.sprung_traps == ["double:1:inner"]  # the spring was the far side's
 
-    def test_a_party_wipe_ends_the_opening(self):
+    @pytest.mark.parametrize("effect", [TrapEffect(kills=True), TrapEffect(condition=Condition.DEAD)])
+    def test_a_party_wipe_ends_the_opening(self, effect):
         # The far trap gasses everyone; the near trap has no living victim left,
         # so its die never rolls, this crashed with IndexError before the guard.
         session = self.build(
-            self.blade(TrapEffect(kills=True), affects="party"),
+            self.blade(effect, affects="party"),
             self.blade(TrapEffect(damage_dice="1d4")),
             seed=SEED_INNER_SPRINGS,
         )
@@ -1183,6 +1184,9 @@ class TestTwoTrappedAreas:
         result = session.execute(OpenDoor(direction=Direction.EAST))
         assert result.accepted
         assert not session.party.living_members()
+        assert all(member.current_hp == 0 for member in session.party.members)
+        assert tuple(event.target_id for event in result.events if event.code == "combat.death.died") == PARTY
+        assert session.mode is SessionMode.GAME_OVER
         rolls = [event for event in result.events if getattr(event, "kind", None) == "trap_spring"]
         assert len(rolls) == 1
         clone = RngStream.restore(before)
@@ -1608,13 +1612,13 @@ class TestProvisions:
         ]
         assert pack(session, THIEF) == (5, 0)
 
-    def test_in_town_a_member_with_no_ration_is_fed_without_taking_a_companions(self):
+    def test_a_rest_in_town_feeds_everyone_without_using_packed_rations(self):
         session = shared_session()
-        grant_rations(session, THIEF, standard=3)
-        events = exploration.consume_provisions(session)
-        assert meals(events) == [(member_id, "consumed", None) for member_id in PARTY]
-        assert all(event.code == "exploration.provisions.consumed" for event in events)
-        assert pack(session, THIEF) == (2, 0)
+        grant_rations(session, THIEF, standard=5, iron=2)
+        result = session.execute(Rest(kind="day", days=28))
+        assert result.accepted
+        assert meals(result.events) == [(member_id, "consumed", None) for member_id in PARTY] * 28
+        assert pack(session, THIEF) == (5, 2)
 
     def test_a_food_event_names_the_companion_whose_ration_it_was(self):
         shared = ProvisionsEvent(

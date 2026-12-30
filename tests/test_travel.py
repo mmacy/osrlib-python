@@ -472,7 +472,7 @@ HORSES = 149
 ZOMBIES = 24
 """A seed whose first group is surprised and doesn't surprise the party."""
 BASILISKS = 40
-"""A seed whose first check comes eleven hours out. Its basilisks surprise the party, and their gaze takes everyone."""
+"""A seed whose first check comes eleven hours out. Two basilisks surprise the party at 90 feet."""
 
 
 NORTHEAST = Travel(direction="northeast")
@@ -655,11 +655,14 @@ class TestTheDaysCheck:
         ended = play(game, Rest(kind="day", days=3))[-1]
         assert (ended.reason, ended.days, game.mode) == ("interrupted", 0, SessionMode.ENCOUNTER)
 
-    def test_a_check_can_end_the_party_in_its_camp(self):
+    def test_the_surprise_gaze_doesnt_triple_its_range_outdoors(self):
         game = start(crypt(chance=6), seed=BASILISKS)
-        play(game, SetOut(), Rest(kind="night"))
-        assert game.mode is SessionMode.GAME_OVER
-        assert game.party_state.fallen == [LEAD, SECOND, THIRD, MAGE]
+        events = play(game, SetOut(), Rest(kind="night"))
+        started = next(event for event in events if event.code == "encounter.started")
+        assert started.party_surprised and started.monster_name == "basilisk" and started.distance_feet == 90
+        assert game.mode is SessionMode.ENCOUNTER and game.encounter.stance == "indifferent"
+        assert not any(event.code.startswith("combat.save.") for event in events)
+        assert not game.party_state.fallen
         survives_a_save_and_a_replay(game)
 
 
@@ -2120,10 +2123,14 @@ def test_a_save_that_puts_the_party_in_two_places_is_refused():
             load_game(document)
 
 
-def test_a_save_from_3_1_loads_and_plays_the_same():
+def test_a_save_from_3_1_loads_unchanged_and_replays_with_town_meals():
     """Its party hired a named candidate, used a feature of its town, made two trips, and left a member in town."""
     document = json.loads((Path(__file__).parent / "saves" / "home_3.1.0.json").read_text(encoding="utf-8"))
     assert document["engine_version"] == "3.1.0"
     game = load_game(document)
     assert save_game(game)["payload"] == document["payload"]
+    # Replay uses current rules. The only difference is the four rations Brenna ate in town under 3.1.
+    rations = game.member("character-0005").inventory.carried_item("rations_standard")
+    assert rations.quantity == 3
+    rations.quantity = 7
     survives_a_save_and_a_replay(game)

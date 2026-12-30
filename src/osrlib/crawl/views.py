@@ -3460,9 +3460,10 @@ class RestView(_Model):
     """The dice each member in `heals` rolls for hit points, `"1d3"`, or `None` when `heals` is empty."""
     feedings: int = 0
     """How many times the party eats and drinks during the rest. The session feeds the party at the start of each new
-    day of the clock, so a full day has one feeding, and a shorter rest has one when it runs past that moment. Compare
-    it with [`SuppliesView.food_days`][osrlib.crawl.views.SuppliesView.food_days] to warn a party whose food is
-    running out."""
+    day of the clock, so a full day has one feeding, and a shorter rest has one when it runs past that moment. The town
+    supplies every meal during a rest there. Elsewhere, compare this count with
+    [`SuppliesView.food_days`][osrlib.crawl.views.SuppliesView.food_days]
+    to warn a party whose food is running out."""
     can_be_interrupted: bool = False
     """Whether monsters can interrupt the rest. It's true for every rest in a dungeon or on the road and false in town.
     It says nothing about how likely that is here, or whether it will happen."""
