@@ -25,6 +25,7 @@ from osrlib.crawl.commands import (
     HoldUntilEncounterEnds,
     JoinParty,
     LeaveAdventure,
+    LeaveBehind,
     PlaceParty,
     PurchaseHealing,
     SessionMode,
@@ -198,6 +199,7 @@ class TestSettlingATrip:
         session = play(ruleset=Ruleset(xp_award_timing=XpAwardTiming.IMMEDIATE))
         run(session, SetRetainer(member_id=FOURTH, employer_id=LEAD), ENTER)
         run(session, GrantCoins(character_id=LEAD, coins=Coins(gp=70)))
+        assert session.view(Visibility.PLAYER).award_survivors == ()
         events = run(session, HOME)
         assert not of(events, AdventureXpAwardEvent)
         assert [event.share_cp for event in of(events, TreasureShareDueEvent)] == [1000]
@@ -209,9 +211,13 @@ class TestWhoSharesInATrip:
         session = play()
         run(session, ENTER, GrantCoins(character_id=LEAD, coins=Coins(gp=400)), TOWN, AddMember(character=newcomer()))
         run(session, SetRetainer(member_id=NEWCOMER, employer_id=LEAD))
+        view = session.view(Visibility.PLAYER)
+        assert NEWCOMER not in view.expedition_members
         events = run(session, EndExpedition())
         (award,) = of(events, AdventureXpAwardEvent)
         assert (award.treasure_xp, award.share, award.survivors) == (400, 100, (LEAD, SECOND, THIRD, FOURTH))
+        assert view.award_survivors == award.survivors
+        assert session.view(Visibility.PLAYER).expedition_members == ()
         assert [event.character_id for event in of(events, XpAwardedEvent)] == [LEAD, SECOND, THIRD, FOURTH]
         assert not of(events, TreasureShareDueEvent)
         # They have nothing to settle, so the party can set out again.
@@ -238,6 +244,20 @@ class TestWhoSharesInATrip:
 
 
 class TestWinningOnTheReturn:
+    def test_the_referee_sees_which_completions_can_win_and_players_see_the_pending_return(self):
+        session = play(ending("last"), ending("now", wins_on="completion"), ending("side", concludes_adventure=False))
+        assert session.view(Visibility.REFEREE).winning_quests == ("last", "now")
+        assert session.view(Visibility.REFEREE).model_dump(mode="json")["winning_quests"] == ["last", "now"]
+        assert "winning_quests" not in session.view(Visibility.PLAYER).model_dump()
+        run(session, ENTER, TOWN)
+        assert session.view(Visibility.REFEREE).winning_quests == ("now",)
+        assert not session.view(Visibility.PLAYER).victory_pending
+        run(session, SetFlag(key="last", value=1))
+        assert reloaded(session).view(Visibility.PLAYER).victory_pending
+        run(session, EndExpedition())
+        assert not session.view(Visibility.PLAYER).victory_pending
+        assert session.view(Visibility.REFEREE).winning_quests == ()
+
     def test_play_goes_on_until_the_party_is_home_and_paid(self):
         session = play(ending())
         events = run(
@@ -485,7 +505,9 @@ class TestAFallenParty:
         assert session.party_state.fallen == [LEAD, SECOND, THIRD, FOURTH]
         assert session.party_state.expedition is not None
         run(session, AddMember(character=newcomer()))
-        assert session.view(Visibility.PLAYER).party_fallen
+        run(session, LeaveBehind(character_id=THIRD))
+        view = session.view(Visibility.PLAYER)
+        assert view.party_fallen and view.fallen_members == (LEAD, SECOND, FOURTH)
         for command in (ENTER, EndExpedition(), DELVE):
             assert refusal(session, command) == "party.fallen"
         (rejection,) = session.view(Visibility.PLAYER).town_enter_dungeon_rejections
@@ -502,6 +524,7 @@ class TestAFallenParty:
         fall(session, NEWCOMER)
         assert session.mode is SessionMode.GAME_OVER
         assert session.party_state.fallen == [LEAD, SECOND, THIRD, FOURTH]
+        assert session.view(Visibility.PLAYER).fallen_members == (LEAD, SECOND, THIRD, FOURTH)
         run(session, TOWN)
         raise_dead(session, NEWCOMER)
         assert refusal(session, ENTER) == "party.fallen"

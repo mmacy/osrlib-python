@@ -46,7 +46,7 @@ from osrlib.crawl.commands import SessionMode
 from osrlib.crawl.party import Party, _anyone_standing
 from osrlib.crawl.session import GameSession, _canonical
 from osrlib.crawl.states import AdventureState, ChartNote, Journey, PartyState, RegionState, SettingState
-from osrlib.crawl.views import CampaignAdventureView, CampaignRunView, CampaignView, ChartView, _chart_view
+from osrlib.crawl.views import CampaignAdventureView, CampaignRunView, CampaignView, ChartView, _chart_view, _party_view
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError, StartRefused
 
@@ -848,10 +848,20 @@ class Campaign(_Model):
             for entry in self.adventures
             if referee or entry.key in opened
         }
+        # Only match a waiting character's town against places this campaign has opened. A party
+        # imported from another campaign can bring records from towns this one has never seen.
+        towns: dict[str, tuple[str | None, str]] = {}
+        if self.setting is None:
+            towns = {entry.key: (None, entry.adventure.town.name) for entry in self.adventures if entry.key in opened}
+        else:
+            for place in self.setting.towns:
+                key = _journey._town_key(self.setting.id, place.id)
+                if key in self.setting_state.towns:
+                    towns[key] = (place.id, place.town.name)
         return CampaignView(
             id=self.id,
             name=self.name,
-            party=self.party_state.view(ruleset=self.ruleset),
+            party=_party_view(self.party_state, self.ruleset, towns=towns),
             adventures=tuple(adventures.values()),
             runs=tuple(
                 CampaignRunView(

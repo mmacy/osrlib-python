@@ -752,7 +752,7 @@ class TestOutsideABattle:
             "session.member.removed",
         ]
         assert result.events[-1] == MemberRemovedEvent(
-            character_id=MAGE, name="Elara", reason=MemberLeaveReason.DESERTED
+            character_id=MAGE, name="Elara", reason=MemberLeaveReason.DESERTED, waits_in_town=False
         )
         assert [member.id for member in session.party.members] == [LEAD, THIEF, CLERIC]
         assert session.party.retainers == []
@@ -769,7 +769,7 @@ class TestOutsideABattle:
         ended = session.execute(EndEncounter(outcome="departed"))
         assert ended.accepted
         assert [event for event in ended.events if isinstance(event, MemberRemovedEvent)] == [
-            MemberRemovedEvent(character_id=MAGE, name="Elara", reason=MemberLeaveReason.DESERTED)
+            MemberRemovedEvent(character_id=MAGE, name="Elara", reason=MemberLeaveReason.DESERTED, waits_in_town=False)
         ]
 
 

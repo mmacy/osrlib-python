@@ -695,6 +695,8 @@ def test_one_trip_between_adventures_to_a_win_and_a_return_in_the_other_town():
     assert campaign.check_open("second") == () and save_campaign(campaign) == before
     view = campaign.view("player")
     assert view.at == "0302" and view.town_id is None
+    (waiting,) = view.party.away
+    assert (waiting.id, waiting.town_id, waiting.town_name) == (MAGE, "alder", "Alder")
     assert [(site.adventure, site.at) for site in view.chart.sites] == [("first", "0302")]
     assert "The tomb" not in view.model_dump_json() and "0402" not in view.model_dump_json()
     game = listening(campaign.open("second", seed=9))

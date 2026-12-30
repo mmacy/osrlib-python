@@ -325,6 +325,9 @@ class TestWhoTheyComeBackAs:
         play(game, SetRetainer(member_id=MAGE, employer_id=SECOND, loyalty=9, owed_cp=700), *fell(MAGE))
         terms = game.party.retainer_record(MAGE)
         play(game, LeaveBehind(character_id=MAGE), LeaveBehind(character_id=SECOND))
+        reasons = game.view(Visibility.PLAYER).town_rejoin_rejections
+        assert reasons[SECOND] == ()
+        assert reasons[MAGE] == game.preview(Rejoin(character_id=MAGE))
         assert_refused(game, Rejoin(character_id=MAGE), "party.rejoin.employer_away", character=MAGE, employer=SECOND)
         play(game, Rejoin(character_id=SECOND), Rejoin(character_id=MAGE))
         assert game.party.retainer_record(MAGE) == terms
@@ -332,7 +335,12 @@ class TestWhoTheyComeBackAs:
     def test_a_retainer_whose_employer_is_gone_for_good_is_owed_nothing(self):
         game = town()
         play(game, SetRetainer(member_id=MAGE, employer_id=SECOND, loyalty=9, owed_cp=700), *fell(MAGE))
-        play(game, LeaveBehind(character_id=MAGE), RemoveMember(character_id=SECOND), Rejoin(character_id=MAGE))
+        events = play(
+            game, LeaveBehind(character_id=MAGE), RemoveMember(character_id=SECOND), Rejoin(character_id=MAGE)
+        )
+        assert [event.waits_in_town for event in events if isinstance(event, MemberRemovedEvent)] == [True, False]
+        (returned,) = [event for event in events if isinstance(event, MemberAddedEvent)]
+        assert (returned.previous_kind, returned.kind) == (MemberKind.RETAINER, MemberKind.PLAYER_CHARACTER)
         assert game.party.kind_of(MAGE) is MemberKind.PLAYER_CHARACTER and game.party.retainers == []
 
     def test_a_living_player_character_needs_a_place_in_the_party(self):
@@ -367,7 +375,11 @@ class TestWhoTheyComeBackAs:
             play(game, PlaceParty(location=PartyLocation(kind="town")))
             trip = game.party_state.expedition.model_copy(deep=True)
             if leaves:
-                play(game, LeaveBehind(character_id=MAGE), Rejoin(character_id=MAGE))
+                play(game, LeaveBehind(character_id=MAGE))
+                view = game.view(Visibility.PLAYER)
+                assert MAGE in view.expedition_members and MAGE not in view.award_survivors
+                play(game, Rejoin(character_id=MAGE))
+                assert MAGE in game.view(Visibility.PLAYER).award_survivors
                 assert game.party_state.expedition == trip
             play(game, EndExpedition())
             awards.append(([member.xp for member in game.party.members], game.party.retainer_record(SECOND).owed_cp))
@@ -410,6 +422,9 @@ class TestTheView:
             True,
         ), "the disguise holds: she is a thief"
         assert (mage.id, mage.class_id, mage.dead) == (MAGE, "magic_user", False)
+        assert guide.level is None and mage.level == game.party_state.away[1].character.level
+        assert mage.town_id is None and mage.town_name == game.adventure.town.name
+        assert game.party_state.view().away[1].town_name == ""
         referee = game.view(Visibility.REFEREE)
         assert list(referee.away) == game.party_state.away
         assert referee.away[0].character is not game.party_state.away[0].character
@@ -465,7 +480,9 @@ class TestCarryOn:
         play(game, AddMember(character=recruit), AddMember(character=recruit.model_copy(update={"name": "Maud"})))
         play(game, TakeItems(character_id=NEWCOMER, from_id=LEAD, coins={"gp": 900}))
         assert_refused(game, Rejoin(character_id=MAGE), "party.fallen")
-        play(game, LeaveBehind(character_id=NEWCOMER))
+        assert codes(game.view(Visibility.PLAYER).town_rejoin_rejections[MAGE]) == ["party.fallen"]
+        retired = play(game, LeaveBehind(character_id=NEWCOMER))
+        assert [event.waits_in_town for event in retired if isinstance(event, MemberRemovedEvent)] == [False]
         assert away(game) == [MAGE], "nobody who leaves a fallen party can come back"
         play(game, LeaveAdventure())
         assert game.mode is SessionMode.GAME_OVER
@@ -473,6 +490,10 @@ class TestCarryOn:
 
         purse = game.party_state.away[0].character.inventory.purse.model_copy()
         events = play(game, CarryOn(character_ids=(MAGE,)))
+        assert all(event.waits_in_town is False for event in events if isinstance(event, MemberRemovedEvent))
+        assert [event.previous_kind for event in events if isinstance(event, MemberAddedEvent)] == [
+            MemberKind.PLAYER_CHARACTER
+        ]
         assert ids(game) == [MAGE] and game.member(MAGE).inventory.purse == purse
         given = events[-1]
         assert isinstance(given, ItemsGivenEvent)

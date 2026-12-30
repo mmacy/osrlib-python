@@ -589,9 +589,9 @@ class TestRemovingAnEmployer:
         assert [member.id for member in session.party.members] == [CLERIC]
         assert session.party.retainers == []
         assert events == [
-            MemberRemovedEvent(character_id=LEAD, name="Brakk"),
-            MemberRemovedEvent(character_id=THIEF, name="Sable", removed_with=LEAD),
-            MemberRemovedEvent(character_id=MAGE, name="Elara", removed_with=LEAD),
+            MemberRemovedEvent(character_id=LEAD, name="Brakk", waits_in_town=False),
+            MemberRemovedEvent(character_id=THIEF, name="Sable", removed_with=LEAD, waits_in_town=False),
+            MemberRemovedEvent(character_id=MAGE, name="Elara", removed_with=LEAD, waits_in_town=False),
         ]
         assert all(player_copy(event) == event for event in events)
 
@@ -690,7 +690,7 @@ class TestRemovingAnEmployer:
     def test_a_removal_with_no_records_reports_what_it_always_has(self):
         session = new_session()
         events = assert_free(session, RemoveMember(character_id=MAGE))
-        assert events == [MemberRemovedEvent(character_id=MAGE, name="Elara")]
+        assert events == [MemberRemovedEvent(character_id=MAGE, name="Elara", waits_in_town=False)]
         assert format_message(events[0]) == "Elara leaves the party."
 
     def test_the_message_says_whom_a_retainer_left_with(self):
@@ -707,7 +707,7 @@ class TestRemovingARetainerOrACompanion:
 
         events = assert_free(session, RemoveMember(character_id=MAGE))
 
-        assert events == [MemberRemovedEvent(character_id=MAGE, name="Elara")]
+        assert events == [MemberRemovedEvent(character_id=MAGE, name="Elara", waits_in_town=False)]
         assert session.party.retainers == []
         assert LEAD in [member.id for member in session.party.members]
 
@@ -727,7 +727,7 @@ class TestRemovingARetainerOrACompanion:
         events = assert_free(session, RemoveMember(character_id=LEAD))
 
         assert events == [
-            MemberRemovedEvent(character_id=LEAD, name="Brakk"),
+            MemberRemovedEvent(character_id=LEAD, name="Brakk", waits_in_town=False),
             ControlChangedEvent(character_id=CLERIC, controller_id=None, previous_controller_id=LEAD),
         ]
         assert session.party.companions == [

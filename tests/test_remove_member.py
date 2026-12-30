@@ -297,7 +297,9 @@ def remove(session: GameSession, character_id: str, give_to: str | None = None) 
     ]
     events = list(result.events)
     tail = len(events) - len(gone)
-    assert events[tail - 1] == MemberRemovedEvent(character_id=character_id, name=name, given_to=give_to)
+    assert events[tail - 1] == MemberRemovedEvent(
+        character_id=character_id, name=name, given_to=give_to, waits_in_town=False
+    )
     assert events[tail:] == [
         LightEvent(code="exploration.light.left_party", character_id=character_id, source=source) for source in gone
     ], "each light that leaves the party with the member gets an event after the removal's (#609)"
@@ -375,7 +377,7 @@ class TestAccepted:
         session = session_in(mode)
         location = session.dungeon_state.location.model_dump(mode="json")
         events = remove(session, THIEF)
-        assert events == [MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=None)]
+        assert events == [MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=None, waits_in_town=False)]
         assert member_ids(session) == (LEAD, CLERIC, MAGE)
         assert session.mode.value == mode, "removing a member changes no mode"
         assert session.dungeon_state.location.model_dump(mode="json") == location, "and moves nobody"
@@ -410,7 +412,7 @@ class TestAccepted:
         enter(session)
         put_in_state(session, MAGE, state)
         events = remove(session, MAGE)
-        assert events == [MemberRemovedEvent(character_id=MAGE, name="Elara", given_to=None)]
+        assert events == [MemberRemovedEvent(character_id=MAGE, name="Elara", given_to=None, waits_in_town=False)]
         assert member_ids(session) == (LEAD, THIEF, CLERIC)
 
     def test_the_old_id_is_refused_afterwards(self):
@@ -481,7 +483,7 @@ class TestGiveTo:
             ["torch"] * 3 + ["leather", "sword", magic["potion"], magic["ring"], "valuable-9001", "valuable-9002"]
         )
         assert given.coins_gp_value == THIEF_PURSE.value_gp
-        assert removed == MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=LEAD)
+        assert removed == MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=LEAD, waits_in_town=False)
 
     def test_the_released_ring_no_longer_works_for_anyone(self):
         session = new_session()
@@ -524,7 +526,7 @@ class TestGiveTo:
     def test_an_empty_handed_member_makes_no_handover(self):
         session = new_session()
         events = remove(session, THIEF, give_to=LEAD)
-        assert events == [MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=LEAD)]
+        assert events == [MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=LEAD, waits_in_town=False)]
 
     def test_a_dead_member_s_goods_go_to_give_to(self):
         session = new_session()
@@ -543,7 +545,9 @@ class TestWithoutGiveTo:
         valuation = session.party_valuation_cp()
         carried = session.member(THIEF).inventory.purse.value_cp + 170 * 100
         events = remove(session, THIEF)
-        assert events == [MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=None)], "no event per effect"
+        assert events == [MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=None, waits_in_town=False)], (
+            "no event per effect"
+        )
         assert session.party_valuation_cp() == valuation - carried
         for member in session.party.members:
             inventory = member.inventory
@@ -567,7 +571,7 @@ class TestTheSessionForgetsTheMember:
         assert len(session.ledger.active_on(MAGE)) == 2, "precondition: the light and the sleep"
         events = remove(session, MAGE, give_to=give_to)
         assert events == [
-            MemberRemovedEvent(character_id=MAGE, name="Elara", given_to=give_to),
+            MemberRemovedEvent(character_id=MAGE, name="Elara", given_to=give_to, waits_in_town=False),
             LightEvent(code="exploration.light.left_party", character_id=MAGE, source="light"),
         ], "the sleep ends silently, and the light that leaves the party gets its event (#609)"
         assert not session.ledger.active_on(MAGE)
@@ -628,7 +632,7 @@ class TestLight:
         assert session.party_light()[0], "precondition: Sable's torch lights the party"
         events = remove(session, THIEF)
         assert events == [
-            MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=None),
+            MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=None, waits_in_town=False),
             LightEvent(code="exploration.light.left_party", character_id=THIEF, source="torch"),
         ]
         assert [event.visibility for event in events] == [Visibility.PLAYER, Visibility.PLAYER]

@@ -162,22 +162,32 @@ def _who_can_carry_on(session, records: Sequence[MemberRecord]) -> list[str]:
 # ---------------------------------------------------------------------------- coming back
 
 
-def _return_rejections(session, character_ids: Sequence[str]) -> list[Rejection]:
+def _return_rejections(away: Mapping[str, MemberRecord], character_ids: Sequence[str]) -> list[Rejection]:
     """Why these characters can't come back together, whoever is in the party, or an empty list.
 
     A retainer comes back to the employer they worked for, so while the employer is away too, they come back together
     or the employer comes first.
     """
-    away = {record.character.id: record for record in session.party_state.away}
     for character_id in character_ids:
         if character_id not in away:
             return [Rejection(code="party.rejoin.not_away", params={"character": character_id})]
     for character_id in character_ids:
         terms = away[character_id].retainer
         if terms is not None and terms.employer_id in away and terms.employer_id not in character_ids:
-            params = {"character": character_id, "employer": terms.employer_id}
-            return [Rejection(code="party.rejoin.employer_away", params=params)]
+            return [
+                Rejection(
+                    code="party.rejoin.employer_away",
+                    params={"character": character_id, "employer": terms.employer_id},
+                )
+            ]
     return []
+
+
+def _kind_when_left(record: MemberRecord) -> MemberKind:
+    """The character's role at departure, before their employer could leave the party."""
+    if record.companion is not None:
+        return MemberKind.COMPANION
+    return MemberKind.PLAYER_CHARACTER if record.retainer is None else MemberKind.RETAINER
 
 
 def _has_terms(record: MemberRecord) -> bool:
@@ -263,28 +273,40 @@ def _town_on_map(session, record: MemberRecord) -> str | None:
     return record.town.removeprefix(prefix) if record.town.startswith(prefix) else None
 
 
-def _handle_rejoin(session, command: Rejoin) -> tuple[list[Rejection], list[Event]]:
+def _rejoin_rejections(session, away: Mapping[str, MemberRecord], character_id: str) -> list[Rejection]:
+    """Read the same checks for a single return in the view and the command, without resolving time away."""
     if (fallen := _fallen_refusal(session)) is not None:
-        return [fallen], []
-    rejections = _return_rejections(session, (command.character_id,))
-    if rejections:
-        return rejections, []
-    record = next(found for found in session.party_state.away if found.character.id == command.character_id)
+        return [fallen]
+    if rejections := _return_rejections(away, (character_id,)):
+        return rejections
+    record = away[character_id]
     elsewhere = _town_on_map(session, record)
     if elsewhere is not None and elsewhere != session._town_id:
-        return [
-            Rejection(code="party.rejoin.other_town", params={"character": command.character_id, "town": elsewhere})
-        ], []
+        return [Rejection(code="party.rejoin.other_town", params={"character": character_id, "town": elsewhere})]
     kind = _kind_on_return(record, _player_character_ids(session.party))
     counts = kind is MemberKind.PLAYER_CHARACTER and not has_condition(record.character, Condition.DEAD)
     full = (_player_characters_full(session) if counts else None) or _party_full(session)
-    if full is not None:
-        return [full], []
+    return [full] if full is not None else []
+
+
+def _town_rejoin_rejections(session) -> dict[str, tuple[Rejection, ...]]:
+    """The refusal, if any, for each waiting character in departure order."""
+    if session.mode not in Rejoin.allowed_modes:
+        return {}
+    away = {_control._member_id(record.character): record for record in session.party_state.away}
+    return {key: tuple(_rejoin_rejections(session, away, key)) for key in away}
+
+
+def _handle_rejoin(session, command: Rejoin) -> tuple[list[Rejection], list[Event]]:
+    away = {_control._member_id(record.character): record for record in session.party_state.away}
+    if rejections := _rejoin_rejections(session, away, command.character_id):
+        return rejections, []
+    record = away[command.character_id]
     _take_records(session.party_state, (command.character_id,))
     passed = _spend_time_away(session, record, session.streams.get(EFFECTS_STREAM), session.allocator)
     session.party.members = [*session.party.members, record.character]
     _restore(session, [record])
-    return [], [_member_added(session, record.character, returned=True), *passed]
+    return [], [_member_added(session, record.character, previous_kind=_kind_when_left(record)), *passed]
 
 
 # ---------------------------------------------------------------------------- when only those away are left
@@ -335,10 +357,10 @@ def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[E
     state: PartyState = session.party_state
     if not state.fallen:
         return [Rejection(code="party.carry_on.not_fallen")], []
-    rejections = _return_rejections(session, command.character_ids)
+    away = {_control._member_id(record.character): record for record in state.away}
+    rejections = _return_rejections(away, command.character_ids)
     if rejections:
         return rejections, []
-    away = {record.character.id: record for record in state.away}
     groups = _by_town(session, [away[character_id] for character_id in command.character_ids])
     if len(groups) > 1:
         towns = tuple(sorted(town for town in groups if town is not None))
@@ -382,7 +404,7 @@ def _handle_carry_on(session, command: CarryOn) -> tuple[list[Rejection], list[E
     session.mode = ending
     _restore(session, records)
     for record, during in zip(records, passed, strict=True):
-        events.extend((_member_added(session, record.character, returned=True), *during))
+        events.extend((_member_added(session, record.character, previous_kind=_kind_when_left(record)), *during))
     state.fallen = []
     _end_expedition(session)
     # The turns without rest were the turns of the characters who fell.

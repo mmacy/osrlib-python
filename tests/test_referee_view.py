@@ -29,6 +29,7 @@ WRITTEN_ONCE_FILLED = (
     "journey",
     "joined_characters",
     "held_commands",
+    "winning_quests",
     "adventure_wages_cp",
     "town_recruit",
 )

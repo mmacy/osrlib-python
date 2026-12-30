@@ -164,7 +164,7 @@ def departures(result) -> list[MemberRemovedEvent]:
 
 
 def left(member_id: str, name: str) -> MemberRemovedEvent:
-    return MemberRemovedEvent(character_id=member_id, name=name, reason=MemberLeaveReason.DESERTED)
+    return MemberRemovedEvent(character_id=member_id, name=name, reason=MemberLeaveReason.DESERTED, waits_in_town=False)
 
 
 def refused_free(session: GameSession, command, code: str) -> None:
@@ -1033,7 +1033,7 @@ class TestWhatTheAdventureDependsOn:
         given, removed = events[-2:]
         assert isinstance(given, ItemsGivenEvent)
         assert (given.recipient_id, given.item_ids) == (LEAD, ("brass_key",))
-        assert removed == MemberRemovedEvent(character_id=MAGE, name="Elara", reason=reason)
+        assert removed == MemberRemovedEvent(character_id=MAGE, name="Elara", reason=reason, waits_in_town=False)
         assert session.member(LEAD).inventory.carried_item("brass_key") is not None
 
     def test_with_nobody_else_standing_the_path_hands_nothing_over(self):

@@ -4230,7 +4230,8 @@
       "name": "Corwin",
       "reason": "left",
       "removed_with": null,
-      "visibility": "player"
+      "visibility": "player",
+      "waits_in_town": false
     },
     {
       "area_name": "",

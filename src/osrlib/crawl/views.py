@@ -113,7 +113,7 @@ print([monster.current_hp for monster in referee.monsters])
 """
 
 import itertools
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
@@ -169,7 +169,7 @@ from osrlib.core.monsters import (
     _regular_plural,
 )
 from osrlib.core.rng import RngStreams
-from osrlib.core.ruleset import Ruleset
+from osrlib.core.ruleset import Ruleset, XpAwardTiming
 from osrlib.core.spells import (
     ManualTarget,
     RangeSpec,
@@ -185,7 +185,7 @@ from osrlib.core.spells import (
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.core.wilderness import HEX_PARTS, Terrain, rounds_to_leave
-from osrlib.crawl import _control, _expeditions, _lifecycle, _pay
+from osrlib.crawl import _away, _control, _expeditions, _lifecycle, _pay
 from osrlib.crawl._adventure_index import _adventure_index
 from osrlib.crawl._arrival import _calm_group_here, _cannot_move_rejection
 from osrlib.crawl._chart import _Chart, _look
@@ -792,6 +792,13 @@ class AwayView(_Model):
     [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] lists a member's."""
     dead: bool = False
     """Whether the character was dead when they left."""
+    level: int | None = None
+    """Their level at departure, or `None` for a companion whose sheet the referee keeps hidden or an older view."""
+    town_id: str | None = None
+    """The town ID on the current game or campaign map, or `None` without a matching map."""
+    town_name: str = ""
+    """The name of the town they stayed in. Empty if this game or campaign doesn't know the town,
+    or in a standalone [`PartyState.view`][osrlib.crawl.states.PartyState.view]."""
 
 
 class MemberView(_Model):
@@ -4033,6 +4040,10 @@ class PlayerView(_Model):
     [`GameSession.command_permission`][osrlib.crawl.session.GameSession.command_permission] who can send the command.
     In any other mode it's empty, because the session refuses every `LeaveBehind` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.36.0 or before built validates with it empty."""
+    town_rejoin_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why [`Rejoin`][osrlib.crawl.commands.Rejoin] would be refused for each character in `away`, keyed by ID.
+    An empty tuple means they can return here. Outside town the map is empty. Acceptance doesn't promise that
+    the character survived their time away."""
     town_recruit: RecruitView | None = None
     """The new player character waiting in town for a class, as a [`RecruitView`][osrlib.crawl.views.RecruitView], or
     `None` when nobody waits. A [`RollRecruit`][osrlib.crawl.commands.RollRecruit] brings one, and an
@@ -4204,6 +4215,19 @@ class PlayerView(_Model):
     """Whether a trip is still open. In `town`, offer [`EndExpedition`][osrlib.crawl.commands.EndExpedition]
     if this is true and [`party_fallen`][osrlib.crawl.views.PlayerView.party_fallen] is false.
     Settle before shopping to avoid reducing the treasure award. Older views default to `False`."""
+    expedition_members: tuple[str, ...] = ()
+    """IDs of present and waiting characters who took part in this trip, in the order they joined it.
+    A waiting character keeps credit if they rejoin before settlement and survive. Empty between trips."""
+    award_survivors: tuple[str, ...] = ()
+    """Living participants in the party who would split a positive return award, in marching order.
+    Empty between trips or under immediate XP awards. The party must recover from a fall before settling."""
+    victory_pending: bool = False
+    """Whether a concluding quest is complete and victory still awaits a safe return to a winning town
+    with no trip open. A fallen party must also rescue one of the members who fell."""
+    fallen_members: tuple[str, ...] = ()
+    """IDs of those who fell and are still in the party, in marching order at the fall. Restoring one to
+    life and flesh clears the fall. A later recruit can't do that. If `party_fallen` is true and the list
+    is empty, nobody remains to rescue."""
     party_fallen: bool = False
     """Whether the party fell and has yet to rescue a member or use [`CarryOn`][osrlib.crawl.commands.CarryOn].
     Bringing the party to town or recruiting someone leaves this true. The party can't win while it's true.
@@ -4742,6 +4766,11 @@ class RefereeView(_Model):
     no encounter is open. Only the referee can see the list. Empty while nothing is held, and then the
     view's JSON dump leaves the key out. A view built by osrlib 2.33.0 or earlier parses with it
     empty."""
+    winning_quests: tuple[str, ...] = ()
+    """Active quest IDs in adventure order whose completion now would call for immediate victory.
+    This includes a win on return when the party is already home with no trip open. If completing a quest
+    closes a fight, the party must still survive the closing turn. Rewards and triggers can change the outcome.
+    Omitted from JSON when empty."""
     quests: dict[str, QuestState]
     """The state of every quest in the adventure, as [`QuestState`][osrlib.crawl.states.QuestState]
     values keyed by quest id, in the order the adventure lists them. It includes the inactive and
@@ -4865,6 +4894,8 @@ class RefereeView(_Model):
             dumped.pop("joined_characters", None)
         if not self.held_commands:
             dumped.pop("held_commands", None)
+        if not self.winning_quests:
+            dumped.pop("winning_quests", None)
         if self.town_recruit is None:
             dumped.pop("town_recruit", None)
         if not self.adventure_wages_cp:
@@ -5075,7 +5106,9 @@ def _visible_deprivation(session, hidden: frozenset[str]) -> dict[str, dict[str,
     }
 
 
-def _party_view(state: PartyState, ruleset: Ruleset) -> PartyView:
+def _party_view(
+    state: PartyState, ruleset: Ruleset, *, towns: Mapping[str, tuple[str | None, str]] | None = None
+) -> PartyView:
     """Attach the party as on load, without starting play or requiring a member who can stand."""
     state = state.model_copy(deep=True)
     # A freshly assembled party can still lack IDs. Leave the allocator for the first game.
@@ -5116,7 +5149,7 @@ def _party_view(state: PartyState, ruleset: Ruleset) -> PartyView:
         members=members,
         companions=companions,
         marching_order=tuple(_control._member_id(member) for member in game.party.members),
-        away=tuple(_away_view(game, record) for record in state.away),
+        away=tuple(_away_view(game, record, towns=towns or {}) for record in state.away),
         effects=tuple(effects),
         deprivation=_visible_deprivation(game, hidden),
         clock_rounds=game.clock.rounds,
@@ -5215,6 +5248,12 @@ def _player_view(session) -> PlayerView:
     spells = _spell_names(session, _shown_spell_ids(members, effects, recruit))
     item_names, item_names_plural, valuable_names, valuable_phrases = _item_names(session, known_piles.values(), hidden)
     healing_rejections, healing_levels, mode_rejections = _town_healing_offers(session)
+    present = {member.id for member in session.party.members}
+    trip = session.party_state.expedition
+    participants = ()
+    if trip is not None:
+        known = present | {record.character.id for record in session.party_state.away}
+        participants = tuple(member_id for member_id in trip.members if member_id in known)
     return PlayerView(
         adventure_name=session.adventure.name,
         adventure_description=session.adventure.description,
@@ -5249,6 +5288,7 @@ def _player_view(session) -> PlayerView:
         town_dismiss_rejections=_pay._town_dismiss_rejections(session),
         promote_rejections=_pay._promote_rejections_by_member(session),
         town_leave_behind_rejections=_lifecycle._town_leave_behind_rejections(session),
+        town_rejoin_rejections=_away._town_rejoin_rejections(session),
         town_recruit=recruit,
         town_roll_recruit_rejections=_lifecycle._town_roll_recruit_rejections(session),
         town_enrol_recruit_rejections=_lifecycle._town_enrol_recruit_rejections(session),
@@ -5273,7 +5313,17 @@ def _player_view(session) -> PlayerView:
         mode=session.mode.value,
         explored=explored,
         dungeons=tuple(_entered_dungeons(session)),
-        expedition_open=session.party_state.expedition is not None,
+        expedition_open=trip is not None,
+        expedition_members=participants,
+        award_survivors=(
+            tuple(_control._member_id(member) for member in _expeditions._award_survivors(session))
+            if session.ruleset.xp_award_timing is XpAwardTiming.ON_RETURN
+            else ()
+        ),
+        victory_pending=(
+            session.adventure_state.concluded_by is not None and session.adventure_state.won_round is None
+        ),
+        fallen_members=tuple(member_id for member_id in session.party_state.fallen if member_id in present),
         party_fallen=bool(session.party_state.fallen),
         can_travel_to_town=session._placed is None
         and _can_travel_to_town(session)
@@ -7113,22 +7163,30 @@ def _apparent_class(member: Character, record: CompanionRecord | None) -> ClassD
     return disguise or member.definition
 
 
-def _away_view(session, record: MemberRecord) -> AwayView:
+def _away_view(session, record: MemberRecord, *, towns: Mapping[str, tuple[str | None, str]] | None = None) -> AwayView:
     """A character who is away, with a companion the referee controlled shown as `_companion_view` shows them."""
     character = record.character
     companion = record.companion
     hidden = companion is not None and companion.controller_id is None and not _control._referee_absent(session)
     shown = _apparent_class(character, companion) if hidden else character.definition
-    if companion is not None:
-        kind = MemberKind.COMPANION
+    if towns is not None:
+        town_id, town_name = towns.get(record.town, (None, ""))
     else:
-        kind = MemberKind.PLAYER_CHARACTER if record.retainer is None else MemberKind.RETAINER
+        town_id = _away._town_on_map(session, record)
+        town_name = ""
+        if town_id is not None:
+            town_name = session._placed.towns[town_id].name
+        elif record.town == session._town_key:
+            town_name = session._town.name
     return AwayView(
         id=_control._member_id(character),
         name=character.name,
         class_id=shown.id,
         class_name=shown.name,
-        kind=kind,
+        kind=_away._kind_when_left(record),
+        level=None if hidden else character.level,
+        town_id=town_id,
+        town_name=town_name,
         conditions=tuple(dict.fromkeys(active.condition.value for active in character.conditions)),
         dead=has_condition(character, Condition.DEAD),
     )
@@ -7759,6 +7817,7 @@ def build_referee_view(session) -> RefereeView:
         journal=tuple(session.journal),
         joined_characters=dict(session.joined_characters),
         held_commands=tuple(session.held_commands),
+        winning_quests=_expeditions._winning_quests(session),
         quests={quest_id: state.model_copy(deep=True) for quest_id, state in session.quests.items()},
         listener_state={key: deepcopy(value) for key, value in session.listener_state.items()},
         death_records=dict(session.death_records),

@@ -698,7 +698,13 @@ class TestLeaveParty:
         join(session, "guide")
         events = assert_free(session, LeaveParty(character_ref="guide"))
         assert events == [
-            MemberRemovedEvent(character_id=FIRST_JOINED, name="Brenna", given_to=LEAD, reason=MemberLeaveReason.LEFT)
+            MemberRemovedEvent(
+                character_id=FIRST_JOINED,
+                name="Brenna",
+                given_to=LEAD,
+                reason=MemberLeaveReason.LEFT,
+                waits_in_town=False,
+            )
         ]
         assert [member.id for member in session.party.members] == [LEAD, THIEF, CLERIC, MAGE]
         assert session.party.companions == []
