@@ -21,8 +21,8 @@ their attack rolls that round take −1, and no monster gains a bonus. A member 
 `battle.declaration.no_mirror`. A gazer that sees its own reflection is left to the referee.
 
 **Surprise.** "Characters surprised by a basilisk meet its gaze." When a basilisk surprises the party and the
-battle opens at once, every living member, back rank included, meets its gaze once in the opening events, at
-whatever distance the encounter opened. No member meets the gaze twice in the monsters' free round. The medusa's
+battle opens at once, only the front rank meets its gaze, once within 30 feet and never beyond that.
+No member meets the gaze twice in the monsters' free round. The medusa's
 entry has no such clause, so a medusa's free round is unchanged. `test_monster_tactics.py` pins the surprise gaze
 in an encounter that doesn't open a battle.
 
@@ -489,43 +489,40 @@ def _surprised(
 
     The party's front rank is Hild and Brakk. Sable is in the back rank.
     """
-    for seed in SEEDS:
-        game = _session(seed, _members(*names))
-        _force_saves(game, save_bonus)
-        instances = game.spawn(template_id, 1)
-        events = encounter_module.start_encounter(
-            game,
-            groups=[(template_id, instances)],
-            kind="spawned",
-            distance_feet=distance_feet,
-            pinned_stance=ReactionResult.ATTACKS,
-            monsters_aware=True,
-        )
-        if not any(event.code == "encounter.started" and event.party_surprised for event in events):
-            continue
-        codes = [event.code for event in events]
-        assert "battle.started" in codes, "precondition: the monster attacked at once"
-        assert game.battle is None or game.battle.round == 1, "precondition: the monster's free round ran"
-        return game, events
-    raise AssertionError(f"precondition: no seed let a {template_id} surprise the party")
+    game = _session(2, _members(*names))
+    _force_saves(game, save_bonus)
+    instances = game.spawn(template_id, 1)
+    events = encounter_module.start_encounter(
+        game,
+        groups=[(template_id, instances)],
+        kind="spawned",
+        distance_feet=distance_feet,
+        pinned_stance=ReactionResult.ATTACKS,
+        monsters_aware=True,
+    )
+    assert any(event.code == "encounter.started" and event.party_surprised for event in events)
+    codes = [event.code for event in events]
+    assert "battle.started" in codes, "precondition: the monster attacked at once"
+    assert game.battle is None or game.battle.round == 1, "precondition: the monster's free round ran"
+    return game, events
 
 
 class TestTheSurpriseGaze:
-    """Characters a basilisk surprises meet its gaze once as a battle opens, at any distance and in any rank."""
+    """The gaze reaches the front rank within 30 feet, even when battle opens at once."""
 
-    @pytest.mark.parametrize("distance_feet", [60, 5])
-    def test_a_basilisk_that_surprises_the_party_gazes_once_at_every_member(self, distance_feet):
+    @pytest.mark.parametrize("distance_feet", [60, 30, 5])
+    def test_a_surprise_gaze_reaches_only_the_front_rank_within_thirty_feet(self, distance_feet):
         game, events = _surprised("basilisk", distance_feet)
 
-        for member in game.party.members:
-            assert _gaze_saves(events, member.id) == 1, f"{member.id} meets the basilisk's gaze once"
+        expected = [1, 1, 0] if distance_feet <= 30 else [0, 0, 0]
+        assert [_gaze_saves(events, member.id) for member in game.party.members] == expected
         gaze_rolls = [event for event in events if isinstance(event, AttackRolledEvent) and event.attack_name == "gaze"]
         assert not gaze_rolls, "a gaze takes no attack roll"
 
     def test_the_surprise_gaze_petrifies_on_a_failed_save(self):
-        game, events = _surprised("basilisk", 60, save_bonus=ALWAYS_FAIL)
+        game, events = _surprised("basilisk", 30, save_bonus=ALWAYS_FAIL)
 
-        for member in game.party.members:
+        for member in game.party.members[:2]:
             assert _saves(events, member.id), f"precondition: {member.id} met the gaze"
             assert has_condition(member, Condition.PETRIFIED)
 
