@@ -66,7 +66,7 @@ from osrlib.core.events import (
     SpellsMemorizedEvent,
     UndeadTurnedEvent,
 )
-from osrlib.crawl.events import HealingPurchasedEvent
+from osrlib.crawl.events import ApplicantsFoundEvent, HealingPurchasedEvent, ItemAcquiredEvent
 from osrlib.crawl.review import FindingCode, ReviewFinding
 
 __all__ = [
@@ -260,15 +260,18 @@ def _healing_purchased(event: HealingPurchasedEvent) -> str:
     line = f"{event.character_id} purchases {event.service} at the temple for {event.cost_gp} gp"
     if event.payers == (event.character_id,):
         return line + "."
-    return line + _shared_cost(event.payers, event.payments_gp) + "."
+    return line + _shared_cost(event) + "."
 
 
-def _shared_cost(payers: tuple[str, ...], payments_gp: tuple[int, ...]) -> str:
-    """Who paid how much, like `", paid by a 3 gp and b 1 gp"`, or nothing when the event names no payer."""
-    if not payers:
+def _shared_cost(
+    event: ApplicantsFoundEvent | HealingPurchasedEvent | ItemAcquiredEvent, *, separator: str = ", "
+) -> str:
+    """List whole shares in gp, including on older events, and fractional splits in cp."""
+    if not event.payers:
         return ""
-    paid = zip(payers, payments_gp, strict=True)
-    return ", paid by " + _listed([f"{payer} {amount} gp" for payer, amount in paid])
+    amounts, unit = (event.payments_gp, "gp") if event.payments_gp else (event.payments_cp, "cp")
+    paid = zip(event.payers, amounts, strict=True)
+    return separator + "paid by " + _listed([f"{payer} {amount} {unit}" for payer, amount in paid])
 
 
 _REST_ENDINGS = {
@@ -302,6 +305,17 @@ def _listed(parts: list[str]) -> str:
     if len(parts) <= 2:
         return " and ".join(parts)
     return ", ".join(parts[:-1]) + ", and " + parts[-1]
+
+
+def _hex_entered(event: Any) -> str:
+    """Name the town and dungeon entrances the party sees at its estimated position."""
+    place = f"{event.name} ({event.terrain})" if event.name else event.terrain
+    town = f"{event.town_name} on " if event.town_name else ""
+    line = _sentence(f"The party reaches {town}hex {event.at}, {place}")
+    if event.entrances:
+        entrances = _listed([f"an entrance to {name}" for name in event.entrances.values()])
+        line += " " + _sentence(f"The party sees {entrances}")
+    return line
 
 
 def _encounter_started(event: Any) -> str:
@@ -606,10 +620,9 @@ def _applicants_found(event: Any) -> str:
     """The search line: what the day cost, and each person for hire with what they ask."""
     line = "The party spends a day looking for retainers"
     if event.fee_gp:
-        paid = zip(event.payers, event.payments_gp, strict=True)
         line += f", for {event.fee_gp} gp"
         if len(event.payers) > 1:
-            line += " paid by " + _listed([f"{payer} {amount} gp" for payer, amount in paid])
+            line += _shared_cost(event, separator=" ")
     if not event.applicants:
         return line + ". Nobody is for hire."
     found = [
@@ -1035,7 +1048,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"The party acts: {event.label}" + ("" if event.label.endswith((".", "!", "?")) else ".")
     ),
     "exploration.item.acquired": lambda event: (
-        f"{event.character_id} acquires " + _goods(event) + _shared_cost(event.payers, event.payments_gp) + "."
+        f"{event.character_id} acquires " + _goods(event) + _shared_cost(event) + "."
     ),
     "exploration.item.consumed": lambda event: f"{event.character_id} uses up {_item_name(event, event.item_id)}.",
     "exploration.item.dropped": lambda event: f"{event.character_id} drops " + _goods(event) + ".",
@@ -1076,9 +1089,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.rest.ended": lambda event: (
         f"The party's long rest ends after {event.days} of {event.days_asked} days{_REST_ENDINGS[event.reason]}."
     ),
-    "travel.hex.entered": lambda event: _sentence(
-        f"The party reaches hex {event.at}, " + (f"{event.name} ({event.terrain})" if event.name else event.terrain)
-    ),
+    "travel.hex.entered": _hex_entered,
     "travel.hex.reached": lambda event: (
         f"The party reached hex {event.at}"
         + (f" by marching {event.direction}" if event.direction else "")

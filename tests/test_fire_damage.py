@@ -931,7 +931,7 @@ class TestTheViewShowsATorchInHand:
 
         (light,) = [effect for effect in build_player_view(game).effects if effect.kind == "light"]
 
-        assert (light.light_source, light.in_hand) == ("sword", False)
+        assert (light.light_source, light.in_hand, light.light_radius_feet) == ("sword", False, 30)
 
     @pytest.mark.parametrize("how", ["give", "take", "battle"])
     def test_the_mark_shows_on_the_new_holder_after_a_hand_over(self, monkeypatch, how):

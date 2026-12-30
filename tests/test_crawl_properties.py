@@ -1067,6 +1067,7 @@ GROUP_VIEW_KEYS = {
     "lit",
     "seen_by",
     "approaching",
+    "waiting_or_unseen",
 }
 """Every key a monster group may have in the player view. A new key is a decision about what the players see."""
 
@@ -1119,6 +1120,7 @@ TACTICAL_VIEW_KEYS = {
     "exits",
     "combatants",
     "waiting",
+    "monster_entry",
     "left",
     "round_open",
     "acting",
@@ -1211,6 +1213,7 @@ PLAYER_VIEW_KEYS = {
     "rank_width",
     "hour",
     "daytime",
+    "party_light",
     "start_hour",
     "rests",
     "travel",
@@ -1306,7 +1309,7 @@ def test_the_player_view_never_leaks(seed, commands, ruleset):
     if parsed.get("encounter"):
         for group in parsed["encounter"]["groups"]:
             assert set(group) == GROUP_VIEW_KEYS
-            assert all(set(member) == {"id", "status", "helpless"} for member in group["members"])
+            assert all(set(member) == {"id", "status", "helpless", "conditions"} for member in group["members"])
         # The fuzzed commands here almost never open a tactical battle, so the property below checks its view.
         assert parsed["encounter"]["tactical"] is None or session.mode.value == "tactical"
     # Referee-visibility outcomes never appear (views carry no events at all).

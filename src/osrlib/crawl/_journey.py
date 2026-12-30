@@ -201,9 +201,19 @@ def _take_road(
     if came is not None:
         events.extend(_survey(session, came))
     if moved or left == "dungeon":
-        look = _look(setting, journey.at)
-        name, _ = look.place or ("", "")
-        events.append(HexEnteredEvent(at=_believed_at(journey), terrain=look.terrain.value, name=name))
+        sight = _sight(session)
+        name, _ = sight.look.place or ("", "")
+        town = sight.look.town
+        events.append(
+            HexEnteredEvent(
+                at=_believed_at(journey),
+                terrain=sight.look.terrain.value,
+                name=name,
+                town_id=town,
+                town_name="" if town is None else setting.town(town).town.name.strip(),
+                entrances=_entrances(session, sight),
+            )
+        )
     return events
 
 
@@ -294,6 +304,15 @@ def _sight(session) -> _Sight:
         sites=tuple(here),
         pile=journey.at in region.piles,
     )
+
+
+def _entrances(session, sight: _Sight) -> dict[str, str]:
+    """Name this adventure's visible entrances for the arrival event and travel menu alike."""
+    return {
+        dungeon_id: session.adventure.dungeon(dungeon_id).name.strip()
+        for key, dungeon_id in sight.sites
+        if key == session.adventure_state.key
+    }
 
 
 def _site_here(session, dungeon_id: str) -> bool:

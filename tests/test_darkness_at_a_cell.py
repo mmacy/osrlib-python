@@ -80,7 +80,9 @@ class TestSearching:
         for light in ("dark", "daylight"):
             game = _session(light)
             assert _search_codes(game) == [], light
+            assert game.view(Visibility.PLAYER).party_light == ("carried" if light == "dark" else "daylight")
             _darken(game, 0)
+            assert game.view(Visibility.PLAYER).party_light == "none"
             assert game.party_light() == (False, True), light
             assert _search_codes(game) == ["exploration.action.requires_light"], light
 

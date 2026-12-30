@@ -2097,6 +2097,7 @@ class TestLightReveal:
             registry=session.registry(),
         )
         assert session.party_light()[0] is True
+        assert session.view(Visibility.PLAYER).effects[0].light_radius_feet == 15
         cells = self._cells(session)
         assert (1, 0) in cells  # one cell east, within a 15-foot reach
         assert (2, 0) not in cells  # two cells east: a torch would show it, this light must not

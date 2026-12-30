@@ -1087,6 +1087,12 @@ _allow(
     "HexEnteredEvent.name",
 )
 _allow(
+    "the town and visible entrances on the travel menu at that same believed address",
+    "HexEnteredEvent.town_id",
+    "HexEnteredEvent.town_name",
+    "HexEnteredEvent.entrances",
+)
+_allow(
     "where a lost party finds out that it is, once something it can see has told it, and where it thought it was",
     "BearingsFoundEvent.at",
     "BearingsFoundEvent.reckoned",

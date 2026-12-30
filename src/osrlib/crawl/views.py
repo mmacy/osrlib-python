@@ -134,7 +134,7 @@ from osrlib.core.character import AbilityScoreRolls, Character, _armour_as_teste
 from osrlib.core.classes import ClassDefinition, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals, _scaled_feet
-from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, has_condition
+from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, _light_radius_feet, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
@@ -188,7 +188,7 @@ from osrlib.core.wilderness import HEX_PARTS, Terrain, rounds_to_leave
 from osrlib.crawl import _control, _expeditions, _lifecycle, _pay
 from osrlib.crawl._adventure_index import _adventure_index
 from osrlib.crawl._arrival import _calm_group_here, _cannot_move_rejection
-from osrlib.crawl._chart import _Chart, _Look, _look
+from osrlib.crawl._chart import _Chart, _look
 from osrlib.crawl._class_choice import _adventuring_classes, _class_choice_rejections
 from osrlib.crawl._descriptions import _current_description
 from osrlib.crawl._doors import _door_reading, _held, _known_doors_here, _listen_rejections, _pick_lock_rejections
@@ -212,7 +212,7 @@ from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
 from osrlib.crawl._hiring import _offer_rejections, _search_fee_gp, _seek_rejections
 from osrlib.crawl._items import _take_source_rejection
-from osrlib.crawl._journey import _believed_at, _sight
+from osrlib.crawl._journey import _believed_at, _entrances, _Sight, _sight
 from osrlib.crawl._lasting_modifiers import _is_lasting_modifier, _modifier_view_fields
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._member_facts import _MemberFacts
@@ -246,9 +246,11 @@ from osrlib.crawl._town import (
 from osrlib.crawl._travel import (
     _FORCED_MARCH_ROUNDS,
     _MARCH_ROUNDS,
+    _MARCHES_PER_REST,
     _camp_rounds,
     _can_force,
     _enter_town_refusal,
+    _keeps_course,
     _leave_dungeon_refusal,
     _marching_day,
     _owes_rest,
@@ -258,9 +260,11 @@ from osrlib.crawl._waking import _sleeper_rejection
 from osrlib.crawl.adventure import Adventure, Setting
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
+    ALL_COMMAND_CLASSES,
     REFEREE_CONDITIONS,
     BattleDeclaration,
     Command,
+    CommandKind,
     EngageBattle,
     EnterDungeon,
     EnterTown,
@@ -279,6 +283,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SetOut,
     TacticalDeclaration,
+    TakeControl,
     TakeItems,
     TownServiceKind,
     Travel,
@@ -1328,6 +1333,11 @@ class MemberEffectView(_Model):
     light or the sword +1, flaming), the same string as the `source` of the
     [`LightEvent`][osrlib.crawl.events.LightEvent] that lit it. `None` for any other effect, and for
     a light a spell or a potion gave."""
+    light_radius_feet: int | None = None
+    """How far this light reaches in feet, or `None` for other effects and older views.
+
+    The radius belongs to the effect even while darkness suppresses it or its bearer is dead. Read
+    [`PlayerView.party_light`][osrlib.crawl.views.PlayerView.party_light] to see what lights the party now."""
     in_hand: bool = False
     """Whether a torch's light is a torch burning in the member's hand that a battle `attack` with no
     `weapon_id` swings. A torch lit from a stack the member wielded is in hand, and so is one handed
@@ -1342,12 +1352,12 @@ class MemberEffectView(_Model):
     effect. A [`PartyView`][osrlib.crawl.views.PartyView] uses a separate `party:modifier:` handle between games.
     The id the adventure's author gave it never appears."""
     label: str = ""
-    """What the author calls a lasting modifier, such as `"The idol's curse"`, to show beside the member. Empty for any
-    other effect."""
+    """The name of a lasting modifier, such as `"The idol's curse"`, or `"March fatigue"` for the penalty
+    for owing a day's rest. Empty for any other effect."""
     modifiers: tuple[ModifierSpec, ...] = ()
-    """What a lasting modifier does to the member, such as a `value` of -2 on `attack_bonus`. Empty for any other
-    effect. Show it beside the member's numbers: [`MemberView`][osrlib.crawl.views.MemberView]'s attack,
-    saves, and armour class don't count it, as they don't count a spell's bonus. Its
+    """What a lasting modifier or march fatigue does to the member, such as a `value` of -2 on `attack_bonus`.
+    Empty for any other effect. Show it beside the member's numbers. The attack, saves and armour class
+    in [`MemberView`][osrlib.crawl.views.MemberView] don't count it, as they don't count a spell's bonus. Its
     [`effective_strength`][osrlib.crawl.views.MemberView.effective_strength] does count a `strength_set`."""
 
 
@@ -2131,8 +2141,8 @@ class ExploredLevelView(_Model):
     `"open_sky"` for a place open to the sky, lit by day and dark by night, as
     [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime] reports. The players can see the sky, so the view
     shows it for every level on the map, and your game draws it however it likes. A darkness effect can still leave
-    the party unlit on a daylight level, so ask
-    [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] whether the party is lit."""
+    the party unlit on a daylight level, so check
+    [`PlayerView.party_light`][osrlib.crawl.views.PlayerView.party_light] for the light that reaches the party."""
 
 
 class EncounterMemberView(_Model):
@@ -2141,7 +2151,7 @@ class EncounterMemberView(_Model):
     Read these from [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members].
     Use `id` in [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] to
     select an individual creature for a spell or scroll before any combat event names it. Hit
-    points, individual conditions, and other private statistics never appear.
+    points and other private statistics never appear.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -2166,6 +2176,12 @@ class EncounterMemberView(_Model):
     every other creature, so it never tells the players about a creature they can't see. A creature held in a web is
     entangled, not helpless, because a blow at it still rolls to hit. A view that 2.16.0 built validates with the
     field False."""
+    conditions: tuple[str, ...] = ()
+    """The creature's visible conditions, sorted and listed once each.
+
+    Read these like [`EncounterGroupView.visible_conditions`][osrlib.crawl.views.EncounterGroupView.visible_conditions].
+    An invisible, defeated or fled creature shows none. On the grid only creatures the party sees on the field
+    show conditions. An older view without this field reads as an empty tuple."""
 
 
 class EncounterGroupView(_Model):
@@ -2291,6 +2307,11 @@ class EncounterGroupView(_Model):
     `distance_feet` can increase on entry. Even invisible groups appear while approaching. The referee reads
     [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching]. A view built by osrlib 3.2.0 or
     earlier validates with it false."""
+    waiting_or_unseen: bool = False
+    """True on a grid when this group has a living monster still in the fight, isn't approaching and has
+    no visible figure.
+    Its monsters may be waiting to enter, invisible on the field, or a mix of both. This never confirms
+    the presence of an invisible monster."""
     visible_conditions: tuple[str, ...]
     """The conditions visible on the living members of the group, as
     [`Condition`][osrlib.core.effects.Condition] serialized values, sorted and deduplicated so
@@ -2418,8 +2439,9 @@ class EncounterGroupView(_Model):
     In a dungeon each group's front rank gets the full width, so six
     skeletons in a 10' corridor strike with two at most, the smaller of `count` and the width. A
     monster in front that's asleep, paralysed, or turned to stone keeps its place and doesn't attack,
-    so fewer can strike. `condition_counts` counts those conditions across the whole group, so it
-    doesn't say whether they fall on the monsters in front. With the ruleset's
+    so fewer can strike. Check
+    [`EncounterMemberView.conditions`][osrlib.crawl.views.EncounterMemberView.conditions] on each visible monster
+    in front. `condition_counts` counts conditions across the whole group. With the ruleset's
     `formation_width_limit` flag off, every living monster can attack."""
     lit: bool | None = None
     """Whether this group is lit, or `None` outside a battle.
@@ -2451,7 +2473,7 @@ class EncounterGroupView(_Model):
     members: tuple[EncounterMemberView, ...] = ()
     """Every member of this group in the group's existing order, including dead and fled members.
 
-    Each entry exposes only its session id and coarse status. Use an `"alive"` entry's id in
+    Each entry gives its id, status, visible conditions and helplessness. Use an `"alive"` entry's id in
     [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] for a spell or
     scroll aimed at individual creatures. The spell's range, target count, and touch checks still
     apply. Use an `"alive"` entry's id there for an attack or a thrown flask to choose which creature it lands on,
@@ -2568,6 +2590,16 @@ class EncounterView(_Model):
     """Whether the encounter has become a battle with rounds and declarations."""
     battle_round: int | None = None
     """The current battle round, counting from the first. `None` outside a battle."""
+    grid_at_feet: int | None = None
+    """While a battle on a hex awaits the grid, the distance in feet at which a group willing to fight
+    brings the battle onto the grid. Measure to the nearest living party member. `None` at other times."""
+    round_commands: tuple[str, ...] = ()
+    """The play command types that cost an encounter round or more under the current rules, in `encounter`
+    mode. Check a command's `command_type` here after checking whether the command is legal. Empty in battle.
+
+    On a hex, these orders stop a flight from pursuers. A free readying leaves it going. `engage_battle` stops
+    flight by starting a battle directly. `evade` has its own timing and is never listed. A command that ends
+    the encounter can cut its round short, and a refusal always costs nothing."""
     pursuit_gap_feet: int | None = None
     """The gap to the nearest pursuer in a dungeon, in feet. `None` outside a dungeon chase.
     Each pursuing group has a `distance_feet` value, so the
@@ -3165,6 +3197,11 @@ class TacticalView(_Model):
     (unaffected by lighting, infravision, or line of sight)."""
     waiting: tuple[str, ...] = ()
     """Party member IDs queued off-grid in entry order."""
+    monster_entry: tuple[int, int] | None = None
+    """The first square `(x, y)` a living group approaching a battle on a hex will try, or `None` when
+    no such group is coming. Occupied squares can force a different placement. On the open field, it's on
+    the east edge. On a supplied field, the anchor stays hidden while any living monster outside the
+    approaching groups is unaccounted for, since it could reveal the position of an invisible monster."""
     left: tuple[str, ...] = ()
     """Party member IDs that exited the battlefield, in departure order."""
     round_open: bool = False
@@ -3328,8 +3365,8 @@ class SuppliesView(_Model):
     in `light_permanent`.
 
     A *darkness* effect puts the party's light out while it lasts without ending the lights, so it doesn't change
-    this number. To learn whether the party has light right now, look for a `darkness` or `continual_darkness`
-    effect in `effects`."""
+    this number. To learn whether the party has light right now, read
+    [`PlayerView.party_light`][osrlib.crawl.views.PlayerView.party_light]."""
     light_permanent: bool
     """Whether a light with no duration is burning on a living member, such as *continual light* or a sword that
     sheds light. Such a light adds nothing to `light_burning_rounds`, and while it burns the party doesn't run out
@@ -3454,6 +3491,9 @@ class RestView(_Model):
     clears_fatigue: bool
     """Whether the rest will lift the penalty that [`PlayerView.fatigued`][osrlib.crawl.views.PlayerView.fatigued]
     shows. It's false when nobody is fatigued. One full turn of rest is enough."""
+    clears_rest_owed: bool = False
+    """Whether completing this rest pays the day of rest the party currently owes from marching.
+    Only a full day's rest does, even when a night would take as long."""
     clears_exhaustion: bool
     """Whether the rest will lift the penalty that [`PlayerView.exhausted`][osrlib.crawl.views.PlayerView.exhausted]
     shows, from everyone who has it. It's false when nobody is exhausted. Exhaustion takes three turns of rest, and
@@ -3830,11 +3870,9 @@ class PlayerView(_Model):
     one that costs more with `items.purchase.insufficient_funds`. The session computes this number with the function
     its funds check uses, so the two can't disagree. A
     [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] draws on the same funds: the shop refuses a total
-    above this number with the same code. Each purse pays in whole gold pieces of its total value, across
-    every coin type, and any value below a gold piece stays in the purse, so this is the sum over the party, dead
-    members included, of each purse's value rounded down to a gold piece. For example, two members who each have 12
-    gp and 5 sp give 24, not 25. Whoever is treated or buys, the total is the same, because the patient's or the
-    buyer's purse only pays first. The purse of a companion the referee controls isn't counted and never pays, because
+    above this number with the same code. The party pools the value of all its coins, dead members included, and
+    rounds down to whole gold pieces once. Two members with 12 gp and 5 sp each give 25. The patient's or buyer's
+    purse pays first. The purse of a companion the referee controls isn't counted and never pays, because
     the players don't see it.
 
     The session fills it in every mode, like `town_healing_prices`. A `PlayerView` that osrlib 2.10.0 built has no
@@ -4139,12 +4177,20 @@ class PlayerView(_Model):
 
     Use it in every mode, including in town and underground. This view and player events report where the party
     *believes* it is. Never show players referee data, even to correct their map."""
+    party_light: Literal["daylight", "campfire", "carried", "none"] | None = None
+    """What lights the party now, in the order the session checks.
+
+    Darkness that reaches the party gives `"none"` even in daylight. Otherwise daylight comes first, then the
+    encounter's campfire, then `"carried"` for a light on a living member, including a spell. With no light the
+    value is `"none"`. This is when [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light]
+    reports the party unlit. Daylight counts only in a dungeon or on a wilderness hex. In town this may be
+    `"none"` even at noon, so skip low-light warnings there. Older views read as `None`."""
     daytime: bool | None = None
     """Whether it's day by the game's hours of dawn and dusk, as
     [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a wilderness hex or a level whose
     [`ExploredLevelView.light`][osrlib.crawl.views.ExploredLevelView.light] is `"open_sky"`, the party is lit by
-    daylight while this is True. The view doesn't show the hours of dawn and dusk themselves. A `PlayerView` that
-    osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
+    daylight while this is True unless darkness blocks it. The view doesn't show the hours of dawn and dusk.
+    A `PlayerView` that osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
     mode: str
     """The session mode as a [`SessionMode`][osrlib.crawl.commands.SessionMode] serialized
     value: `"town"`, `"traveling"`, `"exploring"`, `"encounter"`, `"battle"`, `"tactical"`,
@@ -4991,17 +5037,19 @@ def _masked_inventory(member, scale: Literal[1, 3]) -> dict:
 
 
 def _light_fields(effect) -> dict:
-    """The `light_source` and `in_hand` of a member's effect in the player view, as keywords.
+    """The radius, source and torch in hand for a light on a member.
 
     Only a `light` effect that a torch, a lantern, or a sword gave has a source. Only a torch's light can be in hand,
     and only when its `in_hand` param is true, which `load_game` checks is a boolean.
     """
-    if effect.definition.kind != "light":
+    if effect.definition.kind not in LIGHT_EFFECT_KINDS:
         return {}
-    source = effect.definition.params.get("source")
-    if source not in ("torch", "lantern", "sword"):
-        return {}
-    return {"light_source": source, "in_hand": source == "torch" and effect.definition.params.get("in_hand") is True}
+    params = effect.definition.params
+    fields: dict = {"light_radius_feet": _light_radius_feet(params)}
+    source = params.get("source")
+    if effect.definition.kind == "light" and source in ("torch", "lantern", "sword"):
+        fields.update(light_source=source, in_hand=source == "torch" and params.get("in_hand") is True)
+    return fields
 
 
 def _effect_remaining_rounds(session, effect) -> int | None:
@@ -5217,6 +5265,7 @@ def _player_view(session) -> PlayerView:
         location=session.dungeon_state.location,
         clock_rounds=session.clock.rounds,
         hour=session.hour,
+        party_light=session._party_light()[0],
         daytime=session.daytime,
         start_hour=session.party_state.start_hour,
         rests=_rest_views(session),
@@ -5549,6 +5598,7 @@ def _rest_views(session) -> tuple[RestView, ...]:
     now = session.clock.rounds
     members = session.party.members
     outdoors = session.mode is SessionMode.TRAVELING
+    journey = session.party_state.journey
     fatigued = any(session.ledger.active_on(member.id, FATIGUE_KIND) for member in members)
     exhaustion = [
         effect.state.get("rest_turns", 0)
@@ -5577,6 +5627,7 @@ def _rest_views(session) -> tuple[RestView, ...]:
                 ends_hour=session._hour_at(ends),
                 counts_as_sleep=kind != "turn",
                 clears_fatigue=fatigued,
+                clears_rest_owed=kind == "day" and journey is not None and _owes_rest(journey),
                 clears_exhaustion=bool(exhaustion) and min(exhaustion) + turns >= _EXHAUSTION_REST_TURNS,
                 heals=heals,
                 healing_dice="1d3" if heals else None,
@@ -5645,7 +5696,8 @@ class SiteView(_Model):
 class ChartView(_Model):
     """The hexes and dungeon entrances the party knows about.
 
-    Draw the grid from `width` and `height`. Leave unknown terrain blank and overlay `sites` separately.
+    Draw a grid of flat-topped hexes from `width` and `height`, starting with `0101` in the northwest.
+    Even columns sit half a hex lower than odd columns. Leave unknown terrain blank and overlay `sites` separately.
     Replace the chart after a [`BearingsFoundEvent`][osrlib.crawl.events.BearingsFoundEvent] because earlier
     discoveries can move.
     """
@@ -5708,6 +5760,9 @@ class MarchDayView(_Model):
     """Marching days followed by a night's rest since the last full day off. At six, the party owes another."""
     rest_owed: bool
     """Whether the party owes a full day of rest, and marches with -1 on attack and damage rolls until it takes one."""
+    days_until_rest: int | None = None
+    """Marching days still to count before a day of rest is due, including today's march if the party hasn't
+    slept after it yet. Zero while the party owes rest, even after a forced march. `None` in older views."""
 
 
 class MoveView(_Model):
@@ -5735,6 +5790,13 @@ class MoveView(_Model):
 
     A change in load or a missed meal can change the pace. Use
     [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] for the actual duration and outcome."""
+    can_lose_way: bool = False
+    """Whether the party risks a wrong turn crossing this side, given its current guide, routes, landmarks
+    and terrain. False for water, the map edge or a crossing with neither neighbouring direction open.
+    The day can still have a course roll. This never reveals how it went."""
+    forced_may_owe_rest: bool = False
+    """Whether an accepted forced march at the current pace would take the party past eight hours and leave it
+    owing rest. An interruption can stop it sooner. False if the party already owes rest."""
     arrives_today: bool = False
     """True if the game accepts a normal march and the estimated time fits, even with zero rounds left."""
     arrives_today_forced: bool = False
@@ -5832,15 +5894,14 @@ def _travel_view(session) -> TravelView | None:
             "entrances": tuple(
                 EntranceView(
                     dungeon_id=dungeon_id,
-                    name=session.adventure.dungeon(dungeon_id).name.strip(),
+                    name=name,
                     rejections=_order_rejections(
                         session, EnterDungeon(dungeon_id=dungeon_id), _enter_dungeon_refusal(session, dungeon_id)
                     ),
                 )
-                for key, dungeon_id in sight.sites
-                if key == session.adventure_state.key
+                for dungeon_id, name in _entrances(session, sight).items()
             ),
-            "moves": _move_views(session, journey, sight.look) if session.mode in Travel.allowed_modes else (),
+            "moves": _move_views(session, journey, sight) if session.mode in Travel.allowed_modes else (),
         }
     view = TravelView(
         chart=chart,
@@ -5914,12 +5975,15 @@ def _march_day_view(session, journey: Journey) -> MarchDayView:
         can_force=_can_force(journey, day) and day.marched < _FORCED_MARCH_ROUNDS,
         days_since_rest=journey.days_marched,
         rest_owed=_owes_rest(journey),
+        days_until_rest=0 if _owes_rest(journey) else _MARCHES_PER_REST - journey.days_marched,
     )
 
 
-def _move_views(session, journey: Journey, look: _Look) -> tuple[MoveView, ...]:
+def _move_views(session, journey: Journey, sight: _Sight) -> tuple[MoveView, ...]:
     """The view's `moves`, with the refusals and the pace that a `Travel` would have."""
     region = session._placed.setting.region
+    look = sight.look
+    blocked = look.edge + look.shore
     day = _marching_day(session, journey)
     obstacle = _expeditions._setting_out_refusal(session)
     rate = exploration_rate(session)
@@ -5930,7 +5994,7 @@ def _move_views(session, journey: Journey, look: _Look) -> tuple[MoveView, ...]:
             for forced in (False, True)
         }
         kinds = {kind for kind, _ in look.follows(direction)}
-        is_open = direction not in look.edge and direction not in look.shore
+        is_open = direction not in blocked
         rounds = None
         if is_open and obstacle is None:
             rounds = (
@@ -5949,6 +6013,19 @@ def _move_views(session, journey: Journey, look: _Look) -> tuple[MoveView, ...]:
                 open=is_open,
                 follows=next((kind for kind in ("road", "trail", "river") if kind in kinds), None),
                 rounds=rounds,
+                # A wrong turn into water or off the map turns back to the intended crossing.
+                can_lose_way=(
+                    is_open
+                    and (direction.turned(-1) not in blocked or direction.turned(1) not in blocked)
+                    and not _keeps_course(session, sight, direction)
+                ),
+                forced_may_owe_rest=(
+                    refusals[True] is None
+                    and not _owes_rest(journey)
+                    and rounds is not None
+                    and rounds > 0
+                    and day.marched + rounds > _MARCH_ROUNDS
+                ),
                 arrives_today=arrives[False],
                 arrives_today_forced=arrives[True],
                 rejections=tuple(filter(None, (refusals[False],))),
@@ -6065,11 +6142,18 @@ def _member_effects(session, hidden: frozenset[str]) -> tuple[MemberEffectView, 
             kind=_LASTING_MODIFIER_VIEW_KIND if _is_lasting_modifier(effect) else effect.definition.kind,
             remaining_rounds=_effect_remaining_rounds(session, effect),
             **_light_fields(effect),
-            **(_modifier_view_fields(session, effect) if _is_lasting_modifier(effect) else {}),
+            **_effect_modifier_fields(session, effect),
         )
         for effect in session.ledger.effects
         if effect.target_ref in member_ids and (effect.target_ref not in hidden or effect.definition.kind == "light")
     )
+
+
+def _effect_modifier_fields(session, effect) -> dict[str, Any]:
+    """Only the marching rule and lasting modifiers show their modifiers, even for effects of the same kind."""
+    if effect.rule == "march":
+        return {"label": "March fatigue", "modifiers": effect.definition.modifiers}
+    return _modifier_view_fields(session, effect) if _is_lasting_modifier(effect) else {}
 
 
 def _shown_spell_ids(members, effects, recruit: RecruitView | None) -> list[str]:
@@ -7100,11 +7184,27 @@ def _encounter_rate_feet(session, member) -> int:
     return _encounter_rate(member, session) * _haste_multiplier(session, member.id, "movement_multiplier")
 
 
+def _round_commands(session) -> tuple[str, ...]:
+    """List orders that spend an encounter round, including one the party loses to a woodland ambush."""
+    if session.mode is not SessionMode.ENCOUNTER:
+        return ()
+    return tuple(
+        command.model_fields["command_type"].default
+        for command in ALL_COMMAND_CLASSES
+        if command.command_kind is CommandKind.PLAY
+        and session.mode in command.allowed_modes_under(session.ruleset)
+        and command not in (TakeControl, Evade)
+        and (command is not EngageBattle or session.encounter.party_skip_rounds)
+        and (command is not ReadyItem or session.ruleset.readying_takes_action)
+    )
+
+
 def _encounter_view(session) -> EncounterView | None:
     from osrlib.core.combat import cannot_move
     from osrlib.crawl._tactical_battle import _group_distance as _tactical_group_distance
     from osrlib.crawl._tactical_battle import _group_sight as _tactical_group_sight
     from osrlib.crawl._tactical_battle import _seen_monsters as _tactical_seen_monsters
+    from osrlib.crawl._tactical_hex import _awaits_grid
     from osrlib.crawl._tactical_turns import _acting_members
     from osrlib.crawl.battle import (
         _able_declarers,
@@ -7118,6 +7218,7 @@ def _encounter_view(session) -> EncounterView | None:
         _ranks_toward_nearest,
         _signed_distance,
     )
+    from osrlib.crawl.tactical import OPEN_FIELD_FEET
 
     state = session.encounter
     if state is None:
@@ -7138,12 +7239,13 @@ def _encounter_view(session) -> EncounterView | None:
     grid_seen = (
         _tactical_seen_monsters(session, battle.grid) if battle is not None and battle.grid is not None else frozenset()
     )
+    departed = {left.id for left in battle.grid.left} if battle is not None and battle.grid is not None else set()
     groups = []
     for group in state.groups:
         members = [session.combatant(monster_id) for monster_id in group.monster_ids]
         living = [monster for monster in members if not has_condition(monster, Condition.DEAD)]
-        held = [{active.condition.value for active in monster.conditions} for monster in living]
-        conditions = sorted(set().union(*held))
+        held = {monster.id: {active.condition.value for active in monster.conditions} for monster in living}
+        conditions = sorted(set().union(*held.values()))
         family_id, categories = _group_kind(session, group)
         # Positions, reach, and sight exist only in a battle. Each reads the party's own state and the group's
         # distance, which the view already shows, so none of them tells the players anything new about the group.
@@ -7152,6 +7254,7 @@ def _encounter_view(session) -> EncounterView | None:
         front_rank: tuple[str, ...] = ()
         lit: bool | None = None
         seen_by: tuple[str, ...] = ()
+        approaching = waiting_or_unseen = False
         if battle is not None:
             distances = {member_id: _signed_distance(session, member_id, group) for member_id in living_ids}
             front_rank = group_front_ranks[group.id]
@@ -7169,9 +7272,13 @@ def _encounter_view(session) -> EncounterView | None:
                 # players see the conditions of a group with a monster there, whoever has it in view.
                 distance_feet = _tactical_group_distance(session, battle.grid, group)
                 known = any(monster_id in grid_seen for monster_id in group.monster_ids)
+                approaching = group.id in battle.grid.approaching
+                waiting_or_unseen = not (known or approaching or group.fled) and any(
+                    monster.id not in departed for monster in living
+                )
             if not known:
                 # In a battle the players see a group's conditions only while they can see the group.
-                held, conditions = [], []
+                held, conditions = {}, []
         groups.append(
             EncounterGroupView(
                 id=group.id,
@@ -7181,9 +7288,12 @@ def _encounter_view(session) -> EncounterView | None:
                 categories=categories,
                 intro=_group_intro(session, group),
                 distance_feet=distance_feet,
-                approaching=battle is not None and battle.grid is not None and group.id in battle.grid.approaching,
+                approaching=approaching,
+                waiting_or_unseen=waiting_or_unseen,
                 visible_conditions=tuple(conditions),
-                condition_counts={condition: sum(condition in values for values in held) for condition in conditions},
+                condition_counts={
+                    condition: sum(condition in values for values in held.values()) for condition in conditions
+                },
                 fled=group.fled,
                 fleeing=group.fleeing,
                 pursuing=group.id in pursuer_ids,
@@ -7196,6 +7306,14 @@ def _encounter_view(session) -> EncounterView | None:
                         id=member.id,
                         status=(
                             "defeated" if has_condition(member, Condition.DEAD) else "fled" if group.fled else "alive"
+                        ),
+                        conditions=(
+                            tuple(sorted(held[member.id]))
+                            if member.id in held
+                            and not group.fled
+                            and Condition.INVISIBLE.value not in held[member.id]
+                            and (battle is None or battle.grid is None or member.id in grid_seen)
+                            else ()
                         ),
                         helpless=bool(seen_by)
                         and not has_condition(member, Condition.DEAD)
@@ -7304,6 +7422,8 @@ def _encounter_view(session) -> EncounterView | None:
         monsters_surprised=surprise_matters and _monsters_still_surprised(state),
         in_battle=battle is not None,
         battle_round=battle.round if battle is not None else None,
+        grid_at_feet=OPEN_FIELD_FEET if _awaits_grid(session) else None,
+        round_commands=_round_commands(session),
         pursuit_gap_feet=state.pursuit.gap_feet if state.pursuit is not None else None,
         flight_days=state.flight.days if state.flight is not None else None,
         evade_returns_to=_way_back(session, state) if state.fled_through is None else None,
@@ -7336,7 +7456,7 @@ def _encounter_view(session) -> EncounterView | None:
         ready_items=readyings,
         readying_takes_action=session.ruleset.readying_takes_action,
         engage_rejections=(tuple(_engage_rejections(session)) if session.mode in EngageBattle.allowed_modes else ()),
-        tactical=_tactical_view(session),
+        tactical=_tactical_view(session, groups),
     )
 
 
@@ -7350,13 +7470,15 @@ def _ready_item_option(session, member, item_id: str) -> ReadyItemOption:
     )
 
 
-def _tactical_view(session) -> TacticalView | None:
+def _tactical_view(session, groups: list[EncounterGroupView]) -> TacticalView | None:
     from osrlib.crawl import _tactical_monsters
     from osrlib.crawl._tactical_battle import (
         _able,
         _grid,
         _is_member,
+        _is_open_field,
         _movement_left,
+        _on_hex,
         _present,
         _seen_monsters,
         _seen_squares,
@@ -7404,6 +7526,15 @@ def _tactical_view(session) -> TacticalView | None:
     battlefield = grid.battlefield
     squares = _seen_squares(session, grid)
 
+    monster_entry = None
+    if _on_hex(session) and any(group.approaching and group.count for group in groups):
+        # A supplied anchor can be the starting square of an invisible monster. Decide whether to show
+        # it only from public counts and figures, so a waiting monster hides it just the same.
+        public_field = session.encounter.supplied_field is None and _is_open_field(grid)
+        at_hand = sum(group.count for group in groups if not (group.approaching or group.fled))
+        if public_field or len(monsters) == at_hand:
+            monster_entry = grid.monster_anchor
+
     listed = {*members, *monsters}
     individual = _individual(session)
     block = _block(session, round_) if round_ is not None else []
@@ -7417,6 +7548,7 @@ def _tactical_view(session) -> TacticalView | None:
         exits=_shown_exits(session, grid),
         combatants=tuple(combatants),
         waiting=tuple(combatant_id for combatant_id in grid.waiting if _is_member(session, combatant_id)),
+        monster_entry=monster_entry,
         left=tuple(left.id for left in grid.left if _is_member(session, left.id)),
         round_open=round_ is not None,
         acting=_acting_members(session, grid),

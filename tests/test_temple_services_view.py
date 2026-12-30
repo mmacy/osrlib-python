@@ -302,11 +302,11 @@ def test_building_the_view_draws_nothing_and_changes_nothing():
 # ---------------------------------------------------------------------- what the party can pay
 
 PURSES = [
-    ((CoinPurse(gp=12, sp=5), CoinPurse(gp=12, sp=5)), 24),
-    ((CoinPurse(gp=12, sp=5), CoinPurse(gp=12, sp=5), CoinPurse(cp=100)), 25),
+    ((CoinPurse(gp=12, sp=5), CoinPurse(gp=12, sp=5)), 25),
+    ((CoinPurse(gp=12, sp=5), CoinPurse(gp=12, sp=5), CoinPurse(cp=100)), 26),
     ((CoinPurse(pp=19, ep=9, sp=4, cp=9),), 99),
     ((CoinPurse(pp=19, ep=9, sp=5),), 100),
-    ((CoinPurse(sp=999), CoinPurse(cp=9999)), 198),
+    ((CoinPurse(sp=999), CoinPurse(cp=9999)), 199),
     ((CoinPurse(),), 0),
 ]
 """Purses for the first members in marching order, the rest empty, with what the party can pay in whole gold."""

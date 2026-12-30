@@ -194,8 +194,8 @@ Buy equipment in town for one member, one purchase lot for each `item_ids` entry
 
 The party must be in town. The session adds up the price of every entry first, and the party pays it together, as it
 pays for a `PurchaseHealing`: the buyer's purse first, and then the other
-members' in marching order, dead members included. Each purse pays in whole gold pieces and keeps any value below
-one. A companion the referee controls never pays, even as the buyer, because the players don't see their purse.
+members' in marching order, dead members included. Each purse pays down to its last copper piece if needed.
+A companion the referee controls never pays, even as the buyer, because the players don't see their purse.
 `PlayerView.town_healing_funds_gp` is the most the party can
 pay. If the total is more, nothing is bought.
 
@@ -228,7 +228,7 @@ Events:
 `ItemAcquiredEvent` with `origin="purchase"`.
 Its `item_ids` lists each unit in purchase order.
 A single `"torch"` in the command produces six entries in the event. Read `payers` and
-`payments_gp` to see who helped pay."""
+`payments_cp` to see who helped pay."""
 
 # What the description of `TownSpec` becomes: the text before `Attributes:`, `Raises:`, and `Examples:`, which are all
 # left out. Each property describes its field, and each constraint that `Raises:` lists is in its field's description.
