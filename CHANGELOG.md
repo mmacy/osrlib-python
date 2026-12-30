@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Party members and NPC adventurers can no longer throw the same weapon twice in a fight. Those who hold the field recover their weapons, and those who flee leave them on the cell or hex where the battle took place ([#1099](https://github.com/mmacy/osrlib-python/pull/1099)).
 - A rest in town leaves the party’s rations untouched. The town provides food and water whenever a new day begins there ([#1096](https://github.com/mmacy/osrlib-python/pull/1096)).
+- Dropping a worn magic item or paying it as a toll now ends its effects before the game reports the drop or payment ([#1101](https://github.com/mmacy/osrlib-python/pull/1101)).
 - A trap or hazard that inflicts `Condition.DEAD` now reduces its victims to zero hit points, reports their deaths and ends the game if the party falls ([#1095](https://github.com/mmacy/osrlib-python/pull/1095)).
 - When basilisks surprise the party, only the front rank saves, once for the whole group. Friendly basilisks and those more than 30 feet away cause no surprise gaze ([#1097](https://github.com/mmacy/osrlib-python/pull/1097)).
 

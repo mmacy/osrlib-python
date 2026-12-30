@@ -17,8 +17,11 @@ from osrlib.core.items import ItemInstance, MagicItemInstance, ValuableInstance
 from osrlib.crawl import exploration as exploration_module
 from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
 from osrlib.crawl.commands import (
+    AdvanceTime,
     CloseDoor,
+    DropItems,
     EnterDungeon,
+    EquipItem,
     ForceDoor,
     GrantItem,
     ListenAtDoor,
@@ -577,6 +580,38 @@ class TestConsumption:
         assert result.events[0].character_id == "character-0002"
         assert member.inventory.rings == []
 
+    @pytest.mark.parametrize("drop", [False, True])
+    def test_only_losing_the_worn_ring_ends_regeneration(self, drop):
+        ring = "ring_of_regeneration"
+        session = door_gate_session(GateSpec(condition=HasItemCondition(item_id=ring, consumes=True)))
+        member = session.member("character-0001")
+        assert session.execute(GrantItem(character_id=member.id, item_id=ring)).accepted
+        worn = member.inventory.carried_item(ring)
+        assert session.execute(EquipItem(character_id=member.id, item_id=worn.instance_id)).accepted
+        assert session.execute(GrantItem(character_id=member.id, item_id=ring)).accepted
+        spare = member.inventory.carried_item(ring)
+        assert spare is not worn
+        paid = session.execute(OpenDoor(direction=Direction.EAST))
+        assert paid.events[0].item_id == spare.instance_id
+        assert worn.state["effect_ids"] and session.ledger.active_on(member.id, "regeneration")
+        assert session.execute(CloseDoor(direction=Direction.EAST)).accepted
+
+        command = (
+            DropItems(character_id=member.id, item_ids=(worn.instance_id,)) if drop else OpenDoor(direction="east")
+        )
+        result = session.execute(command)
+        assert result.accepted
+        codes = [event.code for event in result.events]
+        assert codes.count("effects.effect.released") == 1
+        assert codes[:2] == [
+            "effects.effect.released",
+            "exploration.item.dropped" if drop else "exploration.item.consumed",
+        ]
+        assert not member.inventory.rings and "effect_ids" not in worn.state
+        member.current_hp = 1
+        assert session.execute(AdvanceTime(n=1, unit="round")).accepted
+        assert member.current_hp == 1
+
     def test_a_refused_gate_takes_nothing(self):
         session = door_gate_session(TOLL_GATE, locked=True)
         session.execute(GrantItem(character_id="character-0001", item_id="toll_token"))
@@ -596,7 +631,7 @@ class TestConsumption:
 
     def test_the_existing_consumers_still_consume(self):
         """The widened primitive under its old callers: provisions, ignition, gives, drops."""
-        from osrlib.crawl.commands import DropItems, GiveItems, LightSource
+        from osrlib.crawl.commands import GiveItems, LightSource
 
         session = door_gate_session(None)
         session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=2))

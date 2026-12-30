@@ -288,10 +288,12 @@ def _apply_drop(session, member, command: DropItems, *, to_pile: bool, keeps_res
     """
     lanterns_before = _lanterns_carried(member)
     goods = DropPile(coins=command.coins)
+    events: list[Event] = []
     dropped: list = []
     for item_id in command.item_ids:
         magic = member.inventory.magic_item(item_id)
         if magic is not None:
+            events.extend(_release_instance_effects(session, magic))
             _remove_instance(member, magic)
             goods.magic_items.append(magic)
             dropped.append(magic)
@@ -322,6 +324,7 @@ def _apply_drop(session, member, command: DropItems, *, to_pile: bool, keeps_res
         _record_drop(session, member.id, goods, kept_cp=kept_cp)
         _add_to_pile(session, goods)
     return [
+        *events,
         ItemsDroppedEvent(
             character_id=member.id,
             item_ids=tuple(command.item_ids),

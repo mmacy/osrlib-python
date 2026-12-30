@@ -407,11 +407,16 @@ def _consume_item(member, item_id: str, quantity: int = 1) -> ItemInstance | Mag
     instance = member.inventory.carried_item(item_id)
     if instance is None or instance.quantity < quantity:
         return None
+    _take_units(member, instance, quantity)
+    return instance
+
+
+def _take_units(member, instance: ItemInstance | MagicItemInstance, quantity: int) -> None:
+    """Take a known number of available units from the selected stack, removing it when spent."""
     if instance.quantity == quantity:
         _remove_instance(member, instance)
     else:
         instance.quantity -= quantity
-    return instance
 
 
 def _find_item(member, item_id: str):
