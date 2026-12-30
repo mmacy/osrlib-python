@@ -731,8 +731,8 @@ class StanceChangedPattern(_Model):
     The interpreter reads a command's events after the command is done, so the trigger fires after that command's
     encounter round has ended, and after any battle the command opened. An `"attacks"` stance opens a battle at
     once. A `"hostile"` stance that an attack set opens one at the end of the same round, because that round reaches
-    the hostile monsters' deadline. An `"uncertain"` stance is rolled again at the end of a round in which the
-    monsters answered no parley, and a roll of `"attacks"` opens a battle. Neither happens while the monsters are
+    the hostile monsters' deadline. Unless their stance is fixed, `"uncertain"` monsters roll again at the end of a
+    round in which they answered no parley. A roll of `"attacks"` opens a battle. Neither happens while the monsters are
     still surprised. When a battle has opened, a
     consequence that ends the encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], ends that battle
     with the outcome the trigger gives, so a trigger that ends the encounter on `stance="hostile"` or

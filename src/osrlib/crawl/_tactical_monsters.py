@@ -36,7 +36,6 @@ from osrlib.crawl._tactical_battle import (
     _group_of,
     _is_member,
     _members_by_id,
-    _on_hex,
     _present,
     _visible_enemies,
 )
@@ -625,25 +624,16 @@ def _npc_targets(session, grid: TacticalBattle, npc, mode, cast: NpcCast) -> tup
     return [target] * _npc_missiles(mode, npc.level), distance
 
 
-def _hex_silence(session) -> bool:
-    """Whether a stationary *silence* lies on the site of a battle on a hex, where no NPC can cast either."""
-    from osrlib.crawl._spells import _in_stationary_silence
-
-    return _on_hex(session) and _in_stationary_silence(session)
-
-
 def _npc_cast_refused(session, grid: TacticalBattle, npc, spell, mode, cast: NpcCast) -> bool:
     """Whether the rules refuse the NPC's cast now, by its target's checks and `validate_cast`, measured on the grid."""
     from osrlib.core.spells import caster_profile, validate_cast
     from osrlib.crawl._spells import _cast_context
-    from osrlib.crawl.battle import _npc_target_rejection
+    from osrlib.crawl.battle import _npc_cast_obstacle
 
-    if _hex_silence(session):
-        return True
     target = session.registry().get(cast.target_id) if cast.target_id is not None else None
     if cast.target_id is not None and target is None:
         return True
-    if _npc_target_rejection(session, npc, target) is not None:
+    if _npc_cast_obstacle(session, npc, target) is not None:
         return True
     targets, distance = _npc_targets(session, grid, npc, mode, cast)
     if distance >= _FAR:
@@ -889,8 +879,7 @@ def _npc_cast(session, grid: TacticalBattle, npc) -> list[Event]:
     or out of sight fizzles, losing the memorized copy, as a member's does. So does one that a *silence* has reached
     since the NPC declared it.
     """
-    from osrlib.core.spells import disrupt_casting
-    from osrlib.crawl.battle import MonsterAction, _fizzle_event, _npc_cast_ready, _resolve_npc_cast
+    from osrlib.crawl.battle import MonsterAction, _npc_cast_ready, _resolve_npc_cast
 
     round_ = _round(grid)
     cast = round_.npc_casts.get(npc.id)
@@ -904,11 +893,6 @@ def _npc_cast(session, grid: TacticalBattle, npc) -> list[Event]:
     if ready is None:
         return []
     before = _unseen(session, grid)
-    if _hex_silence(session):
-        spell_id = ready.spell.id
-        disrupt_casting(npc, spell_id, reversed=False)
-        fizzled = _fizzle_event(npc.id, spell_id, reversed=False, reason="magic.cast.silenced_area")
-        return _withheld(session, grid, [fizzled], before, npc.id)
     targets, distance = _npc_targets(session, grid, npc, ready.mode, cast)
     events = _resolve_npc_cast(session, npc, group, ready, set(), placed=(targets, distance))
     return _withheld(session, grid, events, before, npc.id)

@@ -286,7 +286,7 @@ A routed or turned monster runs for the nearest exit it can reach. A monster tha
 
 A campfire lights a group with a monster within 30 feet of the party's anchor, even through a wall on a supplied field. The player view doesn't give the fire's location ([#1070](https://github.com/mmacy/osrlib-python/issues/1070)).
 
-A stationary *silence* prevents party members from casting anywhere at the encounter site in either phase. NPC adventurers ignore it in the abstract phase ([#1066](https://github.com/mmacy/osrlib-python/issues/1066)) but can't cast on the hex grid while it lasts.
+A stationary *silence* prevents party members and NPC adventurers from casting anywhere at the encounter site in either phase. If it falls after a caster declares a spell, that spell fizzles.
 
 ### Track approaching groups
 
