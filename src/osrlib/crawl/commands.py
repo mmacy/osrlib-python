@@ -6388,6 +6388,9 @@ class BattleDeclaration(_Model):
     names it even when no unlit torch is left, and a blow with it is fire. Whether the attack is
     melee or missile depends on the weapon's qualities and the group's distance.
 
+    A weapon the member throws leaves their hand for the rest of the battle. The member recovers it if
+    the party holds the field. If the party flees, the weapon stays in the pile where the battle took place.
+
     With `None`, the member attacks with the wielded weapon that suits the attack. The member's
     distance to the group decides the attack: melee at 5' or less, and missile beyond 5'. It's the
     distance when the session accepts the round, after the member's own `close` when the
@@ -7766,7 +7769,10 @@ class TacticalAction(_Model):
     [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]; ignored by `"hide"`, `"hold"`, `"ready_item"`, and
     door actions)."""
     weapon_id: str | None = None
-    """Wielded weapon ID for `"attack"`, or `None` to select the first wielded weapon matching target distance."""
+    """Wielded weapon ID for `"attack"`, or `None` to select the first wielded weapon matching target distance.
+
+    As in an abstract battle, a thrown weapon leaves the member's hand until the battle ends. The member recovers
+    it if the party holds the field. If the party flees, the weapon stays in the pile where the battle took place."""
     ammunition_id: str | None = None
     """Ammunition stack ID for missile attacks (from
     [`TacticalAttackOption.ammunition_id`][osrlib.crawl.tactical.TacticalAttackOption.ammunition_id]), or `None` for

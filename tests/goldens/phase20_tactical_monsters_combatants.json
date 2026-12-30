@@ -2983,7 +2983,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -3489,7 +3489,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.hit",
@@ -3498,21 +3498,19 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 15,
-          "total": 15,
+          "total": 16,
           "visibility": "player"
         },
         {
-          "amount": 3,
+          "amount": 2,
           "attacker_id": "npc-0006",
           "code": "combat.damage.dealt",
           "event_type": "damage_dealt",
-          "keys": [
-            "magic"
-          ],
+          "keys": [],
           "non_regenerable": false,
           "rolls": [
             2
@@ -3522,7 +3520,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 140,
+          "current_hp": 141,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -3846,7 +3844,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -3855,11 +3853,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 4,
-          "total": 4,
+          "total": 5,
           "visibility": "player"
         },
         {
@@ -4438,7 +4436,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 136,
+          "current_hp": 137,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -4537,7 +4535,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -4546,11 +4544,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 7,
-          "total": 7,
+          "total": 8,
           "visibility": "player"
         },
         {
@@ -5078,7 +5076,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.hit",
@@ -5095,13 +5093,11 @@
           "visibility": "player"
         },
         {
-          "amount": 7,
+          "amount": 6,
           "attacker_id": "npc-0006",
           "code": "combat.damage.dealt",
           "event_type": "damage_dealt",
-          "keys": [
-            "magic"
-          ],
+          "keys": [],
           "non_regenerable": false,
           "rolls": [
             6
@@ -5111,7 +5107,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 113,
+          "current_hp": 114,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -5418,7 +5414,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 104,
+          "current_hp": 105,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -6293,7 +6289,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 98,
+          "current_hp": 99,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -6331,7 +6327,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 89,
+          "current_hp": 90,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -6385,7 +6381,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 108,
+          "current_hp": 109,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -6423,7 +6419,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 107,
+          "current_hp": 108,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -6461,7 +6457,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 106,
+          "current_hp": 107,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -6798,7 +6794,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 88,
+          "current_hp": 89,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -6853,7 +6849,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 82,
+          "current_hp": 83,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -6917,7 +6913,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 78,
+          "current_hp": 79,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -6972,7 +6968,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 76,
+          "current_hp": 77,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -7573,7 +7569,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 105,
+          "current_hp": 106,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -7611,7 +7607,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 103,
+          "current_hp": 104,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -7649,7 +7645,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 96,
+          "current_hp": 97,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -7990,7 +7986,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 92,
+          "current_hp": 93,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -8362,7 +8358,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 68,
+          "current_hp": 69,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -8838,7 +8834,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 58,
+          "current_hp": 59,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -8888,7 +8884,7 @@
           "carrying_treasure": false,
           "class_id": "fighter",
           "conditions": [],
-          "current_hp": 58,
+          "current_hp": 59,
           "custom_class": null,
           "extra_languages": [],
           "id": "character-0001",
@@ -9124,7 +9120,7 @@
               "effect_id": "effect-0004"
             }
           ],
-          "current_hp": 92,
+          "current_hp": 93,
           "custom_class": null,
           "extra_languages": [],
           "id": "character-0003",
@@ -9286,7 +9282,7 @@
           "xp": 300000
         }
       ],
-      "final_state_sha256": "9e7ca5b94976f1d28e4d9d8f8becd6d867df3507aa7ed2e4a16f1d7e119bf1ce",
+      "final_state_sha256": "52e7dc6343b1192418be0dcca546ff70aa5f343e675a31f76a2afa601f946049",
       "final_stream_states": {
         "combat": {
           "inc": 187849006070315086132770950819201047861,
@@ -9327,7 +9323,7 @@
       },
       "master_seed": 0,
       "party_document": {
-        "engine_version": "2.38.0",
+        "engine_version": "4.1.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -11008,7 +11004,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -11498,7 +11494,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.hit",
@@ -11507,21 +11503,19 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 15,
-          "total": 15,
+          "total": 16,
           "visibility": "player"
         },
         {
-          "amount": 3,
+          "amount": 2,
           "attacker_id": "npc-0006",
           "code": "combat.damage.dealt",
           "event_type": "damage_dealt",
-          "keys": [
-            "magic"
-          ],
+          "keys": [],
           "non_regenerable": false,
           "rolls": [
             2
@@ -11531,7 +11525,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 140,
+          "current_hp": 141,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -11855,7 +11849,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -11864,11 +11858,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 4,
-          "total": 4,
+          "total": 5,
           "visibility": "player"
         },
         {
@@ -12423,7 +12417,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 136,
+          "current_hp": 137,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -12522,7 +12516,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.missed",
@@ -12531,11 +12525,11 @@
           "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": true,
-          "modifier": 0,
+          "modifier": 1,
           "natural": null,
           "required": 14,
           "roll": 7,
-          "total": 7,
+          "total": 8,
           "visibility": "player"
         },
         {
@@ -13039,7 +13033,7 @@
           "visibility": "player"
         },
         {
-          "attack_name": "Spear",
+          "attack_name": "Long bow",
           "attacker_id": "npc-0006",
           "back_stab": false,
           "code": "combat.attack.hit",
@@ -13056,13 +13050,11 @@
           "visibility": "player"
         },
         {
-          "amount": 7,
+          "amount": 6,
           "attacker_id": "npc-0006",
           "code": "combat.damage.dealt",
           "event_type": "damage_dealt",
-          "keys": [
-            "magic"
-          ],
+          "keys": [],
           "non_regenerable": false,
           "rolls": [
             6
@@ -13072,7 +13064,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 113,
+          "current_hp": 114,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -13343,7 +13335,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 104,
+          "current_hp": 105,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -14147,7 +14139,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 98,
+          "current_hp": 99,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -14185,7 +14177,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 89,
+          "current_hp": 90,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -14239,7 +14231,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 108,
+          "current_hp": 109,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -14277,7 +14269,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 107,
+          "current_hp": 108,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -14315,7 +14307,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 106,
+          "current_hp": 107,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -14628,7 +14620,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 88,
+          "current_hp": 89,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -14683,7 +14675,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 82,
+          "current_hp": 83,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -14747,7 +14739,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 78,
+          "current_hp": 79,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -14802,7 +14794,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 76,
+          "current_hp": 77,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -15335,7 +15327,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 105,
+          "current_hp": 106,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -15373,7 +15365,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 103,
+          "current_hp": 104,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -15411,7 +15403,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 96,
+          "current_hp": 97,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -15736,7 +15728,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 92,
+          "current_hp": 93,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0003",
@@ -16047,7 +16039,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 68,
+          "current_hp": 69,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -16482,7 +16474,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 58,
+          "current_hp": 59,
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
@@ -16678,7 +16670,7 @@
         "character-0003 is at 135/150 hit points.",
         "The adventurer npc-0005 is done for the round.",
         "The adventurer npc-0006 may act.",
-        "npc-0006 misses character-0003 at range with Spear: rolled 11+1 = 12, needing 14.",
+        "npc-0006 misses character-0003 at range with Long bow: rolled 11+1 = 12, needing 14.",
         "The adventurer npc-0006 is done for the round.",
         "Round 2 ends.",
         "Round 3 begins on the battlefield.",
@@ -16722,9 +16714,9 @@
         "npc-0005 misses character-0002 with Sword: rolled 4-1 = 3, needing 14.",
         "The adventurer npc-0005 is done for the round.",
         "The adventurer npc-0006 may act.",
-        "npc-0006 hits character-0001 at range with Spear: rolled 15+0 = 15, needing 14.",
-        "character-0001 takes 3 damage from npc-0006.",
-        "character-0001 is at 140/150 hit points.",
+        "npc-0006 hits character-0001 at range with Long bow: rolled 15+1 = 16, needing 14.",
+        "character-0001 takes 2 damage from npc-0006.",
+        "character-0001 is at 141/150 hit points.",
         "The adventurer npc-0006 is done for the round.",
         "Round 3 ends.",
         "Round 4 begins on the battlefield.",
@@ -16753,7 +16745,7 @@
         "npc-0005 misses character-0002 with Sword: rolled 14-1 = 13, needing 14.",
         "The adventurer npc-0005 is done for the round.",
         "The adventurer npc-0006 may act.",
-        "npc-0006 misses character-0001 at range with Spear: rolled 4+0 = 4, needing 14.",
+        "npc-0006 misses character-0001 at range with Long bow: rolled 4+1 = 5, needing 14.",
         "The adventurer npc-0006 is done for the round.",
         "character-0001 may act.",
         "character-0001 turns to face northeast.",
@@ -16805,7 +16797,7 @@
         "The adventurer npc-0003 may act.",
         "npc-0003 hits character-0001 at range with Sling: rolled 18+1 = 19, needing 11.",
         "character-0001 takes 4 damage from npc-0003.",
-        "character-0001 is at 136/150 hit points.",
+        "character-0001 is at 137/150 hit points.",
         "The adventurer npc-0003 is done for the round.",
         "The adventurer npc-0004 may act.",
         "npc-0004 misses character-0002 with Mace: rolled 10+2 = 12, needing 14.",
@@ -16815,7 +16807,7 @@
         "npc-0005 misses character-0003 with Sword: rolled 14-1 = 13, needing 14.",
         "The adventurer npc-0005 is done for the round.",
         "The adventurer npc-0006 may act.",
-        "npc-0006 misses character-0001 at range with Spear: rolled 7+0 = 7, needing 14.",
+        "npc-0006 misses character-0001 at range with Long bow: rolled 7+1 = 8, needing 14.",
         "The adventurer npc-0006 is done for the round.",
         "Round 5 ends.",
         "Round 6 begins on the battlefield.",
@@ -16864,9 +16856,9 @@
         "npc-0005 misses character-0003 with Sword: rolled 7-1 = 6, needing 14.",
         "The adventurer npc-0005 is done for the round.",
         "The adventurer npc-0006 may act.",
-        "npc-0006 hits character-0003 at range with Spear: rolled 13+1 = 14, needing 14.",
-        "character-0003 takes 7 damage from npc-0006.",
-        "character-0003 is at 113/150 hit points.",
+        "npc-0006 hits character-0003 at range with Long bow: rolled 13+1 = 14, needing 14.",
+        "character-0003 takes 6 damage from npc-0006.",
+        "character-0003 is at 114/150 hit points.",
         "The adventurer npc-0006 is done for the round.",
         "Round 6 ends.",
         "The encounter ends (departed).",
@@ -16892,7 +16884,7 @@
         "The black dragon monster-0001 may act.",
         "character-0001 fails a save versus breath: rolled 4+0, needing 8.",
         "character-0001 takes 32 damage from monster-0001.",
-        "character-0001 is at 104/150 hit points.",
+        "character-0001 is at 105/150 hit points.",
         "The black dragon monster-0001 is done for the round.",
         "Round 1 ends.",
         "The encounter ends (departed).",
@@ -16961,21 +16953,21 @@
         "monster-0002 misses character-0001 with talon: rolled 2+0 = 2, needing 10.",
         "monster-0002 hits character-0001 with talon: rolled 17+0 = 17, needing 10.",
         "character-0001 takes 6 damage from monster-0002.",
-        "character-0001 is at 98/150 hit points.",
+        "character-0001 is at 99/150 hit points.",
         "monster-0002 hits character-0001 with bite: rolled 13+0 = 13, needing 10.",
         "character-0001 takes 9 damage from monster-0002.",
-        "character-0001 is at 89/150 hit points.",
+        "character-0001 is at 90/150 hit points.",
         "The troll monster-0002 is done for the round.",
         "The troll monster-0003 may act.",
         "monster-0003 hits character-0003 with talon: rolled 15+0 = 15, needing 10.",
         "character-0003 takes 5 damage from monster-0003.",
-        "character-0003 is at 108/150 hit points.",
+        "character-0003 is at 109/150 hit points.",
         "monster-0003 hits character-0003 with talon: rolled 17+0 = 17, needing 10.",
         "character-0003 takes 1 damage from monster-0003.",
-        "character-0003 is at 107/150 hit points.",
+        "character-0003 is at 108/150 hit points.",
         "monster-0003 hits character-0003 with bite: rolled 16+0 = 16, needing 10.",
         "character-0003 takes 1 damage from monster-0003.",
-        "character-0003 is at 106/150 hit points.",
+        "character-0003 is at 107/150 hit points.",
         "character-0003 turns to face east.",
         "The troll monster-0003 is done for the round.",
         "character-0001 may act.",
@@ -17005,21 +16997,21 @@
         "The troll monster-0002 turns to face west.",
         "monster-0002 hits character-0001 with talon: rolled 18+0 = 18, needing 10.",
         "character-0001 takes 1 damage from monster-0002.",
-        "character-0001 is at 88/150 hit points.",
+        "character-0001 is at 89/150 hit points.",
         "monster-0002 misses character-0001 with talon: rolled 3+0 = 3, needing 10.",
         "monster-0002 hits character-0001 with bite: rolled 20+0 = 20, needing 10.",
         "character-0001 takes 6 damage from monster-0002.",
-        "character-0001 is at 82/150 hit points.",
+        "character-0001 is at 83/150 hit points.",
         "The troll monster-0002 is done for the round.",
         "The troll monster-0003 may act.",
         "The troll monster-0003 turns to face southwest.",
         "monster-0003 hits character-0001 with talon: rolled 15+0 = 15, needing 10.",
         "character-0001 takes 4 damage from monster-0003.",
-        "character-0001 is at 78/150 hit points.",
+        "character-0001 is at 79/150 hit points.",
         "monster-0003 misses character-0001 with talon: rolled 3+0 = 3, needing 10.",
         "monster-0003 hits character-0001 with bite: rolled 10+0 = 10, needing 10.",
         "character-0001 takes 2 damage from monster-0003.",
-        "character-0001 is at 76/150 hit points.",
+        "character-0001 is at 77/150 hit points.",
         "character-0001 turns to face northeast.",
         "The troll monster-0003 is done for the round.",
         "character-0001 may act.",
@@ -17073,13 +17065,13 @@
         "Morale check for group-0003 (ML 12): no roll, because they never check morale.",
         "monster-0003 hits character-0003 with talon: rolled 16+0 = 16, needing 10.",
         "character-0003 takes 1 damage from monster-0003.",
-        "character-0003 is at 105/150 hit points.",
+        "character-0003 is at 106/150 hit points.",
         "monster-0003 hits character-0003 with talon: rolled 18+0 = 18, needing 10.",
         "character-0003 takes 2 damage from monster-0003.",
-        "character-0003 is at 103/150 hit points.",
+        "character-0003 is at 104/150 hit points.",
         "monster-0003 hits character-0003 with bite: rolled 13+0 = 13, needing 10.",
         "character-0003 takes 7 damage from monster-0003.",
-        "character-0003 is at 96/150 hit points.",
+        "character-0003 is at 97/150 hit points.",
         "The troll monster-0003 is done for the round.",
         "Round 4 ends.",
         "Round 5 begins on the battlefield.",
@@ -17107,7 +17099,7 @@
         "The troll monster-0003 turns to face west.",
         "monster-0003 hits character-0003 with talon: rolled 10+0 = 10, needing 10.",
         "character-0003 takes 4 damage from monster-0003.",
-        "character-0003 is at 92/150 hit points.",
+        "character-0003 is at 93/150 hit points.",
         "monster-0003 misses character-0003 with talon: rolled 5+0 = 5, needing 10.",
         "monster-0003 misses character-0003 with bite: rolled 5+0 = 5, needing 10.",
         "The troll monster-0003 is done for the round.",
@@ -17137,7 +17129,7 @@
         "character-0003 is petrified.",
         "monster-0004 hits character-0001 with bite: rolled 16+2 = 18, needing 10.",
         "character-0001 takes 8 damage from monster-0004.",
-        "character-0001 is at 68/150 hit points.",
+        "character-0001 is at 69/150 hit points.",
         "character-0001 passes a save versus paralysis: rolled 16+0, needing 8.",
         "The basilisk monster-0004 is done for the round.",
         "character-0001 may act.",
@@ -17179,7 +17171,7 @@
         "The basilisk monster-0004 turns to face west.",
         "monster-0004 hits character-0001 with bite: rolled 17+2 = 19, needing 10.",
         "character-0001 takes 10 damage from monster-0004.",
-        "character-0001 is at 58/150 hit points.",
+        "character-0001 is at 59/150 hit points.",
         "character-0001 passes a save versus paralysis: rolled 9+0, needing 8.",
         "The basilisk monster-0004 is done for the round.",
         "Round 2 ends.",

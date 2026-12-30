@@ -97,7 +97,7 @@
       "character_id": "character-0003",
       "command_type": "grant_item",
       "item_id": "dagger",
-      "quantity": 1,
+      "quantity": 8,
       "source": null,
       "spell_ids": []
     },
@@ -1190,6 +1190,13 @@
       "coins_gp_value": 0,
       "event_type": "item_acquired",
       "item_ids": [
+        "dagger",
+        "dagger",
+        "dagger",
+        "dagger",
+        "dagger",
+        "dagger",
+        "dagger",
         "dagger"
       ],
       "item_names": {
@@ -1199,7 +1206,7 @@
         "dagger": "daggers"
       },
       "item_quantities": {
-        "dagger": 1
+        "dagger": 8
       },
       "origin": "grant",
       "valuable_authored_ids": {},
@@ -5163,7 +5170,7 @@
         "wielded": [
           {
             "instance_type": "item",
-            "quantity": 1,
+            "quantity": 8,
             "template": {
               "cost_gp": 3,
               "damage": "1d4",
@@ -5813,7 +5820,7 @@
     "character-0002 acquires a suit of chainmail.",
     "character-0002 acquires a mace.",
     "character-0002 acquires 2 standard rations.",
-    "character-0003 acquires a dagger.",
+    "character-0003 acquires 8 daggers.",
     "character-0003 acquires 2 standard rations.",
     "character-0004 acquires a suit of leather armour.",
     "character-0004 acquires a short sword.",

@@ -476,6 +476,7 @@ from osrlib.core.events import (
 )
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
+    AnyInstance,
     Coins,
     GearTemplate,
     ItemInstance,
@@ -732,6 +733,13 @@ class BattleState(_Model):
     """The ids of the party members who, in the last round, fired a weapon that has to be reloaded.
     [`validate_attack`][osrlib.core.combat.validate_attack] reads it to apply the reload rule under the
     ruleset's `weapon_reload` flag, so the session rejects a second shot in a row."""
+    thrown_weapons: list[tuple[str, int, AnyInstance]] = Field(
+        default_factory=list, exclude_if=lambda weapons: not weapons
+    )
+    """Thrower ID, index in the wielded list, and weapon, in the order party members and NPC adventurers threw them.
+
+    The weapons are out of their inventories until the battle ends. Each side that holds the field recovers its
+    weapons. The rest stay in the pile on the cell or hex where the battle took place. Saves omit an empty list."""
     melee_engagements: dict[str, list[str]] = {}
     """For each party member id, the monsters that member has attacked in melee. When *protection from
     evil* bars a monster from attacking a character, the monster can attack that character anyway once
@@ -7629,6 +7637,9 @@ def _party_attacks(
         if len(events) > checked:
             events.extend(_ranks_check(session))
             checked = len(events)
+        # A thrown weapon is no longer wielded in the melee step. Don't read its declaration as an unarmed blow.
+        if declaration.action == "attack" and member.id in acted:
+            continue
         staff = _strike_staff(session, member, declaration)
         if declaration.action != "attack" and staff is None and not (declaration.action == "use_item" and missile):
             continue
@@ -7940,6 +7951,8 @@ def _strike_body(
         blows.append(blow)
         events.extend(blow)
         _note_fire(blow, group, fire_damaged)
+        if missile and unit is None and _throw_weapon(session, member, weapon):
+            break
     events.extend(
         _after_party_attack(session, member, weapon, blows, missile=missile, fired=fired, ammunition=stack, shots=shots)
     )
@@ -8007,6 +8020,8 @@ def _party_attack(
         blows.append(blow)
         events.extend(blow)
         _note_fire(blow, group, fire_damaged)
+        if missile and unit is None and _throw_weapon(session, member, weapon):
+            break
     events.extend(
         _after_party_attack(session, member, weapon, blows, missile=missile, fired=fired, ammunition=stack, shots=shots)
     )
@@ -8065,6 +8080,26 @@ def _out_of_ammunition(session, member, declaration: BattleDeclaration, weapon, 
         range_scale=_range_scale(session), distance_feet=_member_distance(session, member.id, group)
     )
     return _shot_unit(session, member, declaration, weapon, context) is None
+
+
+def _throw_weapon(session, thrower, weapon) -> bool:
+    """Move one thrown weapon to the field. Return whether no other copy is ready for a second throw under *haste*.
+
+    Only a resolved missile attack that fired no ammunition comes here. A mundane weapon is a template, and the
+    attack used the first matching wielded stack. Keep a magic weapon itself so identification and its ID survive.
+    """
+    weapon_id = weapon.instance_id if isinstance(weapon, MagicItemInstance) else weapon.id
+    wielded = thrower.inventory.wielded
+    index = next(i for i, item in enumerate(wielded) if _held_weapon_id(item) == weapon_id)
+    held = wielded[index]
+    if isinstance(held, ItemInstance) and held.quantity > 1:
+        held.quantity -= 1
+        thrown = ItemInstance(template=held.template)
+    else:
+        _party_members._remove_instance(thrower, held)
+        thrown = held
+    session.battle.thrown_weapons.append((thrower.id, index, thrown))
+    return _find_wielded(session, thrower, weapon_id) is None
 
 
 def _spend_unit(
@@ -9718,6 +9753,8 @@ def _resolve_npc_attack(
         behind_target=behind_target,
         target_unaware=target_unaware,
     )
+    # Another NPC may already have closed the group to 5 feet. A dagger then stabs instead of flying.
+    missile = _is_missile_declaration(weapon, distance)
     stack = _npc_ammunition(npc, weapon, context)
     if stack is not None:
         context = context.model_copy(update={"ammunition": stack})
@@ -9727,7 +9764,8 @@ def _resolve_npc_attack(
                 session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=npc.id
             )
         )
-        _fire_unit(npc, stack)
+        if missile:
+            _spend_npc_missile(session, npc, weapon, stack)
         return events
     result = resolve_attack(
         npc,
@@ -9744,7 +9782,8 @@ def _resolve_npc_attack(
     if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
         events.extend(_on_hit_drain(session, weapon, target))
     events.extend(_identify_worn_items(session, target))
-    _fire_unit(npc, stack)
+    if missile:
+        _spend_npc_missile(session, npc, weapon, stack)
     return events
 
 
@@ -9778,9 +9817,10 @@ def _npc_ammunition(npc, weapon, context: AttackContext) -> ItemInstance | Magic
     return None
 
 
-def _fire_unit(npc, stack: ItemInstance | MagicItemInstance | None) -> None:
-    """Take the unit an NPC's shot fired off its stack, and the stack out of its inventory when that was the last."""
+def _spend_npc_missile(session, npc, weapon, stack: ItemInstance | MagicItemInstance | None) -> None:
+    """Spend the ammunition an NPC fired or put the weapon it threw on the field."""
     if stack is None:
+        _throw_weapon(session, npc, weapon)
         return
     if isinstance(stack, MagicItemInstance):
         stack.quantity -= 1

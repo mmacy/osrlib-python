@@ -2246,7 +2246,7 @@ def _start_flight(session, distances: dict[str, int], *, fled_through: Direction
     state = session.encounter
     from osrlib.crawl import _tactical_monsters
 
-    _tactical_monsters._close_battle(session)
+    _tactical_monsters._close_battle(session, party_holds=False)
     if session.dungeon_state.location.kind == "wilderness":
         from osrlib.crawl import _flight
 
@@ -2849,7 +2849,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
     events: list[Event] = _split_off_shaken(session)
     from osrlib.crawl import _tactical_monsters
 
-    _tactical_monsters._close_battle(session)
+    _tactical_monsters._close_battle(session, party_holds=outcome not in _GOT_AWAY)
     settled, standing = _settle_groups(session, state.groups)
     events.extend(settled)
     events.extend(_drop_loot(session, state))
@@ -3017,7 +3017,7 @@ def _abandon_encounter(session) -> list[Event]:
     from osrlib.crawl import _tactical_monsters
     from osrlib.crawl.battle import _group_all_shaken
 
-    _tactical_monsters._close_battle(session)
+    _tactical_monsters._close_battle(session, party_holds=False)
     state = session.encounter
     if state is None:
         return []

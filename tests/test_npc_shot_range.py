@@ -11,6 +11,7 @@ import positions_fixtures as pf
 from osrlib.core.events import AttackRolledEvent
 from osrlib.core.items import MagicItemInstance
 from osrlib.crawl.battle import MonsterAction, NpcPartyPolicy
+from osrlib.crawl.commands import SetGroupMorale, SpawnNpcParty
 
 
 class Logged:
@@ -65,6 +66,25 @@ def test_an_npc_throws_the_dagger_within_its_long_range():
     pf.play(game)
 
     assert [action.kind for action in policy.last if action.monster_id == npc.id] == ["npc_shoot"]
+
+
+def test_a_routed_npc_leaves_its_thrown_dagger_on_the_field():
+    game = pf.session(0, adventure=pf.hall())
+    result = game.execute(SpawnNpcParty(party_kind="basic", distance_feet=20))
+    assert pf._opened(game, result, surprised=False, engage=True)
+    npc = _dagger_thrower(game)
+
+    class Shoots:
+        def choose(self, session, group, stream):
+            return [MonsterAction(monster_id=npc.id, kind="npc_shoot", target_id=game.party.members[0].id)]
+
+    game.action_policies[pf.group_id(game)] = Shoots()
+    assert [attack.missile for attack in _attacks_by(pf.play(game), npc.id)] == [True]
+    assert not npc.inventory.wielded
+    assert not _attacks_by(pf.play(game), npc.id)
+    assert game.execute(SetGroupMorale(group_id=pf.group_id(game), score=2)).accepted
+    pile = game.dungeon_state.piles["cell:crypt:1:0,0"]
+    assert [(item.item_id, item.quantity) for item in pile.items] == [("dagger", 1)]
 
 
 def test_the_session_skips_a_shot_a_policy_aims_past_long_range():

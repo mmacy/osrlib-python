@@ -133,7 +133,10 @@ def outfit(run: Run) -> None:
     """Grant and equip each member's armour and weapons in town, and give Hild coin to hire and pay with."""
     for spec, member in zip(ROSTER, run.session.party.members, strict=True):
         for item_id in (*((spec.armour,) if spec.armour else ()), *spec.weapons):
-            run.x(GrantItem(character_id=member.id, item_id=item_id))
+            # Wren throws a dagger in each of eight rounds from the back rank. Give her one per throw so
+            # the same combat rolls still bring down Pell's employer and test his loyalty in peril.
+            quantity = 8 if item_id == "dagger" else 1
+            run.x(GrantItem(character_id=member.id, item_id=item_id, quantity=quantity))
             run.x(EquipItem(character_id=member.id, item_id=item_id))
         run.x(GrantItem(character_id=member.id, item_id="rations_standard", quantity=2))
     run.x(GrantCoins(character_id=run.id(EMPLOYER), coins={"gp": 60}))
