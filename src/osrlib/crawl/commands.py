@@ -6803,9 +6803,9 @@ class BattleDeclaration(_Model):
     doesn't reach them.
     Neither does a member who can't act and so doesn't declare, because the gaze passes them by.
 
-    A basilisk that surprises the party turns its gaze on every member once as the encounter
-    opens, before the party can declare anything, as the OSE SRD's "Characters surprised by a
-    basilisk meet its gaze" says. No guard protects against that gaze.
+    When basilisks surprise the party within 30 feet and aren't friendly, the front rank meets
+    their gaze once for the whole group. No guard protects against that gaze, because it comes
+    as the encounter opens, before the party can declare anything.
     [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) describes the
     gaze in full."""
     back_stab: bool = False

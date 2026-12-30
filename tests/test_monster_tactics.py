@@ -20,11 +20,8 @@ paralysed member comes before a statue, even for a ghoul. When every member in r
 statue. It doesn't hold, because members behind a front rank of statues may still stand, and holding would stall the
 battle. It doesn't reach past the statues, because melee reaches only the front rank, in both directions.
 
-**The surprise gaze.** The basilisk's entry says "Characters surprised by a basilisk meet its gaze." #196 ran that
-gaze only in the monsters' free round, which comes only when the encounter goes straight to battle. Now every living
-member of a party a basilisk surprises meets its gaze once, as the encounter opens, whatever the stance and whatever
-the encounter does next. That holds when the basilisk is surprised too, because the clause is about the characters
-and the gaze takes no action. A battle that opens later, in a free round or not, brings no second surprise gaze.
+**The surprise gaze.** Within 30 feet, if the basilisks aren't friendly, each surprised front-rank member
+meets the group's gaze once when the encounter opens. A battle that opens later brings no second surprise gaze.
 
 **Determinism.** A monster whose candidates include no paralysed or petrified member draws exactly as before, and so
 does one whose candidates are all statues, so no golden moves. Saving throws are forced where a test needs a
@@ -825,8 +822,8 @@ def _opening(
     template_id: str,
     stance: ReactionResult,
     *,
-    distance_feet: int = 60,
-    battle: bool | None = False,
+    distance_feet: int = 30,
+    battle: bool = False,
     both_surprised: bool = False,
     save_bonus: int = ALWAYS_PASS,
     names: tuple[str, ...] = ("Hild", "Brakk", "Sable"),
@@ -834,34 +831,32 @@ def _opening(
 ) -> tuple[GameSession, list]:
     """A party surprised by one monster, and the opening events of the encounter.
 
-    `battle` says whether the opening must end in a battle (True), in encounter mode (False), or either (None).
+    `battle` says whether the opening must end in a battle (True), in encounter mode (False).
     With `both_surprised`, the monster rolls for surprise too and loses. Otherwise it's aware and can't be surprised.
     The members at the indexes in `blind` are blinded before the encounter opens.
     The party's front rank is Hild and Brakk, and Sable stands in the back rank.
     """
-    for seed in SEEDS:
-        game = _session(seed, _members(*names))
-        for member in game.party.members:
-            _force_saves(game, member, save_bonus)
-        for index in blind:
-            _blind(game, game.party.members[index])
-        instances = game.spawn(template_id, 1)
-        events = encounter_module.start_encounter(
-            game,
-            groups=[(template_id, instances)],
-            kind="spawned",
-            distance_feet=distance_feet,
-            pinned_stance=stance,
-            monsters_aware=not both_surprised,
-        )
-        started = next(event for event in events if event.code == "encounter.started")
-        if not started.party_surprised or started.monsters_surprised != both_surprised:
-            continue
-        opened_battle = "battle.started" in [event.code for event in events]
-        if battle is not None and opened_battle != battle:
-            continue
-        return game, events
-    raise AssertionError(f"precondition: no seed let a {template_id} surprise the party as the test needs")
+    # Seed 2 makes an uncertain monster attack in the free round, seed 3 leaves it talking.
+    seed = 3 if stance is ReactionResult.UNCERTAIN and not battle else 2
+    game = _session(seed, _members(*names))
+    for member in game.party.members:
+        _force_saves(game, member, save_bonus)
+    for index in blind:
+        _blind(game, game.party.members[index])
+    instances = game.spawn(template_id, 1)
+    events = encounter_module.start_encounter(
+        game,
+        groups=[(template_id, instances)],
+        kind="spawned",
+        distance_feet=distance_feet,
+        pinned_stance=stance,
+        monsters_aware=not both_surprised,
+    )
+    started = next(event for event in events if event.code == "encounter.started")
+    assert started.party_surprised and started.monsters_surprised == both_surprised
+    opened_battle = "battle.started" in [event.code for event in events]
+    assert opened_battle == battle
+    return game, events
 
 
 ENCOUNTER_STANCES = (ReactionResult.FRIENDLY, ReactionResult.INDIFFERENT, ReactionResult.UNCERTAIN)
@@ -869,28 +864,19 @@ ENCOUNTER_STANCES = (ReactionResult.FRIENDLY, ReactionResult.INDIFFERENT, Reacti
 
 
 class TestTheSurpriseGaze:
-    """Every member of a party a basilisk surprises meets its gaze once, as the encounter opens."""
+    """A surprised party meets one gaze unless the basilisks are friendly or too far away."""
 
     @pytest.mark.parametrize("stance", ENCOUNTER_STANCES)
-    def test_it_comes_whatever_the_stance(self, stance):
-        game, events = _opening("basilisk", stance)
-
-        assert game.mode is SessionMode.ENCOUNTER and game.battle is None, "precondition: no battle opened"
-        for member in game.party.members:
-            assert len(_saves(events, member.id, "paralysis")) == 1, f"{member.id} meets the basilisk's gaze once"
-
-    def test_it_reaches_the_back_rank_in_melee_range_too(self):
-        game, events = _opening("basilisk", ReactionResult.INDIFFERENT, distance_feet=5)
-
-        assert game.mode is SessionMode.ENCOUNTER, "precondition: no battle opened"
-        for member in game.party.members:
-            assert len(_saves(events, member.id, "paralysis")) == 1
+    def test_friendly_basilisks_spare_even_the_front_rank(self, stance):
+        game, events = _opening("basilisk", stance, distance_feet=5)
+        expected = [0, 0, 0] if stance is ReactionResult.FRIENDLY else [1, 1, 0]
+        assert [len(_saves(events, member.id, "paralysis")) for member in game.party.members] == expected
 
     def test_a_failed_save_turns_a_member_to_stone_outside_battle(self):
         game, events = _opening("basilisk", ReactionResult.INDIFFERENT, save_bonus=ALWAYS_FAIL)
 
         assert game.mode is SessionMode.ENCOUNTER, "precondition: no battle opened"
-        for member in game.party.members:
+        for member in game.party.members[:2]:
             assert [save.code for save in _saves(events, member.id)] == ["combat.save.failed"]
             assert has_condition(member, Condition.PETRIFIED)
 
@@ -903,8 +889,8 @@ class TestTheSurpriseGaze:
         first_round = _play(game)
 
         assert game.encounter.groups[0].distance_feet > 5, "precondition: the basilisk is still out of melee"
+        assert [len(_saves(opening, member.id)) for member in game.party.members] == [1, 1, 0]
         for member in game.party.members:
-            assert len(_saves(opening, member.id)) == 1, "the member meets the gaze as the encounter opens"
             assert not _saves(engage.events, member.id)
             assert not _saves(first_round, member.id)
 
@@ -912,17 +898,15 @@ class TestTheSurpriseGaze:
         """The clause is about the characters, and a gaze is no action, so the basilisk's surprise changes nothing."""
         game, events = _opening("basilisk", ReactionResult.INDIFFERENT, both_surprised=True)
 
-        for member in game.party.members:
-            assert len(_saves(events, member.id, "paralysis")) == 1
+        assert [len(_saves(events, member.id, "paralysis")) for member in game.party.members] == [1, 1, 0]
 
     @pytest.mark.parametrize("stance", [ReactionResult.ATTACKS, ReactionResult.HOSTILE, ReactionResult.UNCERTAIN])
     def test_a_battle_that_opens_with_the_free_round_has_it_once(self, stance):
-        """A guard: when the battle opens in the round the party loses, each member still meets the gaze once."""
+        """Only the front rank meets the gaze, with no repeat in the free round."""
         game, events = _opening("basilisk", stance, battle=True)
 
         assert game.battle is not None and game.battle.round == 1, "precondition: the monsters' free round ran"
-        for member in game.party.members:
-            assert len(_saves(events, member.id, "paralysis")) == 1
+        assert [len(_saves(events, member.id, "paralysis")) for member in game.party.members] == [1, 1, 0]
 
     def test_a_party_that_isnt_surprised_doesnt_meet_it_at_the_opening(self):
         """A guard: the clause needs the party surprised, and the basilisk is out of melee."""
@@ -932,7 +916,7 @@ class TestTheSurpriseGaze:
             game,
             groups=[("basilisk", instances)],
             kind="spawned",
-            distance_feet=60,
+            distance_feet=30,
             pinned_stance=ReactionResult.INDIFFERENT,
             monsters_aware=True,
             party_aware=True,
@@ -956,7 +940,7 @@ class TestTheSurpriseGaze:
 
         assert has_condition(hild, Condition.BLIND), "precondition: Hild is blind as the encounter opens"
         assert len(_saves(events, brakk.id, "paralysis")) == 1, "precondition: the surprise gaze ran"
-        assert len(_saves(events, sable.id, "paralysis")) == 1
+        assert not _saves(events, sable.id)
         assert not _saves(events, hild.id), "a blind member meets no gaze"
 
     def test_a_basilisk_that_joins_an_open_encounter_doesnt_gaze(self):
@@ -967,7 +951,7 @@ class TestTheSurpriseGaze:
         )
         assert not [event for event in opening if isinstance(event, SavingThrowRolledEvent)]
 
-        joined = game.execute(SpawnMonsters(template_id="basilisk", count_fixed=1, distance_feet=60))
+        joined = game.execute(SpawnMonsters(template_id="basilisk", count_fixed=1, distance_feet=30))
 
         assert joined.accepted
         assert "encounter.group.joined" in [event.code for event in joined.events], "precondition: it joined"
@@ -977,27 +961,28 @@ class TestTheSurpriseGaze:
         assert engage.accepted
         assert not [event for event in engage.events if isinstance(event, SavingThrowRolledEvent)]
 
-    def test_the_playtests_spawn_meets_it_and_replays(self):
-        """The playtest's case, by command: a referee spawn the basilisk surprises, which stays an encounter."""
-        for seed in SEEDS:
-            members = _members("Hild", "Brakk", "Sable")
-            party_document = party_to_document(members)
-            game = _session(seed, members)
-            result = game.execute(SpawnMonsters(template_id="basilisk", count_fixed=1, distance_feet=60))
-            assert result.accepted
-            started = next(event for event in result.events if event.code == "encounter.started")
-            if not started.party_surprised or started.monsters_surprised or game.mode is not SessionMode.ENCOUNTER:
-                continue
-            for member in game.party.members:
-                assert len(_saves(result.events, member.id, "paralysis")) == 1, f"{member.id} meets the gaze once"
-            engage = game.execute(EngageBattle())
-            assert engage.accepted
-            assert not [event for event in engage.events if isinstance(event, SavingThrowRolledEvent)]
+    def test_a_group_of_basilisks_prompts_one_save_per_front_rank_member_after_the_stance_and_replays(self):
+        members = _members("Hild", "Brakk", "Sable")
+        party_document = party_to_document(members)
+        game = _session(12, members)
+        result = game.execute(SpawnMonsters(template_id="basilisk", count_fixed=5, distance_feet=30))
+        assert result.accepted
+        started = next(event for event in result.events if event.code == "encounter.started")
+        assert started.party_surprised and started.count == 5 and game.mode is SessionMode.ENCOUNTER
+        codes = [event.code for event in result.events]
+        saves = [event for event in result.events if isinstance(event, SavingThrowRolledEvent)]
+        assert [save.target_id for save in saves] == _front_rank_ids(game)
+        assert (
+            codes.index("encounter.reaction.rolled")
+            < codes.index("encounter.stance.changed")
+            < codes.index(saves[0].code)
+        )
+        engage = game.execute(EngageBattle())
+        assert engage.accepted
+        assert not [event for event in engage.events if isinstance(event, SavingThrowRolledEvent)]
 
-            replayed = replay_game(game.master_seed, party_document, game.adventure, Ruleset(), game.command_log)
-            assert [event.model_dump(mode="json") for event in replayed.event_log] == [
-                event.model_dump(mode="json") for event in game.event_log
-            ]
-            assert session_state(replayed) == session_state(game)
-            return
-        raise AssertionError("precondition: no seed let a spawned basilisk surprise the party without a battle")
+        replayed = replay_game(game.master_seed, party_document, game.adventure, Ruleset(), game.command_log)
+        assert [event.model_dump(mode="json") for event in replayed.event_log] == [
+            event.model_dump(mode="json") for event in game.event_log
+        ]
+        assert session_state(replayed) == session_state(game)

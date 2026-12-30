@@ -448,7 +448,7 @@ def _apply_effect(session, effect: TrapEffect, victims) -> tuple[list[Event], bo
                 continue
         # Past the negates gate, `passed` means a made "half" save: damage halves,
         # the kill and the condition are spared.
-        if effect.kills:
+        if effect.kills or effect.condition is Condition.DEAD:
             if passed:
                 continue
             from osrlib.core.effects import kill
