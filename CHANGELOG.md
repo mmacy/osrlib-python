@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- When basilisks surprise the party, only the front rank saves, once for the whole group. Friendly basilisks and those more than 30 feet away cause no surprise gaze ([#1097](https://github.com/mmacy/osrlib-python/pull/1097)).
+
 ## [4.1.0] - 2026-12-27
 
 ### Added
