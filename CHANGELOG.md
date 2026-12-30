@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-29
+
 ### Fixed
 
 - Party members and NPC adventurers can no longer throw the same weapon twice in a fight. Those who hold the field recover their weapons, and those who flee leave them on the cell or hex where the battle took place ([#1099](https://github.com/mmacy/osrlib-python/pull/1099)).
@@ -1638,7 +1640,8 @@ See [Upgrading to osrlib 3.0](https://mmacy.github.io/osrlib-python/guides/upgra
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/mmacy/osrlib-python/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/mmacy/osrlib-python/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/mmacy/osrlib-python/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/mmacy/osrlib-python/compare/v3.1.0...v3.2.0
