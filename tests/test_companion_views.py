@@ -40,7 +40,7 @@ from companion_fixtures import (
 )
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.clock import TimeUnit
-from osrlib.core.effects import Condition, has_condition
+from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.core.events import HitPointsReportedEvent, Visibility
 from osrlib.core.items import CoinPurse, ItemInstance, MagicItemInstance, ValuableInstance
 from osrlib.core.ruleset import Ruleset
@@ -412,6 +412,25 @@ class TestTheMemberMaps:
         assert reduced(session).conditions == ("paralysed",)
         referee_effects = [effect for effect in session.ledger.effects if effect.target_ref == FIRST_JOINED]
         assert len(referee_effects) > len(on_companion)
+
+    def test_continual_light_identifies_the_companion_without_showing_their_other_effects(self):
+        session = joined()
+        assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
+        assert not session.party_light()[0]
+        assert session.execute(SetMemberCondition(character_id=FIRST_JOINED, condition="paralysed", rounds=30)).accepted
+        session.ledger.attach(
+            EffectDefinition(kind="continual_light", params={"brightness": "daylight", "radius_feet": 30}),
+            FIRST_JOINED,
+            clock=session.clock,
+            allocator=session.allocator,
+            registry=session.registry(),
+        )
+        view = player_view(session)
+        assert session.party_light()[0] and view.party_light == "carried" and view.supplies.light_permanent
+        assert any(companion.id == FIRST_JOINED for companion in view.companions)
+        (light,) = [effect for effect in view.effects if effect.character_id == FIRST_JOINED]
+        assert (light.kind, light.light_radius_feet) == ("continual_light", 30)
+        assert light.remaining_rounds is None and light.light_source is None
 
     def test_the_names_the_view_gives_cover_what_shows_and_not_the_pack(self):
         session = joined()

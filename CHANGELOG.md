@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Players can see which companion carries *continual light* and how far it reaches, even when the referee controls that companion ([#1110](https://github.com/mmacy/osrlib-python/pull/1110)).
 - Monsters with a fixed `uncertain` stance keep it when the party waits. The encounter skips the end-of-round reaction roll, changing subsequent draws on the `encounter` stream ([#1103](https://github.com/mmacy/osrlib-python/pull/1103)).
 - A stationary *silence* prevents NPC adventurers in its area from casting. If it falls after an NPC declares a spell, the spell fizzles with `magic.cast.silenced_area` ([#1103](https://github.com/mmacy/osrlib-python/pull/1103)).
 
