@@ -1639,7 +1639,8 @@ class ProvisionsEvent(Event):
     which is off by default. [The adaptations
     register](https://mmacy.github.io/osrlib-python/adaptations/), the page that lists
     where osrlib settles an ambiguous rule or supplies a default, describes the
-    penalties and the order in which the party shares its rations. In town nobody runs short.
+    penalties and the order in which the party shares its rations. In town the party eats and drinks without
+    using any of its packed rations.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(

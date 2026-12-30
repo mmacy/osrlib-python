@@ -252,8 +252,8 @@ During a round, the session also applies these rules without a command for them:
   through
   [`BattleDeclaration.gaze_defense`][osrlib.crawl.commands.BattleDeclaration.gaze_defense]. The
   session then applies that choice's penalties to the member's attack rolls that round.
-- When a basilisk surprises the party, every member meets its gaze once as the encounter opens,
-  at any distance. The basilisk doesn't gaze again in the monsters' free round that follows.
+- When basilisks surprise the party within 30 feet and aren't friendly, front-rank members meet
+  the group's gaze once. The basilisks don't gaze again in the monsters' free round that follows.
 - Turned undead and afraid monsters attack no one. When a cleric turns only some of a group, or a
   fear effect frightens only some of it, the turned and afraid monsters split off as a new group
   and flee. The rest fight on.
@@ -11136,9 +11136,9 @@ def _resolve_gazes(session, group, *, free_round: bool, mirrored: Collection[str
     The party's front rank here is the group's front rank within 5' of it (see `_reachable_front_rank`).
     While no member stands within 5' of the group, nobody meets the gaze.
 
-    When the encounter opened with the party surprised, `_surprise_gazes` already turned the
-    basilisk's gaze on every member. So in the monsters' free round (`free_round`), a gazer whose
-    `surprise` ability has `meets_gaze` doesn't gaze again.
+    When the party was surprised, `_surprise_gazes` settled the basilisk's gaze at the opening.
+    So in the monsters' free round (`free_round`), a gazer whose `surprise` ability has `meets_gaze`
+    doesn't gaze again.
     """
     if not _reachable_front_rank(group, _placement(session)):
         return []
@@ -11155,22 +11155,17 @@ def _resolve_gazes(session, group, *, free_round: bool, mirrored: Collection[str
 
 
 def _surprise_gazes(session, monsters: Iterable) -> list[Event]:
-    """Turn each surprise gazer's petrifying gaze on every living member of the party it surprised.
+    """Resolve one gaze against the surprised party's front rank for all the basilisks it met.
 
-    `encounter._open_encounter` calls this as an encounter opens, when the party is surprised, as the OSE
-    SRD's "Characters surprised by a basilisk meet its gaze" says. A monster gazes when its
-    `surprise` ability has `meets_gaze`, it has a petrifying gaze, and it isn't incapacitated. The
-    gaze reaches every living member once, at any distance and in any rank. No guard protects
-    against it, because the party hasn't declared anything yet. `resolve_gaze` skips a member who
-    is blind or already incapacitated. It rolls a save versus paralysis on the combat stream for
-    each of the others.
+    The OSE SRD says "Characters surprised by a basilisk meet its gaze." osrlib uses the first able
+    gazer in encounter order and the party's marching ranks. `resolve_gaze` skips blind or incapacitated
+    members. The caller has already checked stance and distance.
     """
-    events: list[Event] = []
     for monster in monsters:
-        if incapacitated(monster) or _petrifying_gaze(monster) is None or not _surprise_gaze(monster):
-            continue
-        events.extend(_gaze(session, monster, session.party.living_members()))
-    return events
+        if not incapacitated(monster) and _surprise_gaze(monster) and _petrifying_gaze(monster) is not None:
+            ranks = _party_ranks(session)
+            return _gaze(session, monster, ranks[0]) if ranks else []
+    return []
 
 
 def _gaze(session, monster, engaged: list) -> list[Event]:

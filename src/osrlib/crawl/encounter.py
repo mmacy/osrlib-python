@@ -933,14 +933,14 @@ def start_encounter(
     A surprised party faces a basilisk's petrifying gaze as the encounter opens:
 
     - It applies to a monster whose `surprise` ability has `meets_gaze`, as the basilisk's does.
-    - Every living party member is affected once. Each saves versus paralysis or turns to stone.
-    - It happens at any distance and whatever the stance, even when the monsters are surprised
-      too.
+    - Friendly monsters and those more than 30 feet away never cause a surprise gaze, even outdoors.
+    - Otherwise each front-rank member who can meet the gaze saves versus paralysis once for the
+      whole group or turns to stone. This applies even when the monsters are surprised too.
     - A battle that opens from this encounter doesn't repeat it.
 
     The gaze can leave no member standing, so that every member is dead or petrified. Then no
     round runs. With an attacking stance, the battle that opens ends in defeat at once, before the
-    monsters' free round. With any other stance, the encounter stops at the stance. A command that
+    monsters' free round. Otherwise, the encounter stops after the gaze. A command that
     opens the encounter, like [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters], then ends the
     session in `game_over`.
 
@@ -993,11 +993,11 @@ def start_encounter(
         - A [`SurpriseRolledEvent`][osrlib.crawl.events.SurpriseRolledEvent] for the monsters, and
           one for the party.
         - The [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent].
-        - When a surprised party faces a gaze, like a basilisk's, each member's saving throw, and
-          the petrification of each member who fails it.
         - The [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], unless you passed
           `pinned_stance` or all the monsters always attack on sight.
         - The [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent], with `cause="opened"`.
+        - When the surprised party meets a gaze, each front-rank member's saving throw and the
+          petrification of each member who fails it.
         - The events of anything the stance or surprise starts, which can include a battle and its
           first round. When the gaze left nobody standing, a battle ends as it opens, and no round
           runs.
@@ -1198,12 +1198,6 @@ def _open_encounter(
             **_encounter_facts(state),
         )
     )
-    if party_surprised:
-        # "Characters surprised by a basilisk meet its gaze": every member meets it once, here, whether
-        # or not the monsters are surprised too and whatever the stance turns out to be. The monsters'
-        # free round, when they get one, doesn't repeat it.
-        events.extend(battle_module._surprise_gazes(session, opened))
-
     if pinned_stance is not None:
         stance = pinned_stance
     else:
@@ -1212,6 +1206,10 @@ def _open_encounter(
         stance = reaction.result
     state.stance = stance.value
     events.append(StanceChangedEvent(stance=stance.value, cause="opened", **_encounter_facts(state)))
+
+    # This is a gaze, so the wilderness rule for missile and spell ranges doesn't triple the 30 feet.
+    if party_surprised and stance is not ReactionResult.FRIENDLY and distance_feet <= 30:
+        events.extend(battle_module._surprise_gazes(session, opened))
 
     attacks, hostile = stance is ReactionResult.ATTACKS, stance is ReactionResult.HOSTILE
     ambushed = party_surprised and not both
