@@ -5,9 +5,9 @@ command's other validation, so a refusal costs no draw, no time, and no item.
 """
 
 from osrlib.core.events import Event
-from osrlib.core.items import _goods_name_fields
+from osrlib.core.items import MagicItemInstance, _goods_name_fields
 from osrlib.crawl import gates
-from osrlib.crawl._party_members import _consume_item, _consumed_item_id
+from osrlib.crawl._party_members import _consumed_item_id, _take_units
 from osrlib.crawl.events import ItemConsumedEvent
 
 
@@ -44,24 +44,38 @@ def _pay_toll(session, gate) -> list[Event]:
     """
     if gate is None:
         return []
-    return [_take_toll(session, item_id) for item_id in gates._toll_item_ids(gate.all_conditions)]
+    events: list[Event] = []
+    for item_id in gates._toll_item_ids(gate.all_conditions):
+        events.extend(_take_toll(session, item_id))
+    return events
 
 
-def _take_toll(session, item_id: str) -> Event:
-    """Take one of an item, or the valuable with that authored id, from the first member who carries it."""
+def _take_toll(session, item_id: str) -> list[Event]:
+    """Take one item from the first holder, ending any effects it grants before reporting the toll."""
+    from osrlib.crawl._magic_items import _release_instance_effects
+
     holder = gates.first_holder(session.party.members, item_id, valuable_ids=session.valuable_ids)
-    valuable = gates._carried_valuable(holder, item_id) if holder is not None else None
-    if holder is not None and holder.id is not None and valuable is not None:
+    if holder is None or holder.id is None:
+        raise ValueError(f"the toll {item_id!r} has no holder")
+    valuable = gates._carried_valuable(holder, item_id)
+    if valuable is not None:
         # An authored id names a valuable or an item, never both, so the piece is the toll.
         holder.inventory.valuables.remove(valuable)
-        return ItemConsumedEvent(character_id=holder.id, item_id=valuable.instance_id, **_goods_name_fields([valuable]))
-    instance = _consume_item(holder, item_id) if holder is not None else None
-    if holder is None or holder.id is None or instance is None:
+        return [
+            ItemConsumedEvent(character_id=holder.id, item_id=valuable.instance_id, **_goods_name_fields([valuable]))
+        ]
+    instance = holder.inventory.carried_item(item_id)
+    if instance is None:
         # Unreachable: the gate passed on this very matching rule a moment ago.
         raise ValueError(f"the toll {item_id!r} went missing between the check and the taking")
-    return ItemConsumedEvent(
-        character_id=holder.id, item_id=_consumed_item_id(instance), **_goods_name_fields([instance])
+    events: list[Event] = []
+    if isinstance(instance, MagicItemInstance) and instance.quantity == 1:
+        events.extend(_release_instance_effects(session, instance))
+    _take_units(holder, instance, 1)
+    events.append(
+        ItemConsumedEvent(character_id=holder.id, item_id=_consumed_item_id(instance), **_goods_name_fields([instance]))
     )
+    return events
 
 
 def _gate_success(gate) -> str | None:

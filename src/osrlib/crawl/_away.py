@@ -20,7 +20,6 @@ from osrlib.crawl._companions import _member_added
 from osrlib.crawl._expeditions import _fallen_refusal
 from osrlib.crawl._journey import _town_key
 from osrlib.crawl._lifecycle import _player_characters_full
-from osrlib.crawl._magic_items import _release_instance_effects
 from osrlib.crawl._party_members import _party_full
 from osrlib.crawl.commands import CarryOn, DropItems, Rejoin
 from osrlib.crawl.exploration import _EXHAUSTION_REST_TURNS, DEPRIVATION_KIND, EXHAUSTED_KIND, FATIGUE_KIND
@@ -398,13 +397,8 @@ def _drop_needed(session, member: Character, needed: set[str]) -> list[Event]:
     item_ids = _take_out_needed(session, member, needed)
     if not item_ids:
         return []
-    events: list[Event] = []
-    for item_id in item_ids:
-        magic = member.inventory.magic_item(item_id)
-        if magic is not None:
-            events.extend(_release_instance_effects(session, magic))
     drop = DropItems(character_id=_control._member_id(member), item_ids=item_ids)
-    return [*events, *_items._apply_drop(session, member, drop, to_pile=True, keeps_rest=True)]
+    return _items._apply_drop(session, member, drop, to_pile=True, keeps_rest=True)
 
 
 _HANDLERS = {
