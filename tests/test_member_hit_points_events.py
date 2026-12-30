@@ -58,6 +58,7 @@ from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import MemberView, PlayerView
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game, session_state
+from test_battle import battle_session, spell_declaration
 from test_tactical_attacks import act, armed_session, goblin, stand, toughen
 from test_tactical_battle import ALL_RULESETS, FIGHTER, RULESET_IDS
 
@@ -266,10 +267,13 @@ class TestAnAbstractBattle:
 
     def test_a_charmed_monsters_event_stays_with_the_referee(self):
         """A charm puts no monster in the party, so the view states no hit points for it."""
-        game = pf.battle((pf.HILD, pf.OSRIC), template_id="ogre", count=1, distance=5)
-        (ogre,) = game.monsters.values()
+        # A second ogre keeps the fight open. Aim a spell at the charmed ogre since an unnamed
+        # attack now goes to its uncharmed companion.
+        game = battle_session("ogre", count=2, distance=40)
+        game.battle.monsters_hold_rounds = 1
+        ogre, _ = game.monsters.values()
         ogre.conditions = (*ogre.conditions, ActiveCondition(condition=Condition.CHARMED, effect_id="effect-9001"))
-        events = fight(game, 6)
+        events = pf.play(game, spell_declaration(game, ogre.id))
         about_the_ogre = [event for event in check_settled(game, events) if event.target_id == ogre.id]
         assert about_the_ogre, "precondition: the ogre was hurt"
         assert all(event.visibility is Visibility.REFEREE for event in about_the_ogre)

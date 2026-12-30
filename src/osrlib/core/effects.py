@@ -223,8 +223,9 @@ class Condition(_StrEnum):
 
     CHARMED = "charmed"
     """Under a charm. The monsters that can't be charmed, the undead and the golems among them, have it in
-    their `condition_immunities`, so a charm aimed at one of those has no effect. You decide how the charmed
-    creature obeys. The recurring save that can end the charm is the effect's `charm_resave` tick."""
+    their `condition_immunities`, so a charm aimed at one of those has no effect. In a battle, charmed monsters and
+    NPC adventurers stop fighting the party. You decide how they obey the caster. The recurring save
+    that can end the charm is the effect's `charm_resave` tick."""
 
     PETRIFIED = "petrified"
     """Turned to stone. The creature can't attack, cast, or move. A melee attack on it hits automatically, and it

@@ -1134,9 +1134,9 @@ class ActionPolicy(Protocol):
 
         Returns:
             The actions to resolve, in the order they resolve. Return an empty list for a group that
-            does nothing. Leave out members that are dead, incapacitated, or confused, as the built-in
+            does nothing. Leave out members that are dead, incapacitated, charmed, or confused, as the built-in
             policies do. The session skips an action for a member who is dead, can't act, is
-            confused, or is turned. It resolves confusion itself. A confused member makes its save for the
+            charmed, confused, or turned. It resolves confusion itself. A confused member makes its save for the
             round before the session asks your policy, and the built-in policies give an action to one that
             made it, because it acts with free will that round. The session resolves such an action.
         """
@@ -1327,7 +1327,7 @@ class ScriptedPolicy:
         Returns:
             The [`MonsterAction`][osrlib.crawl.battle.MonsterAction]s for each living monster that
             can act, in the group's member order: one action, or a `close` followed by a `melee`
-            when the group's move will bring a member within reach. Incapacitated monsters get none, and
+            when the group's move will bring a member within reach. Incapacitated or charmed monsters get none, and
             so do confused monsters that didn't make the round's confusion save, because the session resolves
             their confusion itself.
         """
@@ -1338,7 +1338,7 @@ class ScriptedPolicy:
         first_row = _passing_over_hidden(session, _first_row_seen(session, group, placement))
         arrival: list | None = None  # the targets once the group's close is made, worked out at its first close
         curse_leads, cursing = _curse_plan(session, group)
-        for monster in _living_monsters(session, group):
+        for monster in _opponents(session, group):
             if incapacitated(monster) or _by_table(session, monster):
                 continue  # the round handler resolves confusion, not the policy
             if _curse_ability(monster) is not None:
@@ -1553,11 +1553,11 @@ class NpcPartyPolicy:
         Returns:
             The [`MonsterAction`][osrlib.crawl.battle.MonsterAction]s for each living member that
             can act, in the group's member order: one action, or a `close` followed by a `melee`
-            when the group's move will bring a member within reach. Incapacitated members get none,
+            when the group's move will bring a member within reach. Incapacitated or charmed members get none,
             and so do confused members that didn't make the round's confusion save.
         """
         actions: list[MonsterAction] = []
-        living = _living_monsters(session, group)
+        living = _opponents(session, group)
         placement = _placement(session)
         nearest = _nearest_seen_distance(session, group, placement)
         first_row = _passing_over_hidden(session, _first_row_seen(session, group, placement))
@@ -1968,6 +1968,15 @@ def _living_monsters(session, group) -> list:
     ]
 
 
+def _opponents(session, group) -> list:
+    """The living monsters and NPCs that still oppose the party, in group order.
+
+    A charmed creature sits out the fight. It stays with its group, so it can still be caught in an area
+    spell, resume fighting if the charm ends, or survive a keyed encounter.
+    """
+    return [monster for monster in _living_monsters(session, group) if not has_condition(monster, Condition.CHARMED)]
+
+
 def _turning_candidates(session, geometry: _Geometry | None = None, turner_id: str | None = None) -> list:
     """The monsters a turning reaches: the living members of every group that hasn't fled.
 
@@ -2245,9 +2254,9 @@ def _identify_worn_items(session, target) -> list[Event]:
 
 
 def _group_front_rank(session, group) -> list[MonsterInstance]:
-    """The group's first living members, in order. Another group's advance never takes away a party target."""
+    """The group's first living opponents, in order. A charmed monster leaves room for the next to fight."""
     width = _formation_width(session)
-    living = _living_monsters(session, group)
+    living = _opponents(session, group)
     return living if width is None else living[:width]
 
 
@@ -2392,6 +2401,7 @@ def _can_join_curse(session, monster) -> bool:
     return (
         _curse_ability(monster) is not None
         and not incapacitated(monster)
+        and not has_condition(monster, Condition.CHARMED)
         and not _by_table(session, monster)
         and not _shaken(monster)
         and not _cannot_attack(session, monster)
@@ -4268,7 +4278,16 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
     if not _anyone_standing(session.party):
         return [BattleEndedEvent(code="battle.ended.defeat"), *encounter_module._abandon_encounter(session)]
     groups = session.encounter.groups
-    done = all(group.fled or not _living_monsters(session, group) or _all_routed(session, group) for group in groups)
+    # A charmed survivor neither keeps the battle open nor counts as having fled. On the grid its last
+    # uncharmed companion may already have crossed an exit, leaving the group itself still on the field.
+    grid = session.battle.grid
+    left = {entry.id for entry in grid.left} if grid is not None else set()
+    done = all(
+        group.fled
+        or not any(monster.id not in left for monster in _opponents(session, group))
+        or _all_routed(session, group)
+        for group in groups
+    )
     if done:
         # A wholly turned or afraid group past FLEE_EXIT_FEET has got away too, even when its own move never took it
         # out, so it ends the battle marked fled, as it would have after its next move. On the grid that's a group
@@ -4327,7 +4346,7 @@ def _slay_helpless_party(session) -> list[Event]:
 def _monster_can_act_on(session) -> bool:
     """Whether a monster or NPC adventurer that can act is still in the battle, to do what it likes to a helpless party.
 
-    Such a monster is alive and not incapacitated, so a sleeping, paralysed, or petrified one doesn't count, and a
+    It is alive, uncharmed, and able to act. A sleeping, paralysed, or petrified monster doesn't count, and a
     confused one does. It isn't running: its group hasn't fled and isn't fleeing after a failed morale check, and the
     monster itself isn't turned or afraid (see `_shaken`). On the grid it also stands on the battlefield, so a monster
     that has left by an exit or is still waiting to enter doesn't count. A monster the party's surprise holds for a
@@ -4340,7 +4359,7 @@ def _monster_can_act_on(session) -> bool:
     for group in session.encounter.groups:
         if group.fled or group.fleeing:
             continue
-        for monster in _living_monsters(session, group):
+        for monster in _opponents(session, group):
             if incapacitated(monster) or _shaken(monster):
                 continue
             if present is None or monster.id in present:
@@ -9057,7 +9076,7 @@ def _has_melee_place(
             if occupied >= len(row) + 4:
                 break
             monster = session.combatant(monster_id)
-            if _shaken(monster) or _cannot_attack(session, monster):
+            if _shaken(monster) or has_condition(monster, Condition.CHARMED) or _cannot_attack(session, monster):
                 continue
             if monster_id == combatant.id:
                 return True
@@ -9125,8 +9144,8 @@ def _ready(
     The session carries out an action when all of these hold:
 
     - `monster_id` is one of the group's `monster_ids`, and that monster or NPC can act. It isn't incapacitated,
-      confused without the round's save, turned, or afraid. A confused one without the save acts by its behaviour
-      roll instead (see `_confused_overrides`).
+      charmed, confused without the round's save, turned, or afraid. A confused one without the save acts by its
+      behaviour roll instead (see `_confused_overrides`).
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
     - A `wake` has a `target_id` that's a member of the group whom `_sleeper_rejection` passes.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
@@ -9162,7 +9181,7 @@ def _ready(
     if action.monster_id not in group.monster_ids:
         return None
     actor = session.combatant(action.monster_id)
-    if actor is None or incapacitated(actor) or _by_table(session, actor):
+    if actor is None or incapacitated(actor) or has_condition(actor, Condition.CHARMED) or _by_table(session, actor):
         return None
     if _shaken(actor):
         return None
@@ -9508,7 +9527,7 @@ def _monster_block(
                 events.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
             continue
         # A member confused since the round's start, by a side that acted first, saves before its group acts.
-        events.extend(_late_confusion_saves(session, _living_monsters(session, group)))
+        events.extend(_late_confusion_saves(session, _opponents(session, group)))
         for monster in _living_monsters(session, group):
             if isinstance(monster, MonsterInstance):
                 _settle_breath(monster, session.clock.days)
@@ -10423,12 +10442,8 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
     score = _group_morale_score(session, group)
     if score is None or group.fleeing or _group_all_shaken(session, group):
         return []
-    members = [session.combatant(monster_id) for monster_id in group.monster_ids]
-    if all(incapacitated(member) for member in members):
-        # No one in the group is awake to break: a morale check is a decision, and
-        # a group that is entirely asleep, paralysed, or petrified makes none. The
-        # triggers stay pending, unconsumed, so a member who can act again judges
-        # them then.
+    if all(incapacitated(member) for member in _opponents(session, group)):
+        # Nobody can decide whether to keep fighting. Leave the triggers pending until an opponent can act.
         return []
     triggers = morale_triggers(_side_members(session))
     acted = state.morale_acted.setdefault(group.id, [])
@@ -10479,7 +10494,7 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
     acts by the table, so the roll is the only thing such a monster does that round.
     """
     events: list[Event] = []
-    for monster in _living_monsters(session, group):
+    for monster in _opponents(session, group):
         if incapacitated(monster) or not _by_table(session, monster):
             continue
         outcome = _confused_behaviour(session, monster)
@@ -10630,7 +10645,7 @@ def _confusion_saves(session, *, party: bool) -> list[Event]:
         for group in session.encounter.groups:
             if group.fled or group.fleeing or _group_all_shaken(session, group):
                 continue
-            combatants.extend(_living_monsters(session, group))
+            combatants.extend(_opponents(session, group))
     session._free_will = frozenset()
     everyone = [
         *session.party.members,
@@ -11112,7 +11127,7 @@ def _surprise_gaze(monster) -> bool:
 def _resolve_gazes(session, group, *, free_round: bool, mirrored: Collection[str]) -> list[Event]:
     """Turn each gazer's petrifying gaze on the party, once a round.
 
-    A gaze takes no attack roll and no action. Every living gazer that isn't incapacitated uses it
+    A gaze takes no attack roll and no action. Each uncharmed gazer that can act uses it
     before its group acts, whatever the policy then chooses for it. While the gazer's group is in
     melee, the gaze reaches the party's front rank, except the members in `mirrored`.
     `resolve_gaze` skips a character who is averting their eyes, is blind, or is incapacitated. It
@@ -11128,7 +11143,7 @@ def _resolve_gazes(session, group, *, free_round: bool, mirrored: Collection[str
     if not _reachable_front_rank(group, _placement(session)):
         return []
     events: list[Event] = []
-    for monster in _living_monsters(session, group):
+    for monster in _opponents(session, group):
         if incapacitated(monster) or _petrifying_gaze(monster) is None:
             continue
         if free_round and session.encounter.party_surprised and _surprise_gaze(monster):

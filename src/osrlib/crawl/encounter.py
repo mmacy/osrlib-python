@@ -2186,15 +2186,14 @@ def _group_can_pursue(session, group: EncounterGroup) -> bool:
     """Whether any of the group's living members can actually give chase.
 
     Pursuit is running: a group whose living members are all asleep, paralysed,
-    petrified, or webbed in place has nobody able to follow, and the party's
+    petrified, charmed, or webbed in place has nobody to follow, and the party's
     flight from it succeeds. So does a flight from a group whose running rate is
     0, such as a yellow mould, because it can't move at all.
     """
-    from osrlib.crawl.battle import _group_run_rate
+    from osrlib.crawl.battle import _group_run_rate, _opponents
 
     return _group_run_rate(session, group) > 0 and any(
-        not has_condition(combatant, Condition.DEAD) and not cannot_move(combatant)
-        for combatant in (session.combatant(monster_id) for monster_id in group.monster_ids)
+        not cannot_move(monster) for monster in _opponents(session, group)
     )
 
 
