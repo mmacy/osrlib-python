@@ -1608,13 +1608,13 @@ class TestProvisions:
         ]
         assert pack(session, THIEF) == (5, 0)
 
-    def test_in_town_a_member_with_no_ration_is_fed_without_taking_a_companions(self):
+    def test_a_rest_in_town_feeds_everyone_without_using_packed_rations(self):
         session = shared_session()
-        grant_rations(session, THIEF, standard=3)
-        events = exploration.consume_provisions(session)
-        assert meals(events) == [(member_id, "consumed", None) for member_id in PARTY]
-        assert all(event.code == "exploration.provisions.consumed" for event in events)
-        assert pack(session, THIEF) == (2, 0)
+        grant_rations(session, THIEF, standard=5, iron=2)
+        result = session.execute(Rest(kind="day", days=28))
+        assert result.accepted
+        assert meals(result.events) == [(member_id, "consumed", None) for member_id in PARTY] * 28
+        assert pack(session, THIEF) == (5, 2)
 
     def test_a_food_event_names_the_companion_whose_ration_it_was(self):
         shared = ProvisionsEvent(

@@ -2120,10 +2120,14 @@ def test_a_save_that_puts_the_party_in_two_places_is_refused():
             load_game(document)
 
 
-def test_a_save_from_3_1_loads_and_plays_the_same():
+def test_a_save_from_3_1_loads_unchanged_and_replays_with_town_meals():
     """Its party hired a named candidate, used a feature of its town, made two trips, and left a member in town."""
     document = json.loads((Path(__file__).parent / "saves" / "home_3.1.0.json").read_text(encoding="utf-8"))
     assert document["engine_version"] == "3.1.0"
     game = load_game(document)
     assert save_game(game)["payload"] == document["payload"]
+    # Replay uses current rules. The only difference is the four rations Brenna ate in town under 3.1.
+    rations = game.member("character-0005").inventory.carried_item("rations_standard")
+    assert rations.quantity == 3
+    rations.quantity = 7
     survives_a_save_and_a_replay(game)
