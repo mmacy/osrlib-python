@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Players can see which marches risk a wrong turn or a day of rest, which rest clears the penalty, and which towns and dungeon entrances they reach. The player view also shows which orders cost a round, when a wilderness fight moves to the grid and where approaching monsters may enter ([#1106](https://github.com/mmacy/osrlib-python/pull/1106)).
+
 ## [4.2.0] - 2026-12-29
 
 ### Fixed

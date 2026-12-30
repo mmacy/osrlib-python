@@ -218,6 +218,8 @@ def test_a_journey_to_a_dungeon_and_back():
 
     events = play(game, *TO_THE_CRYPT)
     assert place(game) == ("0401", None, 8 * HOUR)
+    first = next(event for event in events if event.code == "travel.hex.entered")
+    assert format_message(first) == "The party reaches hex 0202, clear."
     assert [(event.at, event.terrain, event.name) for event in events if event.code == "travel.hex.entered"] == [
         ("0202", "clear", ""),
         ("0302", "clear", ""),
@@ -844,6 +846,7 @@ class TestGettingAway:
         assert flights(events) == [("sheltered", 1, "southwest")]
         arrival = next(event for event in events if event.event_type == "hex_entered")
         assert (arrival.town_id, arrival.town_name) == ("alder", "Alder")
+        assert "Alder" in format_message(arrival)
         assert next(event.outcome for event in events if event.code == "encounter.ended") == "escaped"
         assert (game.mode, game.encounter) == (SessionMode.TRAVELING, None)
         play(game, EnterTown())

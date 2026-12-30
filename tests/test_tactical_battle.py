@@ -872,6 +872,30 @@ class TestApproaching:
         kill(monster)
         assert [group.waiting_or_unseen for group in session.view(Visibility.PLAYER).encounter.groups] == [False, True]
 
+    def test_a_group_whose_survivor_has_left_the_grid_isnt_waiting(self):
+        from osrlib.crawl._tactical_turns import _leave
+
+        session = hex_session(attackers("orc", 2, 120), reinforcements(60))
+        grid = session.battle.grid
+        group = session.encounter.groups[0]
+        runner, cornered = group.monster_ids
+        group.fleeing = True
+        _leave(session, grid, runner, grid.battlefield.exits[0])
+        kill(session.combatant(cornered))
+        view = session.view(Visibility.PLAYER).encounter.groups[0]
+        assert view.count == 1 and not view.fled and not view.waiting_or_unseen
+
+    def test_a_supplied_anchor_cannot_locate_an_unseen_monster(self):
+        session = hex_session(attackers("pixie", 1, 120))
+        play(session, SetBattlefield(battlefield=ROOM, party_anchor=(2, 1), monster_anchor=(9, 1)))
+        pixie = session.combatant(session.encounter.groups[0].monster_ids[0])
+        grant_condition(pixie, Condition.INVISIBLE, None)
+        assert session.view(Visibility.PLAYER).encounter.tactical.monster_entry is None
+        play(session, reinforcements(400))
+        view = session.view(Visibility.PLAYER).encounter
+        assert view.groups[0].waiting_or_unseen and view.groups[1].approaching
+        assert view.tactical.monster_entry is None
+
     def test_the_nearest_group_arrives_at_once_when_no_monster_is_left_on_the_field(self):
         session = hex_session(attackers("orc", 1, 120))
         play(session, reinforcements(600), reinforcements(500), reinforcements(60))

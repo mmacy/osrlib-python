@@ -2290,7 +2290,8 @@ class EncounterGroupView(_Model):
     [`TacticalBattle.approaching`][osrlib.crawl.tactical.TacticalBattle.approaching]. A view built by osrlib 3.2.0 or
     earlier validates with it false."""
     waiting_or_unseen: bool = False
-    """True on a grid when this living group hasn't fled, isn't approaching and has no visible figure.
+    """True on a grid when this group has a living monster still in the fight, isn't approaching and has
+    no visible figure.
     Its monsters may be waiting to enter, invisible on the field, or a mix of both. This never confirms
     the presence of an invisible monster."""
     visible_conditions: tuple[str, ...]
@@ -3178,9 +3179,10 @@ class TacticalView(_Model):
     waiting: tuple[str, ...] = ()
     """Party member IDs queued off-grid in entry order."""
     monster_entry: tuple[int, int] | None = None
-    """The first square `(x, y)` monsters try when entering a battle on a hex. It's on the east edge of
-    the open field or at the referee's monster anchor on a supplied field. Occupied squares can force a
-    different placement. `None` in a dungeon."""
+    """The first square `(x, y)` a living group approaching a battle on a hex will try, or `None` when
+    no such group is coming. Occupied squares can force a different placement. On the open field, it's on
+    the east edge. On a supplied field, the anchor stays hidden while any living monster outside the
+    approaching groups is unaccounted for, since it could reveal the position of an invisible monster."""
     left: tuple[str, ...] = ()
     """Party member IDs that exited the battlefield, in departure order."""
     round_open: bool = False
@@ -5762,7 +5764,8 @@ class MoveView(_Model):
     [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] for the actual duration and outcome."""
     can_lose_way: bool = False
     """Whether the party risks a wrong turn crossing this side, given its current guide, routes, landmarks
-    and terrain. False for water or the map edge. This never reveals how the day's course roll went."""
+    and terrain. False for water, the map edge or a crossing with neither neighbouring direction open.
+    The day can still have a course roll. This never reveals how it went."""
     forced_may_owe_rest: bool = False
     """Whether an accepted forced march at the current pace would take the party past eight hours and leave it
     owing rest. An interruption can stop it sooner. False if the party already owes rest."""
@@ -5952,6 +5955,7 @@ def _move_views(session, journey: Journey, sight: _Sight) -> tuple[MoveView, ...
     """The view's `moves`, with the refusals and the pace that a `Travel` would have."""
     region = session._placed.setting.region
     look = sight.look
+    blocked = look.edge + look.shore
     day = _marching_day(session, journey)
     obstacle = _expeditions._setting_out_refusal(session)
     rate = exploration_rate(session)
@@ -5962,7 +5966,7 @@ def _move_views(session, journey: Journey, sight: _Sight) -> tuple[MoveView, ...
             for forced in (False, True)
         }
         kinds = {kind for kind, _ in look.follows(direction)}
-        is_open = direction not in look.edge and direction not in look.shore
+        is_open = direction not in blocked
         rounds = None
         if is_open and obstacle is None:
             rounds = (
@@ -5981,7 +5985,12 @@ def _move_views(session, journey: Journey, sight: _Sight) -> tuple[MoveView, ...
                 open=is_open,
                 follows=next((kind for kind in ("road", "trail", "river") if kind in kinds), None),
                 rounds=rounds,
-                can_lose_way=is_open and not _keeps_course(session, sight, direction),
+                # A wrong turn into water or off the map turns back to the intended crossing.
+                can_lose_way=(
+                    is_open
+                    and (direction.turned(-1) not in blocked or direction.turned(1) not in blocked)
+                    and not _keeps_course(session, sight, direction)
+                ),
                 forced_may_owe_rest=(
                     refusals[True] is None
                     and not _owes_rest(journey)
@@ -7200,6 +7209,7 @@ def _encounter_view(session) -> EncounterView | None:
     grid_seen = (
         _tactical_seen_monsters(session, battle.grid) if battle is not None and battle.grid is not None else frozenset()
     )
+    departed = {left.id for left in battle.grid.left} if battle is not None and battle.grid is not None else set()
     groups = []
     for group in state.groups:
         members = [session.combatant(monster_id) for monster_id in group.monster_ids]
@@ -7233,7 +7243,9 @@ def _encounter_view(session) -> EncounterView | None:
                 distance_feet = _tactical_group_distance(session, battle.grid, group)
                 known = any(monster_id in grid_seen for monster_id in group.monster_ids)
                 approaching = group.id in battle.grid.approaching
-                waiting_or_unseen = bool(living) and not (known or approaching or group.fled)
+                waiting_or_unseen = not (known or approaching or group.fled) and any(
+                    monster.id not in departed for monster in living
+                )
             if not known:
                 # In a battle the players see a group's conditions only while they can see the group.
                 held, conditions = [], []
@@ -7404,7 +7416,7 @@ def _encounter_view(session) -> EncounterView | None:
         ready_items=readyings,
         readying_takes_action=session.ruleset.readying_takes_action,
         engage_rejections=(tuple(_engage_rejections(session)) if session.mode in EngageBattle.allowed_modes else ()),
-        tactical=_tactical_view(session),
+        tactical=_tactical_view(session, groups),
     )
 
 
@@ -7418,12 +7430,13 @@ def _ready_item_option(session, member, item_id: str) -> ReadyItemOption:
     )
 
 
-def _tactical_view(session) -> TacticalView | None:
+def _tactical_view(session, groups: list[EncounterGroupView]) -> TacticalView | None:
     from osrlib.crawl import _tactical_monsters
     from osrlib.crawl._tactical_battle import (
         _able,
         _grid,
         _is_member,
+        _is_open_field,
         _movement_left,
         _on_hex,
         _present,
@@ -7473,6 +7486,15 @@ def _tactical_view(session) -> TacticalView | None:
     battlefield = grid.battlefield
     squares = _seen_squares(session, grid)
 
+    monster_entry = None
+    if _on_hex(session) and any(group.approaching and group.count for group in groups):
+        # A supplied anchor can be the starting square of an invisible monster. Decide whether to show
+        # it only from public counts and figures, so a waiting monster hides it just the same.
+        public_field = session.encounter.supplied_field is None and _is_open_field(grid)
+        at_hand = sum(group.count for group in groups if not (group.approaching or group.fled))
+        if public_field or len(monsters) == at_hand:
+            monster_entry = grid.monster_anchor
+
     listed = {*members, *monsters}
     individual = _individual(session)
     block = _block(session, round_) if round_ is not None else []
@@ -7486,7 +7508,7 @@ def _tactical_view(session) -> TacticalView | None:
         exits=_shown_exits(session, grid),
         combatants=tuple(combatants),
         waiting=tuple(combatant_id for combatant_id in grid.waiting if _is_member(session, combatant_id)),
-        monster_entry=grid.monster_anchor if _on_hex(session) else None,
+        monster_entry=monster_entry,
         left=tuple(left.id for left in grid.left if _is_member(session, left.id)),
         round_open=round_ is not None,
         acting=_acting_members(session, grid),

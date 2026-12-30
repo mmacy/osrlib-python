@@ -304,6 +304,17 @@ def _listed(parts: list[str]) -> str:
     return ", ".join(parts[:-1]) + ", and " + parts[-1]
 
 
+def _hex_entered(event: Any) -> str:
+    """Name the town and dungeon entrances the party sees at its estimated position."""
+    place = f"{event.name} ({event.terrain})" if event.name else event.terrain
+    town = f"{event.town_name} on " if event.town_name else ""
+    line = _sentence(f"The party reaches {town}hex {event.at}, {place}")
+    if event.entrances:
+        entrances = _listed([f"an entrance to {name}" for name in event.entrances.values()])
+        line += " " + _sentence(f"The party sees {entrances}")
+    return line
+
+
 def _encounter_started(event: Any) -> str:
     """The encounter line, which names each group, like `"Encounter: 2 goblins and 3 orcs at 40'."`.
 
@@ -1075,9 +1086,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.rest.ended": lambda event: (
         f"The party's long rest ends after {event.days} of {event.days_asked} days{_REST_ENDINGS[event.reason]}."
     ),
-    "travel.hex.entered": lambda event: _sentence(
-        f"The party reaches hex {event.at}, " + (f"{event.name} ({event.terrain})" if event.name else event.terrain)
-    ),
+    "travel.hex.entered": _hex_entered,
     "travel.hex.reached": lambda event: (
         f"The party reached hex {event.at}"
         + (f" by marching {event.direction}" if event.direction else "")

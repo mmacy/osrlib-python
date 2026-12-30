@@ -300,7 +300,7 @@ Look for [`EncounterGroupView.approaching`][osrlib.crawl.views.EncounterGroupVie
 
 A group that reaches 120 feet either way stays at `distance_feet=120` with `approaching=True` and takes no turn that round. It tries to enter when you declare the next round. If nobody fits, the group stays at 120 feet and tries again each round. Once one monster enters, the rest join the queue if they can't fit.
 
-Mark [`TacticalView.monster_entry`][osrlib.crawl.views.TacticalView.monster_entry] as the first square approaching monsters will try, even on a field the referee supplied. The actual square depends on who stands there when they arrive.
+While a living group approaches, mark [`TacticalView.monster_entry`][osrlib.crawl.views.TacticalView.monster_entry] as the first square it will try. The actual square depends on who stands there when the group arrives. If the field is `None`, leave the marker off. A custom anchor can give away an invisible monster's position, so the view withholds it when a living monster outside the approaching groups is unaccounted for.
 
 For each monster entering on a hex, the session tries the east edge first only if `encounter.supplied_field` is absent or `None` and the battlefield and both anchors match [`open_field()`][osrlib.crawl.tactical.open_field]. The monster takes the free square on that edge nearest `(36, 12)`, preferring the northern square in a tie. The edge is 150 feet from where the party formed up, so a group reported at 120 feet can be farther away once it enters.
 
