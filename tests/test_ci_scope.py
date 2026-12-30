@@ -255,7 +255,7 @@ CHANGELOG_READERS = " ".join(next(rule for rule in RULES if rule["paths"] == ["C
             {"run_test": "false", "run_docs": "false", "run_srd_data": "false", "tests": CHANGELOG_READERS},
         ),
         (
-            ["README.md", "AGENTS.md", ".claude/skills/release/SKILL.md"],
+            ["README.md", "AGENTS.md", ".agents/skills/triage-issues/SKILL.md", ".claude/skills/release/SKILL.md"],
             {
                 "run_test": "false",
                 "run_docs": "false",
