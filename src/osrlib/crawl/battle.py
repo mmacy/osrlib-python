@@ -1428,7 +1428,8 @@ class NpcPartyPolicy:
        one target, the caster picks a member at random from the first row of the player party's
        ranks toward the NPC group, leaving out invisible members and members beyond the spell's
        range. A spell that shoots more than one missile at higher levels, such as *magic missile*,
-       aims every missile at that member. The caster casts only a spell that
+       aims every missile at that member. A caster in a stationary *silence* skips spellcasting.
+       Otherwise the caster casts only a spell that
        [`validate_cast`][osrlib.core.spells.validate_cast] accepts with those targets and that
        distance, measured where everyone stands when the round starts, before the NPC group's
        close. When `validate_cast` refuses the cast at every member, for example because every
@@ -1472,7 +1473,8 @@ class NpcPartyPolicy:
 
     NPCs declare their spells at the start of the round. An attack that hits or a failed saving throw can disrupt an
     NPC's spell, as it can a player character's, because the OSE SRD's rule applies to both sides. When an NPC's spell
-    comes up, the session checks it again with `validate_cast`. A spell that something earlier in the round made
+    comes up, the session checks the area, target and `validate_cast` again. A stationary *silence* that reached
+    the caster makes the spell fizzle with `magic.cast.silenced_area`. A spell that something else in the round made
     illegal, such as a target member's retreat out of the spell's range, fizzles as a player character's does: the NPC
     loses the memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at
     `magic.cast.fizzled` states the rejection code in its `reason`. A spell whose target has died since gives

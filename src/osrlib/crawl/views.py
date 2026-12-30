@@ -2417,8 +2417,9 @@ class EncounterGroupView(_Model):
     In a dungeon each group's front rank gets the full width, so six
     skeletons in a 10' corridor strike with two at most, the smaller of `count` and the width. A
     monster in front that's asleep, paralysed, or turned to stone keeps its place and doesn't attack,
-    so fewer can strike. `condition_counts` counts those conditions across the whole group, so it
-    doesn't say whether they fall on the monsters in front. With the ruleset's
+    so fewer can strike. Check
+    [`EncounterMemberView.conditions`][osrlib.crawl.views.EncounterMemberView.conditions] on each visible monster
+    in front. `condition_counts` counts conditions across the whole group. With the ruleset's
     `formation_width_limit` flag off, every living monster can attack."""
     lit: bool | None = None
     """Whether this group is lit, or `None` outside a battle.

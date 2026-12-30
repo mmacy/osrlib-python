@@ -1004,6 +1004,7 @@ class TestRulings:
     @pytest.mark.parametrize("tactical", [False, True])
     def test_stationary_silence_stops_an_npc_on_its_dungeon_cell(self, tactical):
         from crawl_fixtures import build_party
+        from osrlib.core.effects import ModifierSpec
         from osrlib.crawl.session import GameSession
         from positions_fixtures import play as play_round
 
@@ -1020,16 +1021,33 @@ class TestRulings:
         npc.level = 5
         npc.memorized_spells = (MemorizedSpell(spell_id="fire_ball"),) * 2
         silence = EffectDefinition(kind="silence", duration_unit="turn", duration_amount=12)
-        enchant(session, _cell_ref(session), silence)
         if tactical:
+            enchant(session, _cell_ref(session), silence)
             # The party's cell is silent, but the NPC declares from a different cell.
             open_round(session)
             grid = session.battle.grid
             assert npc.id in grid.round.npc_casts
             enchant(session, _cell_ref(session, grid.field.cell_of(where(session, npc.id))), silence)
-            (fizzled,) = [event for event in finish_round(session) if event.code == "magic.cast.fizzled"]
-            assert (fizzled.caster_id, fizzled.reason) == (npc.id, "magic.cast.silenced_area")
-            assert len(npc.memorized_spells) == 1
+            events = finish_round(session)
+        else:
+            # The cleric wins initiative. A successful save leaves the silence on the party's cell.
+            session.member(CLERIC).level = 5
+            session.member(CLERIC).memorized_spells = [MemorizedSpell(spell_id="silence_15_radius")]
+            ward = EffectDefinition(kind="ward", modifiers=(ModifierSpec(kind="save_bonus", value=20),))
+            enchant(session, FIGHTER, ward)
+            cast = BattleDeclaration(
+                character_id=CLERIC,
+                action="cast",
+                spell_id="silence_15_radius",
+                spell_mode="creature",
+                targets=(FIGHTER,),
+            )
+            events = play_round(session, cast)
+            assert any(isinstance(e, SpellDeclaredEvent) and e.caster_id == npc.id for e in events)
+            assert session.ledger.active_on(_cell_ref(session), "silence")
+        (fizzled,) = [event for event in events if event.code == "magic.cast.fizzled"]
+        assert (fizzled.caster_id, fizzled.reason) == (npc.id, "magic.cast.silenced_area")
+        assert len(npc.memorized_spells) == 1
         before = npc.memorized_spells
         events = open_round(session) if tactical else play_round(session)
         assert not any(isinstance(event, SpellDeclaredEvent) for event in events)

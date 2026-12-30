@@ -300,6 +300,9 @@ class TestTheEncounterMemberRosterInThePlayerView:
         assert original.monster_ids == [defeated_id, survivor_id]
         kill(session.combatant(defeated_id))
         runners.fled = True
+        fallen, fled = _encounter(session).groups
+        assert fallen.members[0].conditions == ()
+        assert fled.members[0].conditions == ()
         expected = [
             [
                 {"id": defeated_id, "status": "defeated"},
