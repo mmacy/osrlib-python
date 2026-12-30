@@ -96,6 +96,8 @@ def test_the_holder_is_the_first_living_member_carrying_the_key():
 
 def test_without_the_key_the_lock_holds():
     session = session_with(key_to=None)
+    assert session.execute(OpenDoor(direction=Direction.EAST)).events[0].code == "exploration.door.locked"
+    assert session.view(Visibility.PLAYER).explored[0].edges[EAST_DOOR].door_locked
     before = save_game(session)
     refused = session.execute(OpenDoor(direction=Direction.EAST))
     assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
@@ -131,9 +133,9 @@ def test_force_door_with_the_key_unlocks_before_the_attempt_whether_or_not_it_gi
     assert outcomes == {"exploration.door.forced", "exploration.door.stuck"}
 
 
-def test_a_refusal_after_the_lock_check_changes_nothing():
-    # A key, a stuck door, and an OpenDoor: the lock check passes and the stuck check refuses.
+def test_trying_a_known_stuck_door_with_its_key_changes_nothing():
     session = session_with(DoorSpec(locked=True, stuck=True, key_item_id=KEY))
+    assert session.execute(OpenDoor(direction=Direction.EAST)).events[0].code == "exploration.door.stuck"
     before = save_game(session)
     refused = session.execute(OpenDoor(direction=Direction.EAST))
     assert [rejection.code for rejection in refused.rejections] == ["exploration.door.stuck"]
@@ -163,8 +165,7 @@ def test_a_picked_lock_opens_without_the_key():
 def test_a_has_item_gate_on_a_locked_door_is_not_a_key():
     gate = GateSpec(condition=HasItemCondition(item_id=KEY))
     session = session_with(DoorSpec(locked=True, requires=gate))
-    refused = session.execute(OpenDoor(direction=Direction.EAST))
-    assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
+    assert session.execute(OpenDoor(direction=Direction.EAST)).events[0].code == "exploration.door.locked"
 
 
 def test_the_view_never_shows_the_key_before_the_party_tries_the_door():

@@ -230,6 +230,8 @@ def _resolve_door(session, grid: TacticalBattle, member, action, plan: _DoorPlan
     stored = _doors._materialize_door(session, plan.cell, plan.side)
     stored.open = True
     stored.opened_by_party = True
+    stored.known_stuck = False
+    stored.lock_observation = None
     _doors._learn_not_locked(plan.edge, stored)
     _set_field_door(grid, plan.ref, True)
     events.append(

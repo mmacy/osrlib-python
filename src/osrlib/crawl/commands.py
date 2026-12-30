@@ -1265,6 +1265,11 @@ class OpenDoor(Command):
     door, use [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. To open a locked one, use
     [`PickLock`][osrlib.crawl.commands.PickLock] first.
 
+    Read the event before moving. The first attempt that finds a door stuck or locked is accepted and leaves
+    it shut. The [`DoorEvent`][osrlib.crawl.events.DoorEvent] reports `exploration.door.stuck` or
+    `exploration.door.locked` and the party remembers it on [`EdgeView`][osrlib.crawl.views.EdgeView].
+    Trying again while the same obstacle holds gives a refusal with the same code.
+
     A room trap that triggers on `open` belongs to the area on either side of the door.
     Opening the door gives each such trap its chance to spring, 2 in 6 unless the trap's
     [`TrapSpec.chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six] says otherwise, on the
@@ -1409,6 +1414,10 @@ class ForceDoor(Command):
     [`TrapSpec.chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six] says otherwise, unless the
     party has found it. The trap springs on the member who forced the door, or on the next member standing
     if an earlier spring killed them.
+
+    A member who first finds a lock in the way reports `exploration.door.locked` in a
+    [`DoorEvent`][osrlib.crawl.events.DoorEvent]. The command is accepted but stops before the shove, with no
+    noise, roll or time spent. Further tries while the lock holds are refused.
 
     A forced door swings shut behind the party, and it's then stuck again unless
     [`Ruleset.forced_doors_stay_unstuck`][osrlib.core.ruleset.Ruleset.forced_doors_stay_unstuck] is on. With that flag

@@ -181,7 +181,7 @@ class TestOdometer:
         start = session.clock.rounds
         session.execute(Search(character_id="character-0001", kind="secret_doors"))
         assert session.odometer_thirds == 0
-        assert session.clock.rounds - start == ROUNDS_PER_TURN - start % ROUNDS_PER_TURN or True
+        assert session.clock.rounds - start == ROUNDS_PER_TURN - start % ROUNDS_PER_TURN
         assert session.clock.rounds % ROUNDS_PER_TURN == 0
 
 
@@ -193,7 +193,7 @@ class TestTimeCostCensus:
         session.execute(MoveParty(direction=Direction.EAST))
         checks = [
             TurnParty(facing=Direction.NORTH),
-            OpenDoor(direction=Direction.SOUTH),  # rejected (stuck), still zero
+            OpenDoor(direction=Direction.SOUTH),  # finds the door stuck
             ForceDoor(direction=Direction.SOUTH, character_id="character-0001"),
             WedgeDoor(direction=Direction.SOUTH),
             ListenAtDoor(direction=Direction.SOUTH, character_id="character-0002"),
@@ -235,14 +235,14 @@ class TestTimeCostCensus:
 
 
 class TestDoors:
-    def test_stuck_door_rejects_open_toward_force(self):
+    def test_open_reveals_a_stuck_door(self):
         session = quiet_session()
         entered(session)
         session.execute(MoveParty(direction=Direction.EAST))
         session.execute(MoveParty(direction=Direction.EAST))
         result = session.execute(OpenDoor(direction=Direction.SOUTH))
-        assert not result.accepted
-        assert result.rejections[0].code == "exploration.door.stuck"
+        assert result.accepted
+        assert result.events[0].code == "exploration.door.stuck"
 
     def test_any_force_attempt_sets_the_noise_flag_and_failure_alerts_the_room(self):
         session = quiet_session()
@@ -336,12 +336,12 @@ class TestDoors:
             return
         raise AssertionError("no seed produced a failed first pick in thirty tries")
 
-    def test_locked_door_rejects_open_and_force(self):
+    def test_open_finds_a_lock_and_force_is_refused(self):
         session = quiet_session()
         entered(session)
         place(session, (4, 1))
         result = session.execute(OpenDoor(direction=Direction.SOUTH))
-        assert result.rejections[0].code == "exploration.door.locked"
+        assert result.events[0].code == "exploration.door.locked"
         # The door isn't stuck, and ForceDoor reads the lock only after that check, so it hears not_stuck (#537).
         result = session.execute(ForceDoor(direction=Direction.SOUTH, character_id="character-0001"))
         assert result.rejections[0].code == "exploration.door.not_stuck"

@@ -109,6 +109,11 @@
       "source": null
     },
     {
+      "command_type": "open_door",
+      "direction": "south",
+      "source": null
+    },
+    {
       "command_type": "set_door_state",
       "direction": "south",
       "discovered": null,
@@ -416,6 +421,18 @@
     },
     {
       "character_id": null,
+      "code": "exploration.door.locked",
+      "direction": "south",
+      "dungeon_id": null,
+      "event_type": "door",
+      "level_number": null,
+      "narrative": null,
+      "visibility": "player",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "character_id": null,
       "code": "exploration.door.opened",
       "direction": "south",
       "dungeon_id": null,
@@ -612,7 +629,7 @@
       }
     },
     {
-      "after_commands": 17,
+      "after_commands": 18,
       "code": "exploration.door.locked",
       "command": {
         "command_type": "open_door",
@@ -643,6 +660,7 @@
     "The party moves to (3, 0), facing west.",
     "The door east of (3, 0) closes.",
     "The party moves to (2, 0), facing west.",
+    "The door south of (2, 0) is locked.",
     "The door south of (2, 0) opens. The silver seal drops into its plate and the reliquary opens.",
     "The party moves to (2, 1), facing south.",
     "The party enters the area \"Reliquary\" (level 1)."

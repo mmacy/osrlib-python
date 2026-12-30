@@ -465,7 +465,7 @@ class LocationEnteredEvent(Event):
 
 
 class DoorEvent(Event):
-    """A door changed state. The event identifies the door by a cell and the side of the cell it's on.
+    """A door changed state or the party learned something about it. The event gives its cell and side.
 
     Emitted by the door commands,
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor],
@@ -495,6 +495,7 @@ class DoorEvent(Event):
             "exploration.door.closed",
             "exploration.door.forced",
             "exploration.door.stuck",
+            "exploration.door.locked",
             "exploration.door.wedged",
             "exploration.door.swung_shut",
             "exploration.door.unlocked",
@@ -511,7 +512,8 @@ class DoorEvent(Event):
         }
     )
     """`exploration.door.opened` and `.closed` for the plain cases, `.forced` for a door shouldered open and `.stuck`
-    for the attempt that failed, `.unlocked` for a lock picked, `.pick_failed` for a pick that left the lock shut,
+    for a door that stuck or resisted forcing. A first attempt blocked by a lock reports `.locked`.
+    A lock picked or opened by a key gives `.unlocked`, a pick that left the lock shut gives `.pick_failed`,
     `.not_locked` for a thief's pick that found the door has no lock, `.wedged` for a door spiked in place, and
     `.swung_shut` for a door the party opened closing behind it.
 
@@ -545,7 +547,7 @@ class DoorEvent(Event):
     """Which side of that cell the door is on, as a lowercase
     [`Direction`][osrlib.crawl.dungeon.Direction] value."""
     character_id: str | None = None
-    """The member who forced the door, failed to force it, picked its lock, failed to pick it, or found it had none,
+    """The member who forced the door, found a lock when forcing it, failed to force it, tried to pick a lock,
     who unlocked it with its key, who cast the spell at it, who passed its wizard lock, or who broke its hold. On a
     referee `.hold_broken` from a chase, it's the id of the monster or NPC adventurer who broke the hold. On an
     `.opened` or `.closed` from a tactical battle's door action, it's the member who opened or closed the door.

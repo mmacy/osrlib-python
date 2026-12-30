@@ -224,8 +224,8 @@ def test_knock_opens_a_locked_stuck_door_and_the_door_is_stuck_again_once_shut()
     assert session.execute(MoveParty(direction=Direction.WEST)).accepted
     assert session.execute(MoveParty(direction=Direction.EAST)).accepted
     assert not door(session, Direction.EAST).open
-    refused = session.execute(OpenDoor(direction=Direction.EAST))
-    assert [rejection.code for rejection in refused.rejections] == ["exploration.door.stuck"]
+    found = session.execute(OpenDoor(direction=Direction.EAST))
+    assert codes(found) == ["exploration.door.stuck"]
 
 
 def test_knock_opens_a_known_secret_door():
@@ -249,8 +249,8 @@ def test_knock_ends_a_hold_and_passes_a_wizard_lock_that_applies_again_once_shut
     assert state.wizard_lock_level == 2, "bypassing does not destroy a wizard lock"
     assert session.execute(CloseDoor(direction=Direction.EAST)).accepted
     # Wren is level 4, only 2 above the lock's caster, and nobody else casts arcane spells.
-    refused = session.execute(OpenDoor(direction=Direction.EAST))
-    assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
+    found = session.execute(OpenDoor(direction=Direction.EAST))
+    assert codes(found) == ["exploration.door.locked"]
 
 
 # ---------------------------------------------------------------------- hold portal
@@ -361,6 +361,10 @@ def test_without_its_caster_the_wizard_lock_refuses_the_door():
     for stuck, force_code in ((False, "exploration.door.not_stuck"), (True, "exploration.door.locked")):
         session = game(north=DoorSpec(wizard_lock_level=4, stuck=stuck))
         open_code = "exploration.door.stuck" if stuck else "exploration.door.locked"
+        assert codes(session.execute(OpenDoor(direction=Direction.NORTH))) == [open_code]
+        if stuck:
+            force = ForceDoor(direction=Direction.NORTH, character_id=member(session, "Hild"))
+            assert codes(session.execute(force)) == [force_code]
         for command, code in (
             (OpenDoor(direction=Direction.NORTH), open_code),
             (ForceDoor(direction=Direction.NORTH, character_id=member(session, "Hild")), force_code),
@@ -381,8 +385,8 @@ def test_a_magic_user_three_levels_above_passes_and_learns_of_the_lock():
 
 def test_a_fighter_three_levels_above_doesnt_pass():
     session = game(north=DoorSpec(wizard_lock_level=1), wizard_level=3, fighter_level=9, prepared=())
-    refused = session.execute(OpenDoor(direction=Direction.NORTH))
-    assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
+    found = session.execute(OpenDoor(direction=Direction.NORTH))
+    assert codes(found) == ["exploration.door.locked"]
 
 
 def test_an_unknown_wizard_lock_reads_as_a_lock_and_a_pick_fails_without_a_roll():
@@ -402,6 +406,8 @@ def test_an_unknown_wizard_lock_reads_as_a_lock_and_a_pick_fails_without_a_roll(
         False,
     )
     assert codes(result)[1] == "exploration.door.pick_failed"
+    assert edge_view(wizard).door_locked and not edge_view(wizard).door_wizard_locked
+    assert wizard.preview(OpenDoor(direction=Direction.EAST))[0].code == "exploration.door.locked"
     assert wizard.clock == plain.clock, "the attempt takes the time a pick takes"
     assert wizard.streams.export_states() == plain.streams.export_states(), "the lock never moves a draw"
     again = wizard.execute(PickLock(character_id=tam, direction=Direction.EAST))
@@ -428,21 +434,39 @@ def test_the_referee_places_and_lifts_a_hold_and_a_wizard_lock():
     result = session.execute(hold)
     assert [(event.code, event.visibility) for event in result.events] == [("exploration.door.held", "referee")]
     assert edge_view(session, NORTH_DOOR).door_held is False, "the party doesn't know of the referee's hold"
-    assert [r.code for r in session.execute(OpenDoor(direction=Direction.NORTH)).rejections] == [
-        "exploration.door.stuck"
-    ], "an unknown hold reads as a stuck door"
+    assert codes(session.execute(OpenDoor(direction=Direction.NORTH))) == ["exploration.door.stuck"], (
+        "an unknown hold reads as a stuck door"
+    )
     lift = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.NORTH, held_turns=0)
     assert codes(session.execute(lift)) == ["exploration.door.hold_ended"]
     lock = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.NORTH, wizard_lock_level=9)
     assert codes(session.execute(lock)) == ["exploration.door.wizard_locked"]
-    assert [r.code for r in session.execute(OpenDoor(direction=Direction.NORTH)).rejections] == [
-        "exploration.door.locked"
-    ]
+    assert codes(session.execute(OpenDoor(direction=Direction.NORTH))) == ["exploration.door.locked"]
     unlock = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.NORTH, wizard_lock_level=0)
     assert codes(session.execute(unlock)) == ["exploration.door.wizard_lock_lifted"]
+    assert edge_view(session, NORTH_DOOR).door_locked  # The referee lifted a hidden lock.
     assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
+    assert not edge_view(session, NORTH_DOOR).door_locked
     with pytest.raises(ValidationError):
         SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.NORTH, hold_caster_level=2)
+
+
+@pytest.mark.parametrize("discover_first", [False, True])
+def test_lifting_a_known_wizard_lock_keeps_only_an_earlier_lock_discovery(discover_first):
+    session = game(east=DoorSpec(locked=True))
+    command = OpenDoor(direction=Direction.EAST)
+    if discover_first:
+        assert codes(session.execute(command)) == ["exploration.door.locked"]
+    cast(session, "wizard_lock", Direction.EAST)
+    if not discover_first:
+        assert codes(session.execute(command)) == ["exploration.door.locked"]
+    assert edge_view(session).door_locked and edge_view(session).door_wizard_locked
+    session = load_game(save_game(session))
+    lift = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.EAST, wizard_lock_level=0)
+    assert session.execute(lift).accepted
+    assert edge_view(session).door_locked is discover_first
+    assert not edge_view(session).door_wizard_locked
+    assert session.execute(command).accepted is not discover_first
 
 
 def test_the_referee_lifts_an_authored_wizard_lock():
@@ -627,8 +651,8 @@ def test_an_unknown_hold_plays_as_a_stuck_door():
     tam = member(held, "Tam")
     assert held.view(Visibility.PLAYER) == stuck.view(Visibility.PLAYER)
     for session in (held, stuck):
-        refused = session.execute(OpenDoor(direction=Direction.EAST))
-        assert [rejection.code for rejection in refused.rejections] == ["exploration.door.stuck"]
+        found = session.execute(OpenDoor(direction=Direction.EAST))
+        assert codes(found) == ["exploration.door.stuck"]
     # Tam is level 3, far below the hold's caster. The held world's attempt rolls as the stuck world's does and fails.
     forced = held.execute(ForceDoor(direction=Direction.EAST, character_id=tam))
     stuck.execute(ForceDoor(direction=Direction.EAST, character_id=tam))
@@ -647,8 +671,12 @@ def test_a_member_three_levels_above_breaks_an_unknown_hold():
 
 
 def test_an_unknown_hold_ends_with_a_referee_event():
-    session = game(east=DoorSpec())
+    session = game(east=DoorSpec(locked=True))
     referee_hold(session, turns=1)
+    command = OpenDoor(direction=Direction.EAST)
+    assert codes(session.execute(command)) == ["exploration.door.stuck"]
+    force = ForceDoor(direction=Direction.EAST, character_id=member(session, "Hild"))
+    assert codes(session.execute(force)) == ["exploration.door.locked"]
     end = door(session, Direction.EAST).held_until_round
     ended = []
     while session.clock.rounds < end:
@@ -656,6 +684,10 @@ def test_an_unknown_hold_ends_with_a_referee_event():
         ended.extend(event for event in rest.events if event.code == "exploration.door.hold_ended")
     assert [event.visibility for event in ended] == ["referee"]
     assert player_copy(ended[0]) is None
+    assert edge_view(session).door_locked and edge_view(session).door_stuck
+    assert codes(session.execute(command)) == ["exploration.door.locked"]
+    assert edge_view(session).door_locked and not edge_view(session).door_stuck
+    assert not session.execute(command).accepted
 
 
 def test_a_hold_ends_on_time_while_the_party_is_in_town():
@@ -701,9 +733,7 @@ def test_the_map_and_open_door_agree_at_a_knocked_wizard_lock():
     # While the knock holds the door open, the map reads as for a door whose lock a knock opened.
     assert edge_view(session, NORTH_DOOR).pick_lock_rejections[tam][0].code == "exploration.lock.not_locked"
     assert session.execute(CloseDoor(direction=Direction.NORTH)).accepted
-    assert [r.code for r in session.execute(OpenDoor(direction=Direction.NORTH)).rejections] == [
-        "exploration.door.locked"
-    ]
+    assert codes(session.execute(OpenDoor(direction=Direction.NORTH))) == ["exploration.door.locked"]
     assert edge_view(session, NORTH_DOOR).pick_lock_rejections[tam] == ()
     result = session.execute(PickLock(character_id=tam, direction=Direction.NORTH))
     assert codes(result)[:2] == ["exploration.detection.rolled", "exploration.door.pick_failed"]
@@ -780,8 +810,8 @@ def test_a_party_lock_doesnt_take_over_a_stronger_one():
         assert [event.code for event in door_events(result)] == ["exploration.door.wizard_locked"]
     state = door(weaker, Direction.NORTH)
     assert (state.wizard_lock_level, state.wizard_lock_caster_id) == (20, None)
-    refused = weaker.execute(OpenDoor(direction=Direction.NORTH))
-    assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
+    found = weaker.execute(OpenDoor(direction=Direction.NORTH))
+    assert codes(found) == ["exploration.door.locked"]
     # A stronger new lock replaces a weaker one.
     stronger = game(north=DoorSpec(wizard_lock_level=2))
     cast(stronger, "wizard_lock", Direction.NORTH)
