@@ -576,9 +576,10 @@ class TestAPurchase:
         result = session.execute(PurchaseEquipment(character_id=THIEF, item_ids=("plate_mail",)))
         (event,) = result.events
         assert isinstance(event, ItemAcquiredEvent)
-        assert (event.payers, event.payments_gp) == ((THIEF, LEAD, CLERIC), (10, 30, 20))
-        assert [member.inventory.purse.value_cp for member in session.party.members] == [0, 50, 2000, 0]
-        assert "paid by" in format_message(event)
+        assert (event.payers, event.payments_cp) == ((THIEF, LEAD, CLERIC), (1050, 3000, 1950))
+        assert event.payments_gp == ()
+        assert [member.inventory.purse.value_cp for member in session.party.members] == [0, 0, 2050, 0]
+        assert f"{THIEF} 1050 cp" in format_message(event)
 
     def test_the_line_names_another_member_who_pays_it_all(self):
         session = with_coins(in_town(), lead=Coins(gp=30))
@@ -598,7 +599,11 @@ class TestAPurchase:
 
     def test_a_buyer_who_can_pay_alone_pays_alone(self):
         session = with_coins(in_town(), lead=Coins(gp=30), thief=Coins(gp=30))
-        event = session.execute(PurchaseEquipment(character_id=THIEF, item_ids=("sword", "torch"))).events[0]
+        command = PurchaseEquipment(character_id=THIEF, item_ids=("sword", "torch"))
+        preview = session.preview_payment(command)
+        assert (preview.payers, preview.payments_cp) == ((THIEF,), (1100,))
+        event = session.execute(command).events[0]
+        assert event.payments_cp == ()
         assert [member.inventory.purse.value_cp for member in session.party.members] == [3000, 1900, 0, 0]
         assert (event.payers, event.payments_gp) == ((), ())
         assert not {"payers", "payments_gp"} & event.model_dump().keys(), "the event 2.36.0 emitted"
@@ -606,8 +611,20 @@ class TestAPurchase:
 
     def test_the_view_states_the_limit(self):
         session = with_coins(in_town(), lead=Coins(gp=9, sp=5), thief=Coins(sp=5))
-        assert session.view(Visibility.PLAYER).town_healing_funds_gp == 9
-        refused(session, PurchaseEquipment(character_id=LEAD, item_ids=("sword",)), "items.purchase.insufficient_funds")
+        assert session.view(Visibility.PLAYER).town_healing_funds_gp == 10
+        command = PurchaseEquipment(character_id=LEAD, item_ids=("sword",))
+        before = session_state(session)
+        preview = session.preview_payment(command)
+        assert session_state(session) == before
+        assert not preview.rejections
+        assert (preview.payers, preview.payments_cp) == ((LEAD, THIEF), (950, 50))
+        (event,) = session.execute(command).events
+        assert (event.payers, event.payments_cp) == (preview.payers, preview.payments_cp)
+        assert session.spendable_coin_cp == 0
+        too_poor = session.preview_payment(command)
+        assert too_poor.rejections == session.preview(command)
+        assert not (too_poor.payers or too_poor.payments_cp or too_poor.item_ids)
+        refused(session, command, "items.purchase.insufficient_funds")
 
     def test_a_companion_the_referee_controls_never_pays(self):
         session = with_coins(people_session(GUIDE))
@@ -649,9 +666,12 @@ class TestAPurchase:
         shop, temple = with_coins(in_town(), **purses), with_coins(in_town(), **purses)
         deal_damage(temple.member(CLERIC), 2, source=DamageSource())
         bought = shop.execute(PurchaseEquipment(character_id=CLERIC, item_ids=("torch",) * 25)).events[0]
-        healed = temple.execute(PurchaseHealing(character_id=CLERIC, service="cure_light_wounds")).events[0]
-        assert (bought.payers, bought.payments_gp) == (healed.payers, healed.payments_gp)
-        assert (bought.payers, bought.payments_gp) == ((CLERIC, LEAD, THIEF), (8, 10, 7))
+        command = PurchaseHealing(character_id=CLERIC, service="cure_light_wounds")
+        preview = temple.preview_payment(command)
+        healed = temple.execute(command).events[0]
+        for payment in (preview, bought, healed):
+            assert (payment.payers, payment.payments_cp) == ((CLERIC, LEAD, THIEF), (807, 1030, 663))
+        assert bought.payments_gp == healed.payments_gp == ()
 
 
 class TestWhatARestWillDo:

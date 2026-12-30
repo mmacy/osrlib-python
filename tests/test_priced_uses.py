@@ -386,6 +386,13 @@ class TestThePrice:
         give(session, 0, coins=Coins(gp=5), item="torch", quantity=1)
         give(session, 1, coins=Coins(sp=30))
         give(session, 2, coins=Coins(pp=2), item="torch", quantity=6)
+        before = frozen(session)
+        preview = session.preview_payment(UseFeature(feature_id="hermit", use_id="buy_charm"))
+        assert frozen(session) == before
+        assert preview.rejections == ()
+        assert preview.payers == tuple(member.id for member in session.party.members[:3])
+        assert preview.payments_cp == (500, 300, 450)
+        assert preview.item_ids == (("torch",), (), ("torch", "torch"))
         *payments, used = use(session, "buy_charm").events
         assert [event.character_id for event in payments] == [member.id for member in session.party.members[:3]]
         assert all(isinstance(event, ItemsRemovedEvent) and event.visibility is Visibility.PLAYER for event in payments)
@@ -415,10 +422,15 @@ class TestThePrice:
         assert session.flags == {"bought": True}
 
     def test_the_gate_is_checked_before_the_price(self):
-        gate = GateSpec(condition=FlagEqualsCondition(key="a", value=1))
+        gate = GateSpec(condition=HasItemCondition(item_id="crowbar", consumes=True))
         gated = POTION.model_copy(update={"requires": gate})
         session = start(build(FeatureSpec(id="hermit", kind="custom", use=gated)))
         refused_untouched(session, "exploration.feature.gate_refused")
+        give(session, 0, item="crowbar")
+        give(session, 1, coins=Coins(gp=13), item="torch", quantity=3)
+        preview = session.preview_payment(UseFeature(feature_id="hermit"))
+        assert preview.payers == (session.party.members[1].id,), "the crowbar is a gate toll, separate from the price"
+        assert use(session).accepted and not held(session, 0, "crowbar")
 
     def test_a_referees_companion_doesnt_pay_and_a_dead_member_does(self):
         coins = FeatureUseSpec(label="Pay", price=PriceSpec(value_cp=100, items=(PriceItemSpec(item_id="torch"),)))

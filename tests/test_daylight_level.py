@@ -123,6 +123,13 @@ class TestTheParty:
         game = _session("daylight")
         _darkness(game)
         assert game.party_light() == (False, False)
+        view = game.view(Visibility.PLAYER)
+        assert view.party_light == "none"
+        assert view.effects[0].light_radius_feet is None
+        payload = view.model_dump(mode="json")
+        del payload["party_light"], payload["effects"][0]["light_radius_feet"]
+        older = type(view).model_validate(payload)
+        assert older.party_light is None and older.effects[0].light_radius_feet is None
         assert [rejection.code for rejection in _search(game).rejections] == ["exploration.action.requires_light"]
 
     def test_a_torch_still_burns_down(self):

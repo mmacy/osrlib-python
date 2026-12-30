@@ -932,6 +932,21 @@ class TestRulings:
         # the goblin on (5, 0).
         assert FIGHTER not in blessed and {THIEF, CLERIC, MAGIC_USER} <= blessed
 
+    def test_after_loading_only_visible_figures_show_their_conditions(self):
+        session = magic_session(count=3)
+        first, second, third = monster_ids(session)
+        for enemy in (first, second):
+            enchant(session, enemy, EffectDefinition(kind="web", condition=Condition.ENTANGLED, permanent=True))
+        enchant(session, second, EffectDefinition(kind="invisibility", condition=Condition.INVISIBLE, permanent=True))
+
+        group = load_game(save_game(session)).view(Visibility.PLAYER).encounter.groups[0]
+        assert group.condition_counts == {"entangled": 2, "invisible": 1}
+        assert {member.id: member.conditions for member in group.members} == {
+            first: ("entangled",),
+            second: (),
+            third: (),
+        }
+
     def test_a_web_on_a_derived_field_covers_its_cells_four_squares(self):
         session = corridor_session("goblin")
         session.member(MAGIC_USER).memorized_spells = [MemorizedSpell(spell_id="web")]
@@ -985,6 +1000,58 @@ class TestRulings:
             raise AssertionError("the goblin never saved")
         cell = _cell_ref(session, session.battle.grid.field.cell_of((25, 0)))
         assert session.ledger.active_on(cell, "silence")
+
+    @pytest.mark.parametrize("tactical", [False, True])
+    def test_stationary_silence_stops_an_npc_on_its_dungeon_cell(self, tactical):
+        from crawl_fixtures import build_party
+        from osrlib.core.effects import ModifierSpec
+        from osrlib.crawl.session import GameSession
+        from positions_fixtures import play as play_round
+
+        session = GameSession.new(build_party(), corridor_adventure(), seed=2, ruleset=PHASES if tactical else None)
+        play(
+            session,
+            EnterDungeon(dungeon_id="crypt"),
+            TurnParty(facing=Direction.EAST),
+            SpawnNpcParty(party_kind="basic", count_fixed=1, distance_feet=40),
+            EngageBattle(),
+        )
+        npc = session.combatant("npc-0001")
+        assert npc.class_id == "magic_user"
+        npc.level = 5
+        npc.memorized_spells = (MemorizedSpell(spell_id="fire_ball"),) * 2
+        silence = EffectDefinition(kind="silence", duration_unit="turn", duration_amount=12)
+        if tactical:
+            enchant(session, _cell_ref(session), silence)
+            # The party's cell is silent, but the NPC declares from a different cell.
+            open_round(session)
+            grid = session.battle.grid
+            assert npc.id in grid.round.npc_casts
+            enchant(session, _cell_ref(session, grid.field.cell_of(where(session, npc.id))), silence)
+            events = finish_round(session)
+        else:
+            # The cleric wins initiative. A successful save leaves the silence on the party's cell.
+            session.member(CLERIC).level = 5
+            session.member(CLERIC).memorized_spells = [MemorizedSpell(spell_id="silence_15_radius")]
+            ward = EffectDefinition(kind="ward", modifiers=(ModifierSpec(kind="save_bonus", value=20),))
+            enchant(session, FIGHTER, ward)
+            cast = BattleDeclaration(
+                character_id=CLERIC,
+                action="cast",
+                spell_id="silence_15_radius",
+                spell_mode="creature",
+                targets=(FIGHTER,),
+            )
+            events = play_round(session, cast)
+            assert any(isinstance(e, SpellDeclaredEvent) and e.caster_id == npc.id for e in events)
+            assert session.ledger.active_on(_cell_ref(session), "silence")
+        (fizzled,) = [event for event in events if event.code == "magic.cast.fizzled"]
+        assert (fizzled.caster_id, fizzled.reason) == (npc.id, "magic.cast.silenced_area")
+        assert len(npc.memorized_spells) == 1
+        before = npc.memorized_spells
+        events = open_round(session) if tactical else play_round(session)
+        assert not any(isinstance(event, SpellDeclaredEvent) for event in events)
+        assert npc.memorized_spells == before
 
     def test_a_stationary_silence_stops_every_cast_on_a_hex(self):
         session = start(seed=2, ruleset=PHASES)

@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Players can see who can rejoin in town, who shares a trip’s award, whom to rescue after a fall and when victory awaits their return. Departure and return events report who waits in town and any change of role, and referees can see which quests could win the adventure immediately ([#1108](https://github.com/mmacy/osrlib-python/pull/1108)).
+- `PlayerView.party_light` says whether daylight, a campfire or a carried light reaches the party, accounting for darkness and dead bearers. Each light in `effects` gives its radius in `light_radius_feet` ([#1105](https://github.com/mmacy/osrlib-python/pull/1105)).
+- `EncounterMemberView.conditions` lists each visible creature’s conditions, so you can mark individual figures on the grid even after loading a battle ([#1103](https://github.com/mmacy/osrlib-python/pull/1103)).
+- Players can see which marches risk a wrong turn or a day of rest, which rest clears the penalty, and which towns and dungeon entrances they reach. The player view also shows which orders cost a round, when a wilderness fight moves to the grid and where approaching monsters may enter ([#1106](https://github.com/mmacy/osrlib-python/pull/1106)).
+
+### Changed
+
+- Shops, temples and retainer searches now pool coins down to the last copper piece. Use `GameSession.preview_payment` to see who would pay in coin or goods, including for a priced feature, and read `payments_cp` on town events when fractional gold shares leave `payments_gp` empty ([#1104](https://github.com/mmacy/osrlib-python/pull/1104)).
+
+### Fixed
+
+- Monsters with a fixed `uncertain` stance keep it when the party waits. The encounter skips the end-of-round reaction roll, changing subsequent draws on the `encounter` stream ([#1103](https://github.com/mmacy/osrlib-python/pull/1103)).
+- A stationary *silence* prevents NPC adventurers in its area from casting. If it falls after an NPC declares a spell, the spell fizzles with `magic.cast.silenced_area` ([#1103](https://github.com/mmacy/osrlib-python/pull/1103)).
 
 ## [4.2.0] - 2026-12-29
 
