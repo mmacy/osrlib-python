@@ -1,6 +1,6 @@
 """Acceptance tests for a party turned wholly to stone, which has fallen, so the game ends.
 
-**The gap.** A basilisk that surprises the party gazes at every member as the encounter opens. When every member
+**The gap.** A nearby basilisk surprises a party that fits in the front rank. When every member
 fails the save, the whole party is stone. The wipe check ran only after a death and asked only whether any member
 lived, and a statue isn't dead. So the session stayed in the encounter, or in a battle where the monsters bit statues
 round after round, with nobody able to act.
@@ -21,8 +21,8 @@ who joins with `AddMember` brings a statue back.
 **Determinism.** The ending makes no draws, so the random number streams after an all-stone opening match those of
 the same opening with one more member who stood apart. Saves load into `game_over`, and a replay ends the same way.
 Saving throws are forced where a test needs a particular outcome: a `save_bonus` of +20 makes every save pass and one
-of -20 makes every save fail. The replay test can't attach a ward through a command, so it scans seeds for natural
-failed saves instead. Each test asserts its own preconditions, so a test that stops exercising its case fails loudly.
+of -20 makes every save fail. The replay test can't attach a ward through a command, so it uses a seed with a natural
+failed save instead. Each test asserts its own preconditions, so a test that stops exercising its case fails loudly.
 """
 
 import json
@@ -52,7 +52,6 @@ from osrlib.persistence import load_game, replay_game, save_game, session_state
 from test_monster_tactics import (
     ALWAYS_FAIL,
     ALWAYS_PASS,
-    SEEDS,
     _battle,
     _blind,
     _character,
@@ -65,9 +64,6 @@ from test_monster_tactics import (
     _saves,
     _session,
 )
-
-QUIET_STANCES = ("indifferent", "friendly")
-"""Stances that open no battle and run no later procedure in the opening command."""
 
 MAX_ROUNDS = 40
 """Rounds a battle test plays while it waits for an attack to land."""
@@ -113,36 +109,30 @@ def _surprised_by_basilisk(
     save_bonuses: tuple[int, ...] | None = None,
     blind: tuple[int, ...] = (),
     dead: tuple[int, ...] = (),
-    stances: tuple[str, ...] = QUIET_STANCES,
-    seeds=SEEDS,
+    attacks: bool = False,
 ) -> tuple[GameSession, list]:
     """A party a basilisk surprises through `SpawnMonsters`, with each member's saves forced, and its events.
 
     `save_bonuses` gives each member's forced save bonus, and every member fails by default. The members at the
     indexes in `blind` are blinded and those in `dead` are killed before the basilisk arrives. The seed is chosen from
     what happened before any wipe check could run: the party is surprised, the basilisk isn't, and the opening stance
-    is one of `stances`.
+    is indifferent unless `attacks` is true.
     """
     bonuses = save_bonuses if save_bonuses is not None else (ALWAYS_FAIL,) * len(names)
     assert len(bonuses) == len(names)
-    for seed in seeds:
-        game = _session(seed, _members(*names))
-        for member, bonus in zip(game.party.members, bonuses, strict=True):
-            _force_saves(game, member, bonus)
-        for index in blind:
-            _blind(game, game.party.members[index])
-        for index in dead:
-            kill(game.party.members[index])
-        result = game.execute(SpawnMonsters(template_id="basilisk", count_fixed=1, distance_feet=60))
-        assert result.accepted
-        started = next(event for event in result.events if event.code == "encounter.started")
-        if not started.party_surprised or started.monsters_surprised:
-            continue
-        opening = _stance(result.events)
-        if not opening or opening[0] not in stances:
-            continue
-        return game, list(result.events)
-    raise AssertionError(f"precondition: no seed let a basilisk surprise the party with a stance in {stances}")
+    game = _session(1 if attacks else 12, _members(*names))
+    for member, bonus in zip(game.party.members, bonuses, strict=True):
+        _force_saves(game, member, bonus)
+    for index in blind:
+        _blind(game, game.party.members[index])
+    for index in dead:
+        kill(game.party.members[index])
+    result = game.execute(SpawnMonsters(template_id="basilisk", count_fixed=1, distance_feet=30))
+    assert result.accepted
+    started = next(event for event in result.events if event.code == "encounter.started")
+    assert started.party_surprised and not started.monsters_surprised
+    assert _stance(result.events)[0] == ("attacks" if attacks else "indifferent")
+    return game, list(result.events)
 
 
 def _all_stone(game: GameSession, events) -> None:
@@ -179,7 +169,7 @@ def _magic_user() -> Character:
 class TestASurpriseGazeThatPetrifiesEveryone:
     """The playtest's case: a basilisk surprises the party, everyone meets its gaze, and everyone fails."""
 
-    @pytest.mark.parametrize("names", [("Hild",), ("Hild", "Brakk", "Sable")], ids=["alone", "three"])
+    @pytest.mark.parametrize("names", [("Hild",), ("Hild", "Brakk")], ids=["alone", "two"])
     def test_the_session_ends_with_no_battle(self, names):
         game, events = _surprised_by_basilisk(names)
 
@@ -189,7 +179,7 @@ class TestASurpriseGazeThatPetrifiesEveryone:
 
     def test_the_session_ends_when_the_basilisk_attacks_at_once(self):
         """The gaze comes as the encounter opens, and the stance carries the encounter into a battle."""
-        game, events = _surprised_by_basilisk(stances=("attacks",))
+        game, events = _surprised_by_basilisk(attacks=True)
 
         _all_stone(game, events)
         _assert_ended(game, events)
@@ -205,15 +195,11 @@ class TestASurpriseGazeThatPetrifiesEveryone:
         _assert_ended(game, events)
 
     def test_the_ending_makes_no_draws(self):
-        """The streams match those of the same opening with a third member who stood apart, blind, and played on."""
+        """The streams match those of the same opening with a third member in the back rank."""
         ended, ended_events = _surprised_by_basilisk(("Hild", "Brakk"))
-        seed = ended.master_seed
-        on, on_events = _surprised_by_basilisk(
-            ("Hild", "Brakk", "Sable"), save_bonuses=(ALWAYS_FAIL,) * 3, blind=(2,), seeds=[seed]
-        )
+        on, on_events = _surprised_by_basilisk(("Hild", "Brakk", "Sable"))
         sable = on.party.members[2]
-
-        assert not _saves(on_events, sable.id), "precondition: blind Sable rolled no save"
+        assert not _saves(on_events, sable.id)
         assert not has_condition(sable, Condition.PETRIFIED)
         _assert_plays_on(on, on_events, SessionMode.ENCOUNTER)
         _all_stone(ended, ended_events)
@@ -225,10 +211,10 @@ class TestAMemberStillStandingPlaysOn:
     """Guards: a party with one member who is neither dead nor stone plays on as it did before."""
 
     def test_a_member_who_passes_the_surprise_gaze_keeps_the_encounter_open(self):
-        game, events = _surprised_by_basilisk(("Hild", "Brakk", "Sable"), save_bonuses=(ALWAYS_FAIL,) * 2 + (20,))
-        hild, brakk, sable = game.party.members
+        game, events = _surprised_by_basilisk(("Hild", "Sable"), save_bonuses=(ALWAYS_FAIL, ALWAYS_PASS))
+        hild, sable = game.party.members
 
-        assert has_condition(hild, Condition.PETRIFIED) and has_condition(brakk, Condition.PETRIFIED)
+        assert has_condition(hild, Condition.PETRIFIED)
         assert [save.code for save in _saves(events, sable.id)] == ["combat.save.passed"], "precondition: Sable passed"
         _assert_plays_on(game, events, SessionMode.ENCOUNTER)
         engage = game.execute(EngageBattle())
@@ -236,10 +222,10 @@ class TestAMemberStillStandingPlaysOn:
         _assert_plays_on(game, engage.events, SessionMode.BATTLE)
 
     def test_a_blind_member_who_meets_no_gaze_keeps_the_encounter_open(self):
-        game, events = _surprised_by_basilisk(("Hild", "Brakk", "Sable"), blind=(2,))
-        hild, brakk, sable = game.party.members
+        game, events = _surprised_by_basilisk(("Hild", "Sable"), blind=(1,))
+        hild, sable = game.party.members
 
-        assert has_condition(hild, Condition.PETRIFIED) and has_condition(brakk, Condition.PETRIFIED)
+        assert has_condition(hild, Condition.PETRIFIED)
         assert not _saves(events, sable.id), "precondition: blind Sable met no gaze"
         _assert_plays_on(game, events, SessionMode.ENCOUNTER)
 
@@ -375,30 +361,25 @@ class TestSavesAndReplays:
 
     def test_a_stone_ending_replays(self):
         """Natural failed saves, because a forced save comes from a ward no command can attach."""
-        for seed in SEEDS:
-            members = _members("Hild")
-            party_document = party_to_document(members)
-            game = _session(seed, members)
-            result = game.execute(SpawnMonsters(template_id="basilisk", count_fixed=1, distance_feet=60))
-            assert result.accepted
-            started = next(event for event in result.events if event.code == "encounter.started")
-            if not started.party_surprised or started.monsters_surprised:
-                continue
-            (hild,) = game.party.members
-            if [save.code for save in _saves(result.events, hild.id, "paralysis")] != ["combat.save.failed"]:
-                continue
-            assert has_condition(hild, Condition.PETRIFIED), "precondition: Hild is stone"
-            _assert_ended(game, list(result.events))
+        members = _members("Hild")
+        party_document = party_to_document(members)
+        game = _session(6, members)
+        result = game.execute(SpawnMonsters(template_id="basilisk", count_fixed=1, distance_feet=30))
+        assert result.accepted
+        started = next(event for event in result.events if event.code == "encounter.started")
+        assert started.party_surprised and not started.monsters_surprised
+        (hild,) = game.party.members
+        assert [save.code for save in _saves(result.events, hild.id, "paralysis")] == ["combat.save.failed"]
+        assert has_condition(hild, Condition.PETRIFIED), "precondition: Hild is stone"
+        _assert_ended(game, list(result.events))
 
-            replayed = replay_game(game.master_seed, party_document, game.adventure, Ruleset(), game.command_log)
+        replayed = replay_game(game.master_seed, party_document, game.adventure, Ruleset(), game.command_log)
 
-            assert replayed.mode is SessionMode.GAME_OVER
-            assert [event.model_dump(mode="json") for event in replayed.event_log] == [
-                event.model_dump(mode="json") for event in game.event_log
-            ]
-            assert session_state(replayed) == session_state(game)
-            return
-        raise AssertionError("precondition: no seed let a basilisk surprise Hild and turn her to stone")
+        assert replayed.mode is SessionMode.GAME_OVER
+        assert [event.model_dump(mode="json") for event in replayed.event_log] == [
+            event.model_dump(mode="json") for event in game.event_log
+        ]
+        assert session_state(replayed) == session_state(game)
 
     def test_a_play_command_after_the_ending_is_refused_and_consumes_nothing(self):
         game, _ = _stone_party_in_game_over()
