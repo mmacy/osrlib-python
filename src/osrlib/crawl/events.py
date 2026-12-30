@@ -6070,6 +6070,14 @@ class HexEnteredEvent(Event):
     """The hex's [`Terrain`][osrlib.core.wilderness.Terrain], such as `"forest"`."""
     name: str = ""
     """The name of the place on the hex, from its [`HexSpec`][osrlib.crawl.region.HexSpec], or an empty string."""
+    town_id: str | None = None
+    """The town on this hex, as in [`TravelView.town_id`][osrlib.crawl.views.TravelView.town_id], or `None`."""
+    town_name: str = ""
+    """The name of the town, or an empty string on a hex without one."""
+    entrances: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """Dungeon names by id for the entrances the party sees here in the current adventure, in the order of
+    [`TravelView.entrances`][osrlib.crawl.views.TravelView.entrances]. Events saved before these fields were
+    added have no town or entrances recorded."""
 
 
 class MarchEndedEvent(Event):

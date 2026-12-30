@@ -156,6 +156,7 @@ def charted(game: GameSession) -> list[str]:
 def test_a_party_veers_to_one_side_all_day_and_finds_out_when_it_sees_a_landmark():
     oak = HexSpec(at="0302", name="The Old Oak", landmark_range=1)
     game = start(wood(region={"places": (oak,)}))
+    assert game.view("player").travel.moves[0].can_lose_way
     told: list[dict] = []
     true, steps = [], (NORTH, NORTH, NIGHT, NORTH)
     rolls: list[CourseRolledEvent] = []
@@ -194,6 +195,7 @@ def test_a_party_veers_to_one_side_all_day_and_finds_out_when_it_sees_a_landmark
 )
 def test_a_safe_step_keeps_its_course_without_a_roll(fields):
     game = start(wood(**fields))
+    assert not game.view("player").travel.moves[0].can_lose_way
     events = play(game, NORTH)
     assert game.party_state.journey.at == "0504" and game.party_state.journey.reckoned is None
     assert not any(isinstance(event, CourseRolledEvent) for event in events)
@@ -300,8 +302,9 @@ def test_the_edge_of_the_map_tells_a_party_where_its_chart_is_blank():
 def test_a_party_that_gains_a_guide_puts_the_dungeon_it_found_in_its_true_place():
     vault = SitePlacement(at="0306", charted=False)
     game = astray(wood(dungeons={"vault": vault}, guided_when=(MAP_FOUND,)), "0305", "0905")
-    play(game, SOUTH)
+    arrival = next(event for event in play(game, SOUTH) if event.event_type == "hex_entered")
     travel = game.view("player").travel
+    assert arrival.at == "0906" and arrival.entrances == {"vault": travel.entrances[0].name}
     assert [site.at for site in travel.chart.sites] == ["0906"] and entrances(game) == ["vault"]
     play(game, CRYPT, LeaveDungeon())
     assert game.view("player").travel == travel.model_copy(update={"day": game.view("player").travel.day})
@@ -493,6 +496,8 @@ def test_the_view_offers_the_marches_that_the_game_accepts():
                 branch = load_game(document)
                 result = branch.execute(Travel(direction=move.direction, forced=forced))
                 assert result.rejections == rejections
+                if forced:
+                    assert move.forced_may_owe_rest == ("travel.rest.owed" in codes(result.events))
                 ended = next((event for event in result.events if event.code.startswith("travel.march")), None)
                 assert arrives == (ended is not None and ended.code == "travel.march.arrived")
                 if arrives:

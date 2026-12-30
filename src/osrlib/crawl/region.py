@@ -80,7 +80,10 @@ _ADDRESS = re.compile(r"(0[1-9]|[1-9][0-9])(0[1-9]|[1-9][0-9])")
 
 
 class HexDirection(_StrEnum):
-    """The six ways from a hex to its neighbours, in clockwise order from north."""
+    """The six ways from a flat-topped hex to its neighbours, clockwise from north.
+
+    Columns start at 01 in the west. Even columns sit half a hex lower than odd columns.
+    """
 
     NORTH = "north"
     """To the next row up in the same column."""

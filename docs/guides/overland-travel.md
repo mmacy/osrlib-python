@@ -109,7 +109,7 @@ choose(Rest(kind="night"))
 choose(Travel(direction="northwest"))
 ```
 
-Draw the whole grid at the dimensions in [`travel.chart`][osrlib.crawl.views.ChartView], with even columns half a hex lower. Draw each route from the centre of its hex to the sides in `route.directions`. Stop at the edge of the charted area. Mark water along the sides in `tile.shore`. Draw `chart.sites` separately because the party can know a dungeon's address before it knows the terrain there.
+Draw a grid of flat-topped hexes at the dimensions in [`travel.chart`][osrlib.crawl.views.ChartView], with even columns half a hex lower. Draw each route from the centre of its hex to the sides in `route.directions`. Stop at the edge of the charted area. Mark water along the sides in `tile.shore`. Draw `chart.sites` separately because the party can know a dungeon's address before it knows the terrain there.
 
 ### Offer the next move
 
@@ -128,6 +128,8 @@ Check each command separately. **An empty rejection tuple means the party can st
 Use `travel.town_id` to identify the town on the party's hex while outdoors. Label each dungeon choice with `entrance.name`. Use [`travel.entrances`][osrlib.crawl.views.TravelView.entrances] for the menu because `travel.chart.sites` can include distant or currently hidden entrances.
 
 In `traveling` mode, [`travel.moves`][osrlib.crawl.views.TravelView.moves] lists six directions clockwise from north. In other modes it's empty. Each [`MoveView`][osrlib.crawl.views.MoveView] gives the intended destination (`to`), whether the way leads to dry land (`open`), and any route the party would follow (`follows`). A water hex has an address. Only a direction off the map has `to=None`.
+
+**Can we lose the way?** Check `move.can_lose_way`. A guide, a route or a visible landmark can keep the party on course. The field tells players the risk even after the referee has rolled for the day. It never tells them whether they took a wrong turn.
 
 **Can we finish today?** Check `move.arrives_today` or `move.arrives_today_forced`. Both use `move.rounds`, the estimated time left to cross the hex at the current pace. A meal or a missed meal can change that pace. The party can start a march even if it needs another day to finish. Read [`MarchEndedEvent`][osrlib.crawl.events.MarchEndedEvent] for the outcome.
 
@@ -252,7 +254,7 @@ print(game.view("player").town_name, game.mode.value)
 
 | Code | What to do next |
 | --- | --- |
-| `travel.march.arrived` | Read the following [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] for the address, terrain, and place name. Choose another direction or enter a site or town here. |
+| `travel.march.arrived` | Read the following [`HexEnteredEvent`][osrlib.crawl.events.HexEnteredEvent] for the address, terrain, place name, town (`town_id` and `town_name`) and visible dungeon entrances (`entrances`, keyed by dungeon ID). Choose another direction or enter a site or town here. |
 | `travel.march.spent` | The party used the remaining time without reaching the next hex. Camp or extend the march if you can. |
 | `travel.march.stopped` | Check the events and refresh the player view. The party might have [met monsters](#meet-wandering-monsters), lost a member, or become unable to walk. |
 
@@ -302,7 +304,9 @@ A normal march lasts up to eight hours. Start a new marching day after **both** 
 
 Entering Bell closes the first trip but leaves only three hours to march that day. From Bell, alternate southwest and northwest to follow the road west. The first two stretches of road take two hours and 40 minutes. The party spends the last 20 minutes on the third stretch. It can camp there, or send `forced=True` on each order that needs time beyond the eighth hour, up to 12 hours total.
 
-Marching past eight hours or sleeping after six days of marching brings a [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] with `travel.rest.owed`. The party can finish today's forced march and march normally on later days. Until it completes `Rest(kind="day")`, members take −1 on attack and damage rolls and the party can't force another day's march. The penalty applies once. A full day's rest lifts it (`travel.rest.taken`).
+Before the players choose, warn them when `move.forced_may_owe_rest` is true. At the current pace, the forced march would run past eight hours unless something interrupts it. For the regular rest schedule, `travel.day.days_until_rest` counts down to zero. Once the party owes rest, look for the entry in `view.rests` with `clears_rest_owed`. A night in camp can last 24 hours and still leave the party owing rest.
+
+Marching past eight hours or sleeping after six days of marching brings a [`RestOwedEvent`][osrlib.crawl.events.RestOwedEvent] with `travel.rest.owed`. The party can finish today's forced march and march normally on later days. Until it completes `Rest(kind="day")`, members take −1 on attack and damage rolls and the party can't force another day's march. The penalty applies once. Read its name and penalties from `label` and `modifiers` on the member's `march_fatigue` effect. A full day's rest lifts it (`travel.rest.taken`).
 
 ## Forage on the march
 
@@ -335,7 +339,7 @@ Offer `Evade()` when `met.evade_rejections["none"]` is empty. Read [`met.party_s
 
 - If only the monsters are surprised, run before they recover to get away automatically.
 - If only the party is surprised, it has a 10% chance to evade pursuers in forest or jungle and no chance elsewhere. Against attackers in that cover, use the first order to run. Spending a round on another order gives the attackers their free round and the order has no effect.
-- If both sides or neither side are surprised, the odds depend on numbers, speed and cover.
+- If both sides or neither side are surprised, the odds depend on numbers, speed and cover. Only the referee sees the exact chance because it can reveal the pursuers' speed.
 
 Three hours north of Alder, the party spots two hostile wereboars 150 yards away. With seed 1188 the party slips away and finishes the march.
 
@@ -400,6 +404,8 @@ Read [`FlightEvent`][osrlib.crawl.events.FlightEvent] at the end of each full da
 | `encounter.flight.pursued` | Try `Evade()` again or stop and face the pursuers at the new distance. Spending a round, even on `Wait()`, means stopping. |
 | `encounter.flight.caught` | The pursuers are 5 feet away. Try to talk or fight. With tactical combat enabled, the fight can start on the grid. The party can't evade again while those monsters threaten it. |
 | `encounter.flight.sheltered` | The party reached a town hex and the chase ended. Send `EnterTown()` to go inside. |
+
+Before sending an order during a chase, check whether its `command_type` appears in [`met.round_commands`][osrlib.crawl.views.EncounterView.round_commands]. Those orders cost time and stop the flight. For example, `ready_item` appears only when readying takes an action. Choosing `engage_battle` stops the flight immediately by starting a battle.
 
 If the last pursuer dies partway through the day, the chase ends on the current hex without a `FlightEvent`, and the hours the party ran count toward its march. After a full day's flight, [rest before marching again](#camp-or-force-the-march). Scattering food or coins won't distract pursuers outdoors.
 

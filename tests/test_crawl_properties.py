@@ -1067,6 +1067,7 @@ GROUP_VIEW_KEYS = {
     "lit",
     "seen_by",
     "approaching",
+    "waiting_or_unseen",
 }
 """Every key a monster group may have in the player view. A new key is a decision about what the players see."""
 
@@ -1117,6 +1118,7 @@ TACTICAL_VIEW_KEYS = {
     "exits",
     "combatants",
     "waiting",
+    "monster_entry",
     "left",
     "round_open",
     "acting",
