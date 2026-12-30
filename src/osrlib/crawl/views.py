@@ -4302,9 +4302,9 @@ class PlayerView(_Model):
     On the road, `piles.get("pile")` also returns the pile on the current hex or `None` if there isn't one.
     For map markers, use the addresses in [`ChartView.piles`][osrlib.crawl.views.ChartView.piles]."""
     effects: tuple[MemberEffectView, ...]
-    """The active effects on party members, in ledger order. For a companion the referee controls, who is in
-    `companions`, the tuple has only a `light` effect, because the party sees by the light they carry. Their other
-    effects stay with the referee, as a monster's do."""
+    """The active effects on party members, in ledger order. For a companion the referee controls,
+    only [`LIGHT_EFFECT_KINDS`][osrlib.crawl.session.LIGHT_EFFECT_KINDS] appear here, including
+    `continual_light`. Their other effects stay with the referee, as a monster's do."""
     spell_names: dict[str, str] = {}
     """The name of each visible spell with a definition, keyed by spell ID, such as
     `{"magic_missile": "Magic Missile"}`. Show these names, not the ids.
@@ -6195,7 +6195,8 @@ def _member_effects(session, hidden: frozenset[str]) -> tuple[MemberEffectView, 
             **_effect_modifier_fields(session, effect),
         )
         for effect in session.ledger.effects
-        if effect.target_ref in member_ids and (effect.target_ref not in hidden or effect.definition.kind == "light")
+        if effect.target_ref in member_ids
+        and (effect.target_ref not in hidden or effect.definition.kind in LIGHT_EFFECT_KINDS)
     )
 
 
