@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `PlayerView.party_light` says whether daylight, a campfire or a carried light reaches the party, accounting for darkness and dead bearers. Each light in `effects` gives its radius in `light_radius_feet` ([#1105](https://github.com/mmacy/osrlib-python/pull/1105)).
 - `EncounterMemberView.conditions` lists each visible creature’s conditions, so you can mark individual figures on the grid even after loading a battle ([#1103](https://github.com/mmacy/osrlib-python/pull/1103)).
 
 ### Fixed

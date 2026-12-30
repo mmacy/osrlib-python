@@ -3252,18 +3252,25 @@ class GameSession:
             # False True False
             ```
         """
-        living_ids = [member.id for member in self.party.living_members()]
+        source, infravision = self._party_light()
+        return source != "none", infravision
+
+    def _party_light(self) -> tuple[Literal["daylight", "campfire", "carried", "none"], bool]:
+        """Return what lights the party and whether infravision works, for play and the player view."""
         darkness = self._darkness_on_party()
         if darkness:
             blocks = any(_flag_param(effect.definition.params, "blocks_infravision") for effect in darkness)
-            return False, not blocks
-        if _party_location._daylight(self) or (self.encounter is not None and self.encounter.campfire):
-            return True, True
+            return "none", not blocks
+        if _party_location._daylight(self):
+            return "daylight", True
+        if self.encounter is not None and self.encounter.campfire:
+            return "campfire", True
+        living_ids = {member.id for member in self.party.living_members()}
         lit = any(
             effect.target_ref in living_ids and effect.definition.kind in LIGHT_EFFECT_KINDS
             for effect in self.ledger.effects
         )
-        return lit, True
+        return ("carried" if lit else "none"), True
 
     def bright_light(self) -> bool:
         """Return whether the party has light as bright as daylight.

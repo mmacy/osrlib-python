@@ -134,7 +134,7 @@ from osrlib.core.character import AbilityScoreRolls, Character, _armour_as_teste
 from osrlib.core.classes import ClassDefinition, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN
 from osrlib.core.combat import _HELPLESS, TargetingMode, _next_rest_day_heals, _scaled_feet
-from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, has_condition
+from osrlib.core.effects import Condition, EffectsLedger, ModifierSpec, _light_radius_feet, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
@@ -1328,6 +1328,11 @@ class MemberEffectView(_Model):
     light or the sword +1, flaming), the same string as the `source` of the
     [`LightEvent`][osrlib.crawl.events.LightEvent] that lit it. `None` for any other effect, and for
     a light a spell or a potion gave."""
+    light_radius_feet: int | None = None
+    """How far this light reaches in feet, or `None` for other effects and older views.
+
+    The radius belongs to the effect even while darkness suppresses it or its bearer is dead. Read
+    [`PlayerView.party_light`][osrlib.crawl.views.PlayerView.party_light] to see what lights the party now."""
     in_hand: bool = False
     """Whether a torch's light is a torch burning in the member's hand that a battle `attack` with no
     `weapon_id` swings. A torch lit from a stack the member wielded is in hand, and so is one handed
@@ -2124,8 +2129,8 @@ class ExploredLevelView(_Model):
     `"open_sky"` for a place open to the sky, lit by day and dark by night, as
     [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime] reports. The players can see the sky, so the view
     shows it for every level on the map, and your game draws it however it likes. A darkness effect can still leave
-    the party unlit on a daylight level, so ask
-    [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] whether the party is lit."""
+    the party unlit on a daylight level, so check
+    [`PlayerView.party_light`][osrlib.crawl.views.PlayerView.party_light] for the light that reaches the party."""
 
 
 class EncounterMemberView(_Model):
@@ -3328,8 +3333,8 @@ class SuppliesView(_Model):
     in `light_permanent`.
 
     A *darkness* effect puts the party's light out while it lasts without ending the lights, so it doesn't change
-    this number. To learn whether the party has light right now, look for a `darkness` or `continual_darkness`
-    effect in `effects`."""
+    this number. To learn whether the party has light right now, read
+    [`PlayerView.party_light`][osrlib.crawl.views.PlayerView.party_light]."""
     light_permanent: bool
     """Whether a light with no duration is burning on a living member, such as *continual light* or a sword that
     sheds light. Such a light adds nothing to `light_burning_rounds`, and while it burns the party doesn't run out
@@ -4139,12 +4144,20 @@ class PlayerView(_Model):
 
     Use it in every mode, including in town and underground. This view and player events report where the party
     *believes* it is. Never show players referee data, even to correct their map."""
+    party_light: Literal["daylight", "campfire", "carried", "none"] | None = None
+    """What lights the party now, in the order the session checks.
+
+    Darkness that reaches the party gives `"none"` even in daylight. Otherwise daylight comes first, then the
+    encounter's campfire, then `"carried"` for a light on a living member, including a spell. With no light the
+    value is `"none"`. This is when [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light]
+    reports the party unlit. Daylight counts only in a dungeon or on a wilderness hex. In town this may be
+    `"none"` even at noon, so skip low-light warnings there. Older views read as `None`."""
     daytime: bool | None = None
     """Whether it's day by the game's hours of dawn and dusk, as
     [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a wilderness hex or a level whose
     [`ExploredLevelView.light`][osrlib.crawl.views.ExploredLevelView.light] is `"open_sky"`, the party is lit by
-    daylight while this is True. The view doesn't show the hours of dawn and dusk themselves. A `PlayerView` that
-    osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
+    daylight while this is True unless darkness blocks it. The view doesn't show the hours of dawn and dusk.
+    A `PlayerView` that osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
     mode: str
     """The session mode as a [`SessionMode`][osrlib.crawl.commands.SessionMode] serialized
     value: `"town"`, `"traveling"`, `"exploring"`, `"encounter"`, `"battle"`, `"tactical"`,
@@ -4991,17 +5004,19 @@ def _masked_inventory(member, scale: Literal[1, 3]) -> dict:
 
 
 def _light_fields(effect) -> dict:
-    """The `light_source` and `in_hand` of a member's effect in the player view, as keywords.
+    """The radius, source and torch in hand for a light on a member.
 
     Only a `light` effect that a torch, a lantern, or a sword gave has a source. Only a torch's light can be in hand,
     and only when its `in_hand` param is true, which `load_game` checks is a boolean.
     """
-    if effect.definition.kind != "light":
+    if effect.definition.kind not in LIGHT_EFFECT_KINDS:
         return {}
-    source = effect.definition.params.get("source")
-    if source not in ("torch", "lantern", "sword"):
-        return {}
-    return {"light_source": source, "in_hand": source == "torch" and effect.definition.params.get("in_hand") is True}
+    params = effect.definition.params
+    fields: dict = {"light_radius_feet": _light_radius_feet(params)}
+    source = params.get("source")
+    if effect.definition.kind == "light" and source in ("torch", "lantern", "sword"):
+        fields.update(light_source=source, in_hand=source == "torch" and params.get("in_hand") is True)
+    return fields
 
 
 def _effect_remaining_rounds(session, effect) -> int | None:
@@ -5217,6 +5232,7 @@ def _player_view(session) -> PlayerView:
         location=session.dungeon_state.location,
         clock_rounds=session.clock.rounds,
         hour=session.hour,
+        party_light=session._party_light()[0],
         daytime=session.daytime,
         start_hour=session.party_state.start_hour,
         rests=_rest_views(session),

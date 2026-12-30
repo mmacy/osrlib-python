@@ -1209,6 +1209,7 @@ PLAYER_VIEW_KEYS = {
     "rank_width",
     "hour",
     "daytime",
+    "party_light",
     "start_hour",
     "rests",
     "travel",
