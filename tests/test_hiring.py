@@ -641,22 +641,26 @@ class TestSeekingRetainers:
 
 
 class TestTheSearchFee:
-    def test_the_party_pays_the_fee_in_marching_order_in_whole_gold_pieces(self):
+    def test_the_party_pays_the_fee_in_marching_order_down_to_the_last_copper(self):
         session = session_of(town_with(search_fee_gp=5))
         session.execute(GrantCoins(character_id=LEAD, coins=Coins(gp=2, sp=9)))
         session.execute(GrantCoins(character_id=CLERIC, coins=Coins(gp=10)))
         die(session, CLERIC)
+        preview = session.preview_payment(SeekRetainers())
+        assert HIRING_STREAM not in stream_states(session)
         found = seek(session)
-        assert (found.fee_gp, found.payers, found.payments_gp) == (5, (LEAD, CLERIC), (2, 3))
-        # The lead's 9 sp are less than a gold piece and stay, and the dead cleric's purse pays the rest.
-        assert session.member(LEAD).inventory.purse.value_cp == 90
-        assert session.member(CLERIC).inventory.purse.value_cp == 700
+        assert (found.fee_gp, found.payers, found.payments_cp) == (5, (LEAD, CLERIC), (290, 210))
+        assert (preview.payers, preview.payments_cp) == (found.payers, found.payments_cp)
+        assert found.payments_gp == ()
+        assert f"{LEAD} 290 cp" in format_message(found)
+        assert session.member(LEAD).inventory.purse.value_cp == 0
+        assert session.member(CLERIC).inventory.purse.value_cp == 790
 
     def test_a_fee_the_purses_cannot_pay_is_refused_at_no_cost(self):
         session = session_of(town_with(search_fee_gp=5))
         session.execute(GrantCoins(character_id=LEAD, coins=Coins(gp=2, sp=9)))
-        session.execute(GrantCoins(character_id=THIEF, coins=Coins(gp=2, sp=9)))
-        # 5 gp 8 sp in all, of which each purse can pay 2 whole gold pieces.
+        session.execute(GrantCoins(character_id=THIEF, coins=Coins(gp=2, cp=9)))
+        # The party is one copper piece short.
         assert_refused(session, SeekRetainers(), "items.purchase.insufficient_funds", cost_gp=5)
         assert HIRING_STREAM not in stream_states(session)
         view = build_player_view(session)

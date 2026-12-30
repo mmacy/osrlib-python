@@ -1081,12 +1081,11 @@ class ItemAcquiredEvent(Event):
     buyer paid alone, when the goods were free or weren't bought, and on an event from a log written before the field
     existed."""
     payments_gp: tuple[int, ...] = ()
-    """What each purse in `payers` paid, in gold pieces and in the same order. The entries sum to the price. Like
-    `payers`, it's empty when the buyer paid alone, when the goods were free or weren't bought, and on an event from a
-    log written before the field existed.
-
-    The serialized event has `payers` and `payments_gp` only when they aren't empty, so every other event serializes as
-    it did before the fields existed."""
+    """The shares in `payers` order when every share is a whole number of gold pieces. Empty when any share
+    includes a fraction of a gold piece or `payers` is empty."""
+    payments_cp: tuple[int, ...] = Field(default=(), exclude_if=not_)
+    """The exact amounts in copper pieces in `payers` order. Like `payers`, empty if the buyer paid alone,
+    the items were free or the origin wasn't a purchase. Also empty on events from older logs."""
 
     @model_serializer(mode="wrap")
     def _omit_no_payers(self, handler: SerializerFunctionWrapHandler):
@@ -3620,7 +3619,7 @@ class HealingPurchasedEvent(Event):
 
     Emitted by [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing] in town,
     followed by the kernel events of the spell the temple casts. The fee can come from
-    more than one member, so `payers` and `payments_gp` show which purses paid and how
+    more than one member, so `payers` and `payments_cp` show which purses paid and how
     much each one paid.
     """
 
@@ -3644,12 +3643,14 @@ class HealingPurchasedEvent(Event):
     payers: tuple[str, ...] = ()
     """The ids of the members whose purses paid, in the order they were charged: the treated
     member first, then the rest of the party in marching order, dead members included. Each purse
-    pays as much of the fee still owed as its coins' value covers, in whole gold pieces, until the
+    pays as much of the fee still owed as its coins' value covers, down to the last copper piece, until the
     fee is paid. A member whose purse paid nothing isn't listed. It's empty on an event loaded from
     a save written before the field existed."""
     payments_gp: tuple[int, ...] = ()
-    """What each purse in `payers` paid, in gold pieces and in the same order. The entries sum to
-    `cost_gp`."""
+    """The shares in `payers` order when every share is a whole number of gold pieces. Empty when any share
+    includes a fraction of a gold piece or `payers` is empty."""
+    payments_cp: tuple[int, ...] = Field(default=(), exclude_if=not_)
+    """The exact amounts in copper pieces in `payers` order. Empty for a free service or an older log."""
 
 
 class FlagSetEvent(Event):
@@ -4721,7 +4722,10 @@ class ApplicantsFoundEvent(Event):
     """The ids of the members whose purses paid the fee, in marching order, the order they were charged in. A
     member whose purse paid nothing isn't listed, and it's empty when the search cost nothing."""
     payments_gp: tuple[int, ...] = ()
-    """What each purse in `payers` paid, in gold pieces and in the same order. The entries sum to `fee_gp`."""
+    """The shares in `payers` order when every share is a whole number of gold pieces. Empty when any share
+    includes a fraction of a gold piece or `payers` is empty."""
+    payments_cp: tuple[int, ...] = Field(default=(), exclude_if=not_)
+    """The exact amounts in copper pieces in `payers` order. Empty for a free service or an older log."""
 
 
 class RecruitRolledEvent(Event):

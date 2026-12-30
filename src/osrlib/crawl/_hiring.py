@@ -20,7 +20,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl._journey import _town_key
 from osrlib.crawl._names import _qualified_id
 from osrlib.crawl._party_members import _grant_mundane, _member_able, _party_full
-from osrlib.crawl._town import _paying_members, _purse_payable_gp, _temple_funds_gp
+from osrlib.crawl._town import _charge_party, _temple_funds_gp
 from osrlib.crawl.adventure import RetainerCandidate
 from osrlib.crawl.commands import OfferRetainer, SeekRetainers, SetHiringIllWill, SetReputation
 from osrlib.crawl.events import (
@@ -176,25 +176,6 @@ def _seek_rejections(session) -> list[Rejection]:
     return []
 
 
-def _fee_payers(session, fee_gp: int) -> list[tuple[Character, int]]:
-    """Plan which purses pay a search fee: each paying member's whole gold pieces in marching order, until it's paid.
-
-    It's the plan a temple fee gets, without a patient to charge first: the dead pay too, a purse keeps any value
-    below a gold piece, and a companion the referee controls pays nothing, because the players don't see their purse
-    (see `_paying_members`). Call it only once `_temple_funds_gp` covers the fee.
-    """
-    plan: list[tuple[Character, int]] = []
-    outstanding = fee_gp
-    for member in _paying_members(session):
-        if outstanding <= 0:
-            break
-        share = min(outstanding, _purse_payable_gp(member))
-        if share > 0:
-            plan.append((member, share))
-            outstanding -= share
-    return plan
-
-
 def _level_cap(session) -> int:
     """The highest level a rolled applicant can have: the highest level among the living player characters.
 
@@ -307,16 +288,12 @@ def _found(applicant: Applicant) -> ApplicantFound:
 
 
 def _handle_seek_retainers(session, command: SeekRetainers) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl.session import _member_id
-
     rejections = _seek_rejections(session)
     if rejections:
         return rejections, []
     town: TownState = session._town_state
     fee = _search_fee_gp(session)
-    payers = _fee_payers(session, fee)
-    for payer, share in payers:
-        payer.inventory.purse.spend(share)
+    payment = _charge_party(session, fee)
     events, _ = session.advance_turns(TURNS_PER_DAY)
     # The hiring stream comes into being here, after the last refusal, so a refused search leaves no trace of it.
     stream = session.streams.get(HIRING_STREAM)
@@ -342,8 +319,9 @@ def _handle_seek_retainers(session, command: SeekRetainers) -> tuple[list[Reject
             applicants=tuple(_found(applicant) for applicant in town.applicants),
             new_applicant_ids=tuple(applicant.id for applicant in (*arrived, *rolled)),
             fee_gp=fee,
-            payers=tuple(_member_id(payer) for payer, _ in payers),
-            payments_gp=tuple(share for _, share in payers),
+            payers=payment.payers,
+            payments_gp=payment.payments_gp,
+            payments_cp=payment.payments_cp,
         )
     )
     return [], events

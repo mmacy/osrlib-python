@@ -4172,6 +4172,9 @@
       "payers": [
         "character-0002"
       ],
+      "payments_cp": [
+        2500
+      ],
       "payments_gp": [
         25
       ],

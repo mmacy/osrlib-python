@@ -399,6 +399,7 @@ __all__ = [
     "OrderedMember",
     "Parley",
     "PartWays",
+    "PaymentPreview",
     "PickLock",
     "PlaceParty",
     "PrepareSpells",
@@ -918,6 +919,27 @@ class CommandResult(_Model):
     appears once. You can render the whole reaction from this tuple, without reading
     [`GameSession.event_log`][osrlib.crawl.session.GameSession.event_log]. Pass an event to
     [`format_message`][osrlib.messages.format_message] for a default English line."""
+
+
+class PaymentPreview(_Model):
+    """What the party would pay, from [`GameSession.preview_payment`][osrlib.crawl.session.GameSession.preview_payment].
+
+    The three payment lists have one entry per member who pays, in the same order. All three are empty for a
+    free service or a refusal. Check `rejections` to tell the two apart.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    rejections: tuple[Rejection, ...] = ()
+    """Why the session would refuse the command. Empty when it would accept."""
+    payers: tuple[str, ...] = ()
+    """The member ids in payment order, including a buyer who would pay alone."""
+    payments_cp: tuple[int, ...] = ()
+    """The exact value in copper pieces each member would spend after change, zero for a member giving only goods."""
+    item_ids: tuple[tuple[str, ...], ...] = ()
+    """The goods each member would give, empty for a member paying only coin. As in
+    [`ItemsRemovedEvent.item_ids`][osrlib.crawl.events.ItemsRemovedEvent.item_ids], a mundane item's catalog id
+    appears once per unit and a magic item or valuable by its instance id."""
 
 
 class OrderedMember(_Model):
@@ -3965,8 +3987,8 @@ class PurchaseEquipment(Command):
 
     The party must be in town. The session adds up the price of every entry first, and the party pays it together, as it
     pays for a [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing]: the buyer's purse first, and then the other
-    members' in marching order, dead members included. Each purse pays in whole gold pieces and keeps any value below
-    one. A companion the referee controls never pays, even as the buyer, because the players don't see their purse.
+    members' in marching order, dead members included. Each purse pays down to its last copper piece if needed.
+    A companion the referee controls never pays, even as the buyer, because the players don't see their purse.
     [`PlayerView.town_healing_funds_gp`][osrlib.crawl.views.PlayerView.town_healing_funds_gp] is the most the party can
     pay. If the total is more, nothing is bought.
 
@@ -3996,7 +4018,7 @@ class PurchaseEquipment(Command):
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin="purchase"`.
         Its [`item_ids`][osrlib.crawl.events.ItemAcquiredEvent.item_ids] lists each unit in purchase order.
         A single `"torch"` in the command produces six entries in the event. Read `payers` and
-        `payments_gp` to see who helped pay.
+        `payments_cp` to see who helped pay.
 
     Examples:
         ```python
@@ -4258,10 +4280,9 @@ class PurchaseHealing(Command):
     purse first, then from the other members' purses in marching order, dead members included,
     until the fee is paid. A service the town sets at 0 gp takes nothing from any purse.
 
-    Each purse pays only in whole gold pieces, and any value below a gold piece stays in the
-    purse. For example, two members who each have 12 gp and
-    5 sp are worth 25 gp together. Each purse can pay only 12 gp, so together they can pay 24
-    gp, and the session refuses a 25 gp service.
+    The temple counts every copper piece. Two members with 12 gp and 5 sp each can pay for
+    a 25 gp service together. To see who would pay how much, call
+    [`GameSession.preview_payment`][osrlib.crawl.session.GameSession.preview_payment].
 
     Because the party pays, a dead member can be raised even when that member's purse is
     empty, and the party doesn't have to move coins between purses first. A companion the referee controls is
@@ -4294,8 +4315,7 @@ class PurchaseHealing(Command):
           that can cast the service, or above the highest level a cleric can reach. The
           rejection's `minimum` and `maximum` params give the lowest and highest levels the
           temple accepts for the service.
-        - `items.purchase.insufficient_funds` - the whole gold pieces in the party's
-          purses add up to less than the town's price for the service.
+        - `items.purchase.insufficient_funds` - the party's coins are worth less than the town's price for the service.
         - `town.healing.no_effect` - the usage would do nothing for the member. The
           rejection's `reason` param says why. For the healing usage of `cure_light_wounds` and
           `cure_serious_wounds` it's `dead`, `weakened`, `diseased`, or `full_hit_points`,
@@ -4398,8 +4418,8 @@ class SeekRetainers(Command):
 
     The town's [`search_fee_gp`][osrlib.crawl.adventure.TownRetainers.search_fee_gp] is nothing unless the
     adventure sets one. The party pays it as it pays a temple fee: from the members' purses in marching order,
-    the dead included, in whole gold pieces, but never from a companion the referee controls. The session refuses
-    the search when the purses can't pay, and
+    the dead included, down to the last copper piece, but never from a companion the referee controls.
+    The session refuses the search when the purses can't pay, and
     [`PlayerView.town_seek_retainers_rejections`][osrlib.crawl.views.PlayerView.town_seek_retainers_rejections] has
     that answer before you send the command. A refused search takes no time and no money.
 
@@ -4413,7 +4433,7 @@ class SeekRetainers(Command):
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
         - `town.service.not_offered` - the town lists its services, and none is of the kind `hiring_hall`.
-        - `items.purchase.insufficient_funds` - the whole gold pieces in the party's purses add up to less than the
+        - `items.purchase.insufficient_funds` - the party's coins are worth less than the
           town's search fee. The rejection has the fee as `cost_gp`.
 
     Events:
