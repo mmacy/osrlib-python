@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Players can see who can rejoin in town, who shares a trip’s award, whom to rescue after a fall and when victory awaits their return. Departure and return events report who waits in town and any change of role, and referees can see which quests could win the adventure immediately ([#1108](https://github.com/mmacy/osrlib-python/pull/1108)).
+
 ## [4.2.0] - 2026-12-29
 
 ### Fixed
