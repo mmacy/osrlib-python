@@ -4922,7 +4922,7 @@
         "items": [
           {
             "instance_type": "item",
-            "quantity": 1,
+            "quantity": 2,
             "template": {
               "capacity_coins": null,
               "combat": null,
@@ -5022,7 +5022,30 @@
       "extra_languages": [],
       "id": "character-0002",
       "inventory": {
-        "items": [],
+        "items": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "capacity_coins": null,
+              "combat": null,
+              "cost_gp": 5,
+              "display_name": "standard ration",
+              "display_name_plural": "standard rations",
+              "id": "rations_standard",
+              "item_type": "gear",
+              "lot_size": 7,
+              "name": "Rations (standard, 7 days)",
+              "overrides_applied": [
+                "display_name",
+                "display_name_plural"
+              ],
+              "params": {
+                "ration": true
+              }
+            }
+          }
+        ],
         "purse": {
           "cp": 0,
           "ep": 0,
@@ -5103,7 +5126,30 @@
       "extra_languages": [],
       "id": "character-0003",
       "inventory": {
-        "items": [],
+        "items": [
+          {
+            "instance_type": "item",
+            "quantity": 1,
+            "template": {
+              "capacity_coins": null,
+              "combat": null,
+              "cost_gp": 5,
+              "display_name": "standard ration",
+              "display_name_plural": "standard rations",
+              "id": "rations_standard",
+              "item_type": "gear",
+              "lot_size": 7,
+              "name": "Rations (standard, 7 days)",
+              "overrides_applied": [
+                "display_name",
+                "display_name_plural"
+              ],
+              "params": {
+                "ration": true
+              }
+            }
+          }
+        ],
         "purse": {
           "cp": 0,
           "ep": 0,
@@ -5188,7 +5234,7 @@
         "items": [
           {
             "instance_type": "item",
-            "quantity": 1,
+            "quantity": 2,
             "template": {
               "capacity_coins": null,
               "combat": null,
@@ -5514,7 +5560,7 @@
   },
   "master_seed": 8,
   "party_document": {
-    "engine_version": "2.38.0",
+    "engine_version": "4.1.0",
     "kind": "party",
     "payload": {
       "characters": [

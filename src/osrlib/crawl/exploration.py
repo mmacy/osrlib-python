@@ -535,8 +535,8 @@ def consume_provisions(session) -> list[Event]:
 
     Each remaining eater takes a ration from their own pack if possible. Otherwise use the pack with the most
     rations left, breaking ties in marching order. Use standard rations before iron ones. One waterskin supplies
-    everyone and never runs out. In town, cancel pending foraging rolls. Each member eats their own ration if
-    they have one, and the town feeds everyone else and provides water.
+    everyone and never runs out. In town, cancel pending foraging rolls. The town provides food and water
+    for everyone, leaving packed rations untouched.
 
     Ignore dead members' packs. Petrified members neither eat nor drink. Their supplies don't count, they get
     no event, and their days without food and water stay unchanged.
@@ -621,9 +621,9 @@ def consume_provisions(session) -> list[Event]:
         if state is None:
             state = DeprivationState()
             session.deprivation[member.id] = state
-        if member.id in meals or in_town:
+        if member.id in meals:
             from_id = None
-            if (meal := meals.get(member.id)) is not None:
+            if (meal := meals[member.id]) is not None:
                 source, item_id = meal
                 _consume_item(source, item_id)
                 if source is not member:
@@ -668,23 +668,18 @@ def _forage(session) -> tuple[int, list[Event]]:
 def _plan_meals(session, members: list, in_town: bool, foraged: int) -> dict[str, tuple | None]:
     """Who eats today and which pack supplies each ration.
 
-    An entry of `None` means the member eats foraged food. In town, members without entries eat at the town's expense.
-    Outside town only members with entries eat.
+    An entry of `None` means the town or foraging supplies the meal. A missing entry means the member goes hungry.
     """
-    stocks = {member.id: _ration_counts(member) for member in members}
-    meals: dict[str, tuple | None] = {}
     if in_town:
-        eaters = members
-    else:
-        rations = sum(sum(stock.values()) for stock in stocks.values())
-        eaters = _food_eaters(members, rations + foraged, session.deprivation)
-        empty_first = sorted(eaters, key=lambda eater: any(stocks[eater.id].values()))
-        meals = {eater.id: None for eater in empty_first[:foraged]}
+        return {member.id: None for member in members}
+    stocks = {member.id: _ration_counts(member) for member in members}
+    rations = sum(sum(stock.values()) for stock in stocks.values())
+    eaters = _food_eaters(members, rations + foraged, session.deprivation)
+    empty_first = sorted(eaters, key=lambda eater: any(stocks[eater.id].values()))
+    meals: dict[str, tuple | None] = {eater.id: None for eater in empty_first[:foraged]}
     for member in eaters:
         if member.id not in meals and any(stocks[member.id].values()):
             meals[member.id] = (member, _take_ration(stocks[member.id]))
-    if in_town:
-        return meals
     for member in eaters:
         if member.id in meals:
             continue
